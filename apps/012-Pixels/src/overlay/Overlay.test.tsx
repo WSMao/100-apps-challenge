@@ -12,11 +12,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function frozenOverlay(cursor = { x: 400, y: 300 }) {
+async function frozenOverlay(cursor = { x: 400, y: 300 }, mode: 'region' | 'window' = 'region') {
   const { api, listeners } = fakePixels();
   render(<Overlay api={api} />);
   api.frozenFrame.mockResolvedValue(image(800, 600));
-  await act(async () => listeners.frozen(cursor));
+  await act(async () => listeners.frozen(cursor, mode));
   return { api, listeners, surface: screen.getByLabelText('截圖選取畫面') };
 }
 
@@ -117,5 +117,97 @@ describe('Overlay', () => {
     fireEvent.keyDown(window, { key: 'ArrowRight' });
 
     expect(screen.getByText('1, 40')).toBeDefined();
+  });
+});
+
+/** Frontmost first is Rust's job; the fake just answers for one window, in image pixels. */
+const WINDOW = { x: 100, y: 90, width: 200, height: 120 };
+
+async function hover(surface: HTMLElement, x: number, y: number) {
+  await act(async () => {
+    fireEvent.pointerMove(surface, { clientX: x, clientY: y });
+  });
+}
+
+async function click(surface: HTMLElement, x: number, y: number) {
+  await act(async () => {
+    fireEvent.pointerDown(surface, { button: 0, clientX: x, clientY: y });
+    fireEvent.pointerUp(surface, { button: 0, clientX: x, clientY: y });
+  });
+}
+
+const pressSpace = () => act(async () => void fireEvent.keyDown(window, { code: 'Space', key: ' ' }));
+const highlight = () => screen.queryByTestId('window-highlight');
+
+describe('Overlay window capture', () => {
+  it('frames the window under the pointer after Space', async () => {
+    const { api, surface } = await frozenOverlay();
+    api.windowAt.mockResolvedValue(WINDOW);
+    await hover(surface, 60, 50);
+    expect(highlight()).toBeNull();
+
+    await pressSpace();
+
+    expect(api.windowAt).toHaveBeenLastCalledWith({ x: 120, y: 100 });
+    expect(highlight()?.style).toMatchObject({
+      left: '12.5%',
+      top: '15%',
+      width: '25%',
+      height: '20%',
+    });
+  });
+
+  it('frames the window under the cursor as soon as it opens, without crosshair or loupe', async () => {
+    const { api, listeners } = fakePixels();
+    render(<Overlay api={api} />);
+    api.frozenFrame.mockResolvedValue(image(800, 600));
+    api.windowAt.mockResolvedValue(WINDOW);
+
+    await act(async () => listeners.frozen({ x: 150, y: 90 }, 'window'));
+
+    expect(api.windowAt).toHaveBeenCalledWith({ x: 150, y: 90 });
+    expect(highlight()).not.toBeNull();
+    expect(screen.queryByTestId('guide-vertical')).toBeNull();
+  });
+
+  it('captures the whole window on a click', async () => {
+    const { api, surface } = await frozenOverlay({ x: 0, y: 0 }, 'window');
+    api.windowAt.mockResolvedValue(WINDOW);
+
+    await click(surface, 60, 50);
+
+    expect(api.finishSelection).toHaveBeenCalledWith(WINDOW);
+  });
+
+  it('keeps waiting after a click where there is no window', async () => {
+    const { api, surface } = await frozenOverlay({ x: 0, y: 0 }, 'window');
+
+    await click(surface, 60, 50);
+
+    expect(api.finishSelection).not.toHaveBeenCalled();
+    expect(highlight()).toBeNull();
+  });
+
+  it('goes back to region selection on a second Space', async () => {
+    const { api, surface } = await frozenOverlay();
+    api.windowAt.mockResolvedValue(WINDOW);
+    await pressSpace();
+    await hover(surface, 60, 50);
+
+    await pressSpace();
+
+    expect(highlight()).toBeNull();
+    drag(surface, [10, 20], [60, 50]);
+    expect(api.finishSelection).toHaveBeenCalledExactlyOnceWith({ x: 20, y: 40, width: 100, height: 60 });
+  });
+
+  it('starts the next capture in the mode it was asked for', async () => {
+    const { api, listeners, surface } = await frozenOverlay({ x: 0, y: 0 }, 'window');
+    api.windowAt.mockResolvedValue(WINDOW);
+    await hover(surface, 60, 50);
+
+    await act(async () => listeners.frozen({ x: 0, y: 0 }, 'region'));
+
+    expect(highlight()).toBeNull();
   });
 });

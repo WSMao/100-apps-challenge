@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Magnifier } from '../ui/Magnifier';
 import { paint } from '../ui/paint';
-import type { PixelImage, PixelsApi } from '../ipc/pixels';
-import { clampToImage, rectBetween, toImagePoint, type Point, type Size } from './selection';
+import type { CaptureMode, PixelImage, PixelsApi } from '../ipc/pixels';
+import {
+  clampToImage,
+  rectBetween,
+  toImagePoint,
+  type PixelRect,
+  type Point,
+  type Size,
+} from './selection';
 
 /** Where the selection cursor is, in image pixels. */
 interface Aim {
@@ -20,23 +27,35 @@ const ARROWS: Record<string, Point> = {
 
 const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
 
-/** The frozen frame covering one screen, with a rubber-band region selection. */
+/**
+ * The frozen frame covering one screen. Selects a dragged region or a clicked window;
+ * Space switches between the two.
+ */
 export function Overlay({ api }: { api: PixelsApi }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [frame, setFrame] = useState<PixelImage | null>(null);
   const [aim, setAim] = useState<Aim | null>(null);
   /** The corner where the drag began, in image pixels. */
   const [start, setStart] = useState<Point | null>(null);
+  const [mode, setMode] = useState<CaptureMode>('region');
+  const [hovered, setHovered] = useState<PixelRect | null>(null);
 
   useEffect(() => {
-    const unsubscribe = api.onCaptureFrozen(async (cursor) => {
+    const unsubscribe = api.onCaptureFrozen(async (cursor, next) => {
       setStart(null);
+      setMode(next);
+      setHovered(null);
       setFrame(null);
       setAim({ at: cursor, nudge: { x: 0, y: 0 } });
       setFrame(await api.frozenFrame());
     });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') void api.cancelCapture();
+      if (event.code === 'Space' && !event.repeat) {
+        setStart(null);
+        setHovered(null);
+        setMode((current) => (current === 'region' ? 'window' : 'region'));
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -69,6 +88,17 @@ export function Overlay({ api }: { api: PixelsApi }) {
     void api.revealOverlay();
   }, [api, frame]);
 
+  useEffect(() => {
+    if (mode !== 'window' || !aim || !frame) return;
+    let stale = false;
+    void api.windowAt(aim.at).then((found) => {
+      if (!stale) setHovered(found);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [api, mode, aim, frame]);
+
   function aimAt(event: PointerEvent, image: Size): Aim {
     const nudge = aim?.nudge ?? { x: 0, y: 0 };
     const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -76,24 +106,31 @@ export function Overlay({ api }: { api: PixelsApi }) {
     return { at: clampToImage({ x: pointer.x + nudge.x, y: pointer.y + nudge.y }, image), nudge };
   }
 
+  async function finishWindow(event: PointerEvent) {
+    if (event.button !== 0 || !frame) return;
+    const found = await api.windowAt(aimAt(event, frame).at);
+    if (found) void api.finishSelection(found);
+  }
+
   function finish(event: PointerEvent) {
+    if (mode === 'window') return void finishWindow(event);
     if (!start || !frame) return;
     const rect = rectBetween(start, aimAt(event, frame).at);
     setStart(null);
     if (rect.width > 0 && rect.height > 0) void api.finishSelection(rect);
   }
 
-  const selection = start && aim ? rectBetween(start, aim.at) : null;
+  const picked = mode === 'window' ? hovered : start && aim ? rectBetween(start, aim.at) : null;
 
   return (
     <div
-      className="overlay"
+      className={mode === 'window' ? 'overlay picking-window' : 'overlay'}
       aria-label="截圖選取畫面"
       onPointerDown={(event) => {
         if (event.button !== 0 || !frame) return;
         const next = aimAt(event, frame);
         setAim(next);
-        setStart(next.at);
+        if (mode === 'region') setStart(next.at);
       }}
       onPointerMove={(event) => {
         if (frame) setAim(aimAt(event, frame));
@@ -102,18 +139,19 @@ export function Overlay({ api }: { api: PixelsApi }) {
       onContextMenu={(event) => event.preventDefault()}
     >
       <canvas ref={canvas} />
-      {frame && selection && (
+      {frame && picked && (
         <div
           className="selection"
+          data-testid={mode === 'window' ? 'window-highlight' : undefined}
           style={{
-            left: percent(selection.x, frame.width),
-            top: percent(selection.y, frame.height),
-            width: percent(selection.width, frame.width),
-            height: percent(selection.height, frame.height),
+            left: percent(picked.x, frame.width),
+            top: percent(picked.y, frame.height),
+            width: percent(picked.width, frame.width),
+            height: percent(picked.height, frame.height),
           }}
         />
       )}
-      {frame && aim && (
+      {mode === 'region' && frame && aim && (
         <>
           <div
             className="guide guide-vertical"
@@ -137,9 +175,9 @@ export function Overlay({ api }: { api: PixelsApi }) {
             }}
           >
             <Magnifier image={frame} pixel={aim.at} />
-            {selection && (
+            {picked && (
               <div className="selection-size">
-                {selection.width} × {selection.height}
+                {picked.width} × {picked.height}
               </div>
             )}
           </div>
