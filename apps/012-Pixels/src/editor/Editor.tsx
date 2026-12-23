@@ -89,6 +89,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
         setShowPalette(false);
         setShowSettings(true);
       }),
+      api.onSaveFolderChosen((saveFolder) => update({ saveFolder })),
       api.onColorPicked((color) => {
         update(({ palette }) => ({ palette: [color, ...palette.filter((c) => c !== color)] }));
         setShowSettings(false);

@@ -1,15 +1,16 @@
 //! Runs a capture: freeze the screen under the cursor, hand over to the overlay,
 //! and tell the editor how it ended.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
-    editor,
+    editor, output,
     windows::{self, EDITOR, OVERLAY},
 };
 use crate::{
     capture::{CaptureError, PixelPoint},
+    shortcuts::Modifier,
     Capture,
 };
 
@@ -36,16 +37,35 @@ pub enum Mode {
 struct Frozen {
     cursor: Option<PixelPoint>,
     mode: Mode,
+    /// The modifiers of the shortcut that asked, which do not pick a destination.
+    hotkey: Vec<Modifier>,
+}
+
+/// A full screen capture with more held than its shortcut: the overlay decides where it
+/// goes, as it does for a selection.
+#[derive(Clone, Serialize)]
+struct FrozenScreen {
+    hotkey: Vec<Modifier>,
+    held: Vec<Modifier>,
 }
 
 /// Region or window capture: both select on the overlay.
-pub fn start(app: &AppHandle, mode: Mode) {
-    freeze(app, "capture-frozen", |cursor| Frozen { cursor, mode });
+pub fn start(app: &AppHandle, mode: Mode, hotkey: Vec<Modifier>) {
+    freeze(app, "capture-frozen", |cursor| Frozen {
+        cursor,
+        mode,
+        hotkey,
+    });
 }
 
-/// The screen under the cursor, straight to the editor.
-pub fn start_full_screen(app: &AppHandle) {
-    report(app, full_screen(app));
+/// The screen under the cursor, straight to the editor unless more than the shortcut's
+/// modifiers were held.
+pub fn start_full_screen(app: &AppHandle, hotkey: Vec<Modifier>, held: Vec<Modifier>) {
+    if held == hotkey {
+        report(app, full_screen(app));
+    } else {
+        freeze(app, "screen-frozen", |_| FrozenScreen { hotkey, held });
+    }
 }
 
 pub fn start_tool(app: &AppHandle, tool: Tool) {
@@ -61,19 +81,57 @@ fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
         .lock()
         .map_err(|e| e.to_string())?
         .capture_screen(point)?;
-    Ok(completed(app)?)
+    Ok(completed(
+        app,
+        Destination {
+            copy: false,
+            show: Show::Editor,
+        },
+    )?)
 }
 
-/// Moves the finished capture into the editor and shows it.
-pub fn completed(app: &AppHandle) -> Result<(), String> {
+/// What happens with a finished capture besides getting an editor tab; mirrors
+/// `CaptureDestination` in `src/overlay/destination.ts`.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Destination {
+    pub copy: bool,
+    pub show: Show,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Show {
+    Editor,
+    Toolbar,
+    None,
+}
+
+/// Sends the finished capture where `destination` says.
+pub fn completed(app: &AppHandle, destination: Destination) -> Result<(), String> {
+    match destination.show {
+        // The toolbar is drawn on the overlay, which a full screen capture has not shown yet.
+        Show::Toolbar => windows::show(app, OVERLAY)?,
+        Show::Editor | Show::None => windows::hide(app, OVERLAY)?,
+    }
     let image = app
         .state::<Capture>()
         .lock()
         .map_err(|e| e.to_string())?
         .take_result();
     let image = image.ok_or("no capture to show")?;
-    windows::show_editor(app);
-    editor::add_image(app, image)
+    // A failing clipboard must not lose the capture.
+    let copied = if destination.copy {
+        output::copy(app, &image)
+    } else {
+        Ok(())
+    };
+    if destination.show == Show::Editor || copied.is_err() {
+        windows::show_editor(app);
+    }
+    editor::add_image(app, image)?;
+    copied.inspect_err(|error| {
+        let _ = app.emit_to(EDITOR, "capture-failed", error.clone());
+    })
 }
 
 /// Freezes the screen under the cursor and tells the overlay what to do with it.

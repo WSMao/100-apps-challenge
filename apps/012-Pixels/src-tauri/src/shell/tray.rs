@@ -44,9 +44,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         // Until the web side has read the settings and calls `set_language`.
         .menu(&menu(app, Language::ZhTw)?)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "capture-region" => capture::start(app, Mode::Region),
-            "capture-window" => capture::start(app, Mode::Window),
-            "capture-screen" => capture::start_full_screen(app),
+            "capture-region" => capture::start(app, Mode::Region, Vec::new()),
+            "capture-window" => capture::start(app, Mode::Window, Vec::new()),
+            "capture-screen" => capture::start_full_screen(app, Vec::new(), Vec::new()),
             "tool-ruler" => capture::start_tool(app, Tool::Ruler),
             "tool-protractor" => capture::start_tool(app, Tool::Protractor),
             "tool-crosshair" => capture::start_tool(app, Tool::Crosshair),

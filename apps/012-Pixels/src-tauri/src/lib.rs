@@ -38,6 +38,7 @@ pub fn run() {
         ))
         .setup(|app| {
             shell::windows::stay_in_tray(app.handle());
+            shell::share::clear(app.handle());
             shell::tray::create(app.handle())?;
             #[cfg(target_os = "macos")]
             shell::menu::guard_quit(app.handle())?;
@@ -49,6 +50,8 @@ pub fn run() {
             commands::window_at,
             commands::reveal_overlay,
             commands::finish_selection,
+            commands::share_image,
+            commands::set_save_folder,
             commands::cancel_capture,
             commands::take_image,
             commands::set_unsaved,

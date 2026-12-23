@@ -5,8 +5,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { Locale } from '../i18n';
+import type { CaptureDestination } from '../overlay/destination';
 import type { PixelRect, Point, Size } from '../overlay/selection';
-import type { Action, ImageFormat, Platform, Shortcuts } from '../settings/settings';
+import type {
+  Action,
+  ImageFormat,
+  Modifier,
+  Platform,
+  Shortcuts,
+} from '../settings/settings';
 
 /** Raw RGBA pixels, four bytes per pixel. */
 export interface PixelImage extends Size {
@@ -18,6 +25,14 @@ export interface SaveTarget {
   folder: string | null;
   name: string;
   format: ImageFormat;
+}
+
+/** Where on the page the system share sheet points, in CSS pixels. */
+export interface Anchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** What the overlay selects; mirrors `Mode` in `shell/capture.rs`. */
@@ -44,8 +59,14 @@ export interface PixelsApi {
   /** The settings file as it is, or `null` if there is none yet. */
   loadSettings(): Promise<string | null>;
   saveSettings(json: string): Promise<void>;
-  /** Replaces every global shortcut; returns those that failed. */
-  applyShortcuts(bindings: Partial<Shortcuts>): Promise<ShortcutFailure[]>;
+  /**
+   * Replaces every global shortcut; returns those that failed. The full screen one is also
+   * registered with the `destinations` modifiers added, to tell when they are held.
+   */
+  applyShortcuts(
+    bindings: Partial<Shortcuts>,
+    destinations: Modifier[],
+  ): Promise<ShortcutFailure[]>;
   /** The macOS system shortcut table as JSON; `null` elsewhere or if unreadable. */
   systemScreenshotHotkeys(): Promise<string | null>;
   openKeyboardSettings(): Promise<void>;
@@ -57,7 +78,14 @@ export interface PixelsApi {
    * Overlay: a screen has just been frozen, with the cursor at this image pixel, to
    * select in this mode.
    */
-  onCaptureFrozen(listener: (cursor: Point, mode: CaptureMode) => void): Promise<Unsubscribe>;
+  onCaptureFrozen(
+    listener: (cursor: Point, mode: CaptureMode, hotkey: Modifier[]) => void,
+  ): Promise<Unsubscribe>;
+  /**
+   * Overlay: a screen has been frozen for a full screen capture with `held` down, which
+   * is more than the `hotkey` of its shortcut.
+   */
+  onScreenFrozen(listener: (hotkey: Modifier[], held: Modifier[]) => void): Promise<Unsubscribe>;
   /** Overlay: a screen has been frozen for a design tool. */
   onToolOpened(listener: (tool: Tool) => void): Promise<Unsubscribe>;
   frozenFrame(): Promise<PixelImage | null>;
@@ -65,8 +93,17 @@ export interface PixelsApi {
   windowAt(point: Point): Promise<PixelRect | null>;
   /** Overlay: the frozen frame is painted, show the window. */
   revealOverlay(): Promise<void>;
-  /** Overlay: crop the frozen frame and open the editor. */
-  finishSelection(rect: PixelRect): Promise<void>;
+  /**
+   * Overlay: crop the frozen frame (`null`: keep all of it) and send it where
+   * `destination` says.
+   */
+  finishSelection(rect: PixelRect | null, destination: CaptureDestination): Promise<void>;
+  /** Hands the image to the system share sheet, as a PNG or JPG file named by `target`. */
+  shareImage(image: PixelImage, target: SaveTarget, anchor: Anchor): Promise<void>;
+  /** Overlay: asks the editor, which owns the settings, to remember this save folder. */
+  setSaveFolder(folder: string | null): Promise<void>;
+  /** Editor: the overlay chose a save folder. */
+  onSaveFolderChosen(listener: (folder: string | null) => void): Promise<Unsubscribe>;
   cancelCapture(): Promise<void>;
   /** Editor: new images are waiting in the inbox. */
   onImageAdded(listener: () => void): Promise<Unsubscribe>;
@@ -117,7 +154,7 @@ async function image(command: string): Promise<PixelImage | null> {
 }
 
 /** The length of the JSON (u32 LE), the JSON, then the image as `image` reads it. */
-function imageBody({ width, height, data }: PixelImage, meta: SaveTarget | null): Uint8Array {
+function imageBody({ width, height, data }: PixelImage, meta: (SaveTarget & { anchor?: Anchor }) | null): Uint8Array {
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const body = new Uint8Array(12 + json.length + data.length);
   const header = new DataView(body.buffer);
@@ -140,21 +177,31 @@ export const tauriPixels: PixelsApi = {
   onOpenSettings: (listener) => on('open-settings', listener),
   loadSettings: () => invoke('load_settings'),
   saveSettings: (json) => invoke('save_settings', { json }),
-  applyShortcuts: (bindings) => invoke('apply_shortcuts', { bindings }),
+  applyShortcuts: (bindings, destinations) =>
+    invoke('apply_shortcuts', { bindings, destinations }),
   systemScreenshotHotkeys: () => invoke('system_screenshot_hotkeys'),
   openKeyboardSettings: () => invoke('open_keyboard_settings'),
   pickFolder: () => invoke('pick_folder'),
   autostartEnabled: () => invoke('autostart_enabled'),
   setAutostart: (enabled) => invoke('set_autostart', { enabled }),
   onCaptureFrozen: (listener) =>
-    on<{ cursor: Point; mode: CaptureMode }>('capture-frozen', ({ cursor, mode }) =>
-      listener(cursor, mode),
+    on<{ cursor: Point; mode: CaptureMode; hotkey: Modifier[] }>(
+      'capture-frozen',
+      ({ cursor, mode, hotkey }) => listener(cursor, mode, hotkey),
+    ),
+  onScreenFrozen: (listener) =>
+    on<{ hotkey: Modifier[]; held: Modifier[] }>('screen-frozen', ({ hotkey, held }) =>
+      listener(hotkey, held),
     ),
   onToolOpened: (listener) => on('tool-opened', listener),
   frozenFrame: () => image('frozen_frame'),
   windowAt: ({ x, y }) => invoke('window_at', { x, y }),
   revealOverlay: () => invoke('reveal_overlay'),
-  finishSelection: (rect) => invoke('finish_selection', { rect }),
+  finishSelection: (rect, destination) => invoke('finish_selection', { rect, destination }),
+  shareImage: (image, target, anchor) =>
+    invoke('share_image', imageBody(image, { ...target, anchor })),
+  setSaveFolder: (folder) => invoke('set_save_folder', { folder }),
+  onSaveFolderChosen: (listener) => on('save-folder-chosen', listener),
   cancelCapture: () => invoke('cancel_capture'),
   onImageAdded: (listener) => on('image-added', listener),
   onWhiteboardOpened: (listener) => on('whiteboard-opened', listener),

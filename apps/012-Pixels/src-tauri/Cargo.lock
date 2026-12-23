@@ -2699,8 +2699,11 @@ name = "pixels"
 version = "0.1.0"
 dependencies = [
  "image",
+ "objc2",
+ "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-core-graphics",
+ "objc2-foundation",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -2710,6 +2713,8 @@ dependencies = [
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
+ "windows 0.62.2",
+ "windows-collections 0.3.2",
  "xcap",
 ]
 

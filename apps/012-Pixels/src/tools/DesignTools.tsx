@@ -23,7 +23,9 @@ export function DesignTools({ api }: { api: PixelsApi }) {
     });
     // A capture takes the overlay over, e.g. after the window was closed without Escape.
     const capturing = api.onCaptureFrozen(() => setOpened(null));
+    const capturingScreen = api.onScreenFrozen(() => setOpened(null));
     return () => {
+      void capturingScreen.then((stop) => stop());
       void opening.then((stop) => stop());
       void capturing.then((stop) => stop());
     };

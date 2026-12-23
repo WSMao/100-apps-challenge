@@ -16,8 +16,10 @@ export function useSettings(api: PixelsApi) {
 
   const register = useCallback(
     async (shortcuts: Partial<Shortcuts>) => {
+      // Read here: a change of modifier registers again, for the full screen variants.
+      const { clipboard, toolbar } = latest.current!.destinationModifiers;
       try {
-        setFailures(await api.applyShortcuts(shortcuts));
+        setFailures(await api.applyShortcuts(shortcuts, [clipboard, toolbar]));
       } catch (reason) {
         setError(['error.shortcuts', { reason }]);
       }
@@ -60,7 +62,9 @@ export function useSettings(api: PixelsApi) {
       const change = typeof next === 'function' ? next(latest.current) : next;
       latest.current = { ...latest.current, ...change };
       setSettings(latest.current);
-      if (change.shortcuts) void register(change.shortcuts);
+      if (change.shortcuts || change.destinationModifiers) {
+        void register(latest.current.shortcuts);
+      }
       api
         .saveSettings(JSON.stringify(latest.current, null, 2))
         .catch((reason) => setError(['error.saveSettings', { reason }]));

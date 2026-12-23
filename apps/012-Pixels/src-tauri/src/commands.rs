@@ -13,7 +13,7 @@ use crate::{
     i18n::Language,
     output::{self, Format},
     settings, shell,
-    shortcuts::{Bindings, Failure},
+    shortcuts::{Bindings, Failure, Modifier},
     Capture, Images,
 };
 
@@ -41,11 +41,18 @@ pub fn reveal_overlay(app: AppHandle, capture: State<Capture>) -> Result<(), Str
 pub fn finish_selection(
     app: AppHandle,
     capture: State<Capture>,
-    rect: PixelRect,
+    rect: Option<PixelRect>,
+    destination: shell::capture::Destination,
 ) -> Result<(), String> {
+    // No rectangle means the whole frame.
+    let rect = rect.unwrap_or(PixelRect {
+        x: 0,
+        y: 0,
+        width: u32::MAX,
+        height: u32::MAX,
+    });
     capture.lock().map_err(text)?.finish_selection(rect)?;
-    shell::windows::hide(&app, shell::windows::OVERLAY)?;
-    shell::capture::completed(&app)
+    shell::capture::completed(&app, destination)
 }
 
 #[tauri::command]
@@ -114,7 +121,7 @@ pub fn open_screen_recording_settings() -> Result<(), String> {
 #[cfg(feature = "e2e")]
 #[tauri::command]
 pub fn e2e_start_region_capture(app: AppHandle) {
-    shell::capture::start(&app, shell::capture::Mode::Region);
+    shell::capture::start(&app, shell::capture::Mode::Region, Vec::new());
 }
 
 /// Mirrors `SaveTarget` in `src/ipc/pixels.ts`.
@@ -123,6 +130,28 @@ pub struct SaveTarget {
     folder: Option<String>,
     name: String,
     format: Format,
+}
+
+/// Mirrors `Anchor` in `src/ipc/pixels.ts`, sent along with the `SaveTarget`.
+#[derive(serde::Deserialize)]
+struct Shared {
+    anchor: shell::share::Anchor,
+}
+
+#[tauri::command]
+pub async fn share_image(window: WebviewWindow, request: Request<'_>) -> Result<(), String> {
+    let (target, image) = save_request(&request)?;
+    let (meta, _) = output::split_request(raw(&request)?)?;
+    let Shared { anchor } = serde_json::from_slice(meta).map_err(text)?;
+    let bytes = output::encode(&image, target.format)?;
+    shell::share::share(&window, &target.name, &bytes, anchor)
+}
+
+/// The overlay chose a save folder; the editor owns the settings.
+#[tauri::command]
+pub fn set_save_folder(app: AppHandle, folder: Option<String>) -> Result<(), String> {
+    app.emit_to(shell::windows::EDITOR, "save-folder-chosen", folder)
+        .map_err(text)
 }
 
 // The output commands are async so that encoding a large image never blocks the UI.
@@ -200,8 +229,12 @@ pub fn save_settings(app: AppHandle, json: String) -> Result<(), String> {
 
 /// Replaces every global shortcut; returns the ones that could not be registered.
 #[tauri::command]
-pub fn apply_shortcuts(app: AppHandle, bindings: Bindings) -> Result<Vec<Failure>, String> {
-    shell::shortcuts::apply(&app, &bindings)
+pub fn apply_shortcuts(
+    app: AppHandle,
+    bindings: Bindings,
+    destinations: Vec<Modifier>,
+) -> Result<Vec<Failure>, String> {
+    shell::shortcuts::apply(&app, &bindings, &destinations)
 }
 
 #[tauri::command]
@@ -216,8 +249,14 @@ pub fn open_keyboard_settings() -> Result<(), String> {
 
 /// `None` when the dialog is cancelled. Async so that waiting does not block the UI.
 #[tauri::command]
-pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
-    match app.dialog().file().blocking_pick_folder() {
+pub async fn pick_folder(window: WebviewWindow) -> Result<Option<String>, String> {
+    // Parented, so that it does not open behind the overlay.
+    match window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .blocking_pick_folder()
+    {
         Some(folder) => Ok(Some(
             folder.into_path().map_err(text)?.display().to_string(),
         )),
