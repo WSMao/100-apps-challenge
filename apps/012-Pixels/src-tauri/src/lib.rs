@@ -42,6 +42,8 @@ pub fn run() {
             shell::tray::create(app.handle())?;
             #[cfg(target_os = "macos")]
             shell::menu::guard_quit(app.handle())?;
+            #[cfg(target_os = "macos")]
+            shell::terminate::guard(app.handle())?;
             Ok(())
         })
         .on_window_event(shell::windows::handle_event)
@@ -78,6 +80,13 @@ pub fn run() {
             #[cfg(feature = "e2e")]
             commands::e2e_start_region_capture,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Pixels");
+        .build(tauri::generate_context!())
+        .expect("failed to run Pixels")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if !shell::editor::may_quit(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

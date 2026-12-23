@@ -9,6 +9,8 @@ pub mod permission;
 pub mod share;
 pub mod shortcuts;
 pub mod system_hotkeys;
+#[cfg(target_os = "macos")]
+pub mod terminate;
 pub mod tray;
 pub mod whiteboard;
 pub mod windows;

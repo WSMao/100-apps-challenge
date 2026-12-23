@@ -107,8 +107,10 @@ pub fn set_unsaved(images: State<Images>, unsaved: bool) -> Result<(), String> {
 
 /// The editor calls this once the user has agreed to lose what is unsaved.
 #[tauri::command]
-pub fn quit(app: AppHandle) {
+pub fn quit(app: AppHandle, images: State<Images>) -> Result<(), String> {
+    images.lock().map_err(text)?.confirm_quit();
     app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
