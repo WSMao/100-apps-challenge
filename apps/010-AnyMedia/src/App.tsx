@@ -5,6 +5,7 @@ import { DownloadQueue } from './DownloadQueue.tsx';
 import { ErrorAlert } from './ErrorAlert.tsx';
 import { HistoryPanel } from './HistoryPanel.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
+import { SupportedSites } from './SupportedSites.tsx';
 import { ToolStatus } from './ToolStatus.tsx';
 import { VideoCard } from './VideoCard.tsx';
 
@@ -36,7 +37,7 @@ export function App() {
           type="text"
           inputMode="url"
           aria-label="影片網址"
-          placeholder="貼上 YouTube 或 XVideos 網址"
+          placeholder="貼上影片網址"
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
@@ -49,6 +50,7 @@ export function App() {
           讀取影片
         </button>
       </form>
+      <SupportedSites />
       {lookup.state === 'loading' && <p role="status">讀取中…</p>}
       {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
       {lookup.state === 'found' && <VideoCard video={lookup.video} />}
