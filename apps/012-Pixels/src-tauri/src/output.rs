@@ -8,7 +8,10 @@ use std::{
 
 use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage};
 
-use crate::capture::RgbaImage;
+use crate::{
+    capture::RgbaImage,
+    i18n::{internal, message},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,7 +35,7 @@ const JPG_QUALITY: u8 = 90;
 
 /// Reads the binary form sent over IPC; the inverse of `capture::to_wire`.
 pub fn from_wire(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let malformed = || "malformed image".to_string();
+    let malformed = || internal("malformed image");
     let (width, rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
     let (height, pixels) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
     let (width, height) = (u32::from_le_bytes(*width), u32::from_le_bytes(*height));
@@ -46,7 +49,7 @@ pub fn from_wire(bytes: &[u8]) -> Result<RgbaImage, String> {
 pub fn split_request(body: &[u8]) -> Result<(&[u8], &[u8]), String> {
     body.split_first_chunk::<4>()
         .and_then(|(length, rest)| rest.split_at_checked(u32::from_le_bytes(*length) as usize))
-        .ok_or_else(|| "malformed request".to_string())
+        .ok_or_else(|| internal("malformed request"))
 }
 
 pub fn encode(image: &RgbaImage, format: Format) -> Result<Vec<u8>, String> {
@@ -77,7 +80,7 @@ pub fn checked_name(name: &str) -> Result<&str, String> {
     if plain && Format::of(Path::new(name)).is_some() {
         Ok(name)
     } else {
-        Err(format!("not a file name: {name}"))
+        Err(message("error.notFileName", &[("name", name)]))
     }
 }
 
@@ -87,7 +90,10 @@ pub fn absolute_folder(folder: String) -> Result<PathBuf, String> {
     if folder.is_absolute() {
         Ok(folder)
     } else {
-        Err(format!("not an absolute folder: {}", folder.display()))
+        Err(message(
+            "error.relativeFolder",
+            &[("folder", &folder.display().to_string())],
+        ))
     }
 }
 

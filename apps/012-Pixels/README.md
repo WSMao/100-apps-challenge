@@ -162,7 +162,7 @@ src-tauri/src/
 1. 在 `src/i18n/zh-TW.json` 與 `src/i18n/en.json` 用同一個鍵各加一行（缺一邊無法通過型別檢查與測試）。
 2. 元件內 `const t = useT();`，再寫 `t('some.key')`；變數用 `{name}` 佔位，以 `t('some.key', { name })` 帶入。
 
-需要先存起來、稍後顯示的訊息，存 `Message`（`['some.key', 參數]`），顯示時 `t(...message)`，切換語言才會跟著換。新增選單列項目：在 `src-tauri/src/i18n.rs` 的 `TRAY_ITEMS` 加一列（id、鍵），並在 `shell/tray.rs` 處理該 id。新增視窗若不讀寫設定，呼叫 `useFollowLanguage(api)` 跟隨語言。元件測試的系統語言預設為 `zh-TW`，可用 `test/language.ts` 的 `systemLanguage('en-US')` 改變。
+Rust 端要顯示給使用者的錯誤訊息用 `i18n::message(鍵, &[("name", 值)])`；macOS 應用程式選單的結構與鍵在 `i18n.rs` 的 `APP_MENU`。需要先存起來、稍後顯示的訊息，存 `Message`（`['some.key', 參數]`），顯示時 `t(...message)`，切換語言才會跟著換。新增選單列項目：在 `src-tauri/src/i18n.rs` 的 `TRAY_ITEMS` 加一列（id、鍵），並在 `shell/tray.rs` 處理該 id。新增視窗若不讀寫設定，呼叫 `useFollowLanguage(api)` 跟隨語言。元件測試的系統語言預設為 `zh-TW`，可用 `test/language.ts` 的 `systemLanguage('en-US')` 改變。
 
 ### 本機開發與建置 (Getting Started)
 
@@ -279,7 +279,7 @@ CI 工作流程草稿在 [docs/ci/windows-e2e.yml](docs/ci/windows-e2e.yml)，�
 - [ ] 系統語言為繁體中文與英文時，啟動後的選單與畫面各為對應語言（macOS 與 Windows）
 - [ ] 在設定切換語言後，選單列（系統匣）選單、編輯器、覆蓋畫面與量測小工具立即改用該語言；重新啟動後維持
 - [ ] 英文介面下工具列、設定對話框與量測讀數沒有截斷或爆版
-- [ ] macOS 編輯器開啟時，App 選單的「結束」隨語言切換，`Cmd+Q` 在有未存檔圖片時仍會詢問
+- [ ] macOS 編輯器開啟時，App 選單、「檔案」「編輯」「顯示方式」「視窗」及其項目全部隨語言切換，`Cmd+Q` 在有未存檔圖片時仍會詢問
 - [ ] macOS 打包後，系統的另存新檔與選擇資料夾對話框使用系統語言
 - [ ] 在空白分頁與沒有分頁時按 `Cmd+V`（`Ctrl+V`），以及用「編輯 > 貼上」，都能貼上從瀏覽器、預覽程式與系統截圖複製的圖片
 - [ ] 在 Finder（檔案總管）複製圖片檔後貼上，可匯入或顯示提示

@@ -10,7 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     capture::{to_wire, PixelRect, RgbaImage},
-    i18n::Language,
+    i18n::{self, internal, Language},
     output::{self, Format},
     settings, shell,
     shortcuts::{Bindings, Failure, Modifier},
@@ -208,7 +208,7 @@ pub async fn save_image_as(
 fn raw<'a>(request: &'a Request) -> Result<&'a [u8], String> {
     match request.body() {
         InvokeBody::Raw(bytes) => Ok(bytes),
-        InvokeBody::Json(_) => Err("expected a binary request".into()),
+        InvokeBody::Json(_) => Err(internal("expected a binary request")),
     }
 }
 
@@ -221,6 +221,7 @@ fn save_request(request: &Request) -> Result<(SaveTarget, RgbaImage), String> {
 /// The editor, which owns the settings, has switched languages.
 #[tauri::command]
 pub fn set_language(app: AppHandle, language: Language) -> Result<(), String> {
+    i18n::set_current(language);
     shell::tray::set_language(&app, language).map_err(text)?;
     #[cfg(target_os = "macos")]
     shell::menu::set_language(&app, language).map_err(text)?;

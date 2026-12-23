@@ -26,7 +26,10 @@ impl ScreenSource for XcapScreens {
                 return monitor.capture_image().map_err(text);
             }
         }
-        Err(format!("screen {screen_id} is gone"))
+        Err(crate::i18n::message(
+            "error.screenGone",
+            &[("screen", &screen_id.to_string())],
+        ))
     }
 }
 

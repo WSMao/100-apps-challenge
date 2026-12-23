@@ -41,7 +41,9 @@ pub fn run() {
             shell::share::clear(app.handle());
             shell::tray::create(app.handle())?;
             #[cfg(target_os = "macos")]
-            shell::menu::guard_quit(app.handle())?;
+            // Until the web side has read the settings and calls `set_language`.
+            #[cfg(target_os = "macos")]
+            shell::menu::set_language(app.handle(), i18n::Language::ZhTw)?;
             #[cfg(target_os = "macos")]
             shell::terminate::guard(app.handle())?;
             Ok(())

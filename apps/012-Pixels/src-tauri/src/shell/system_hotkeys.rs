@@ -40,16 +40,7 @@ pub fn read() -> Option<String> {
 pub fn open_settings() -> Result<(), String> {
     const PAGE: &str = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts";
 
-    std::process::Command::new("open")
-        .arg(PAGE)
-        .status()
-        .map_err(|error| error.to_string())
-        .and_then(|status| {
-            status
-                .success()
-                .then_some(())
-                .ok_or_else(|| format!("could not open System Settings: {status}"))
-        })
+    super::system_settings::open(PAGE)
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{
     capture::{CaptureError, PixelPoint},
+    i18n::message,
     shortcuts::Modifier,
     Capture,
 };
@@ -118,7 +119,7 @@ pub fn completed(app: &AppHandle, destination: Destination) -> Result<(), String
         .lock()
         .map_err(|e| e.to_string())?
         .take_result();
-    let image = image.ok_or("no capture to show")?;
+    let image = image.ok_or_else(|| message("error.noCapture", &[]))?;
     // A failing clipboard must not lose the capture.
     let copied = if destination.copy {
         output::copy(app, &image)
