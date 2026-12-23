@@ -69,3 +69,11 @@ describe('parseSettings', () => {
     expect(settings.destinationModifiers).toEqual({ clipboard: 'ctrl', toolbar: 'shift' });
   });
 });
+
+it('keeps the strength of mosaic and blur, when the file has a usable one', () => {
+  const styleWith = (strength: unknown) =>
+    parseSettings(JSON.stringify({ style: { strength } }), 'macos').style;
+
+  expect(styleWith(32).strength).toBe(32);
+  expect(styleWith(-1).strength).toBeUndefined();
+});
