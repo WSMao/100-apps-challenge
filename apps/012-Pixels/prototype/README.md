@@ -16,6 +16,53 @@ cd flutter && flutter run -d macos    # Windows: -d windows
 
 快捷鍵：macOS `Cmd+Shift+2`，Windows `Ctrl+Shift+2`。`Esc` 取消。兩個原型不要同時執行，快捷鍵相同。
 
+## Windows 建置 Tauri 版
+
+### 1. 安裝工具（只需一次）
+
+在 PowerShell 執行：
+
+```powershell
+winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install -e --id Rustlang.Rustup
+winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id Git.Git
+```
+
+第一行安裝 C++ 建置工具，約 3 到 6 GB，要等一陣子。全部裝完後**關掉 PowerShell 重開**，再執行：
+
+```powershell
+rustup default stable-msvc
+corepack enable
+```
+
+WebView2 已內建於 Windows 10 和 11，不用另外安裝。
+
+### 2. 取得程式碼並建置
+
+```powershell
+git clone https://github.com/WSMao/100-apps-challenge.git
+cd 100-apps-challenge
+git switch claude/inspiring-sagan-yl0dw0
+cd apps/012-Pixels/prototype/tauri
+pnpm install
+pnpm tauri build --bundles nsis
+```
+
+第一次建置約 5 到 10 分鐘。完成後直接執行：
+
+```powershell
+.\src-tauri\target\release\pixels-proto.exe
+```
+
+或安裝 `src-tauri\target\release\bundle\nsis\` 裡的安裝檔。執行後圖示會出現在右下角系統匣（可能收在 `^` 裡）。
+
+### 3. Windows 要特別注意
+
+- 快捷鍵是 `Ctrl+Shift+2`。如果沒反應，可能被其他程式佔用，把那個程式關掉再試。
+- 有外接螢幕時，把筆電和外接螢幕設成**不同的縮放比例**（設定 → 系統 → 顯示器 → 縮放，例如 150% 和 100%），兩個螢幕都截一次，看選區對不對得上。
+- 防毒軟體或 SmartScreen 跳警告時，選「其他資訊 → 仍要執行」。
+
 ## 驗收清單（兩個版本各做一次）
 
 | 項目 | Tauri | Flutter |
