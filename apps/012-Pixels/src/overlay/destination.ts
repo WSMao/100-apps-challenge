@@ -10,6 +10,14 @@ export interface CaptureDestination {
   show: Show;
 }
 
+/** The modifiers down during a pointer event. */
+export function modifiersOf(event: ModifierKeys): Modifier[] {
+  const held = { ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey };
+  return (Object.keys(held) as Modifier[]).filter((modifier) => held[modifier]);
+}
+
+type ModifierKeys = Record<'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey', boolean>;
+
 /**
  * `hotkey` holds the modifiers of the global shortcut that started the capture; they do
  * not count. Holding both destination modifiers copies and shows the toolbar.
