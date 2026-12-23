@@ -1,6 +1,6 @@
 # 012-Pixels 原型（可拋棄）
 
-要回答的問題：Tauri 和 Flutter 哪個能做好「全域快捷鍵 → 覆蓋視窗 → 拖曳選區 → 結果」？定案後整個資料夾刪除。
+追蹤 Issue：#384。要回答的問題：Tauri 和 Flutter 哪個能做好「全域快捷鍵 → 覆蓋視窗 → 拖曳選區 → 結果」？定案後整個資料夾刪除。
 
 ## 執行
 
@@ -43,7 +43,7 @@ WebView2 已內建於 Windows 10 和 11，不用另外安裝。
 ```powershell
 git clone https://github.com/WSMao/100-apps-challenge.git
 cd 100-apps-challenge
-git switch claude/inspiring-sagan-yl0dw0
+git switch "chore/012-Pixels/#384-stack-prototype"
 cd apps/012-Pixels/prototype/tauri
 pnpm install
 pnpm tauri build --bundles nsis
