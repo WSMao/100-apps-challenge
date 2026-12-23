@@ -1,0 +1,114 @@
+/**
+ * The settings file: its shape and defaults. Pure; reading and writing it is the call
+ * layer's job. Every field may be missing from the file, so older files keep working.
+ */
+import type { Style } from '../annotation/document';
+
+export type Platform = 'macos' | 'windows';
+
+/** Everything that can have a global shortcut; mirrors `Action` in `shell/shortcuts.rs`. */
+export const ACTIONS = [
+  'region',
+  'window',
+  'fullScreen',
+  'ruler',
+  'protractor',
+  'crosshair',
+] as const;
+export type Action = (typeof ACTIONS)[number];
+
+/** `Control+Alt+Shift+Super+<KeyboardEvent.code>`, or `null` when unbound. */
+export type Shortcuts = Record<Action, string | null>;
+
+export const MODIFIERS = ['ctrl', 'alt', 'shift', 'meta'] as const;
+export type Modifier = (typeof MODIFIERS)[number];
+
+/** Where a capture can go besides the editor window; each is picked by a held key. */
+export type Destination = 'clipboard' | 'toolbar';
+
+export type ImageFormat = 'png' | 'jpg';
+
+export interface Settings {
+  shortcuts: Shortcuts;
+  destinationModifiers: Record<Destination, Modifier>;
+  /** `null` is the system's pictures folder. */
+  saveFolder: string | null;
+  filenamePattern: string;
+  format: ImageFormat;
+  autostart: boolean;
+  /** What the editor was last drawing with. */
+  style: Style;
+}
+
+export function defaultSettings(platform: Platform): Settings {
+  const primary = platform === 'macos' ? 'Super' : 'Control';
+  return {
+    shortcuts: {
+      region: `${primary}+Shift+Digit4`,
+      window: null,
+      fullScreen: `${primary}+Shift+Digit3`,
+      ruler: null,
+      protractor: null,
+      crosshair: null,
+    },
+    destinationModifiers: { clipboard: 'ctrl', toolbar: 'alt' },
+    saveFolder: null,
+    filenamePattern: 'Pixels_{date}_{time}_{n}',
+    format: 'png',
+    autostart: false,
+    style: { color: '#e5484d', width: 6, fontSize: 24 },
+  };
+}
+
+type Check = (value: unknown) => boolean;
+
+const isString: Check = (v) => typeof v === 'string';
+const isNullableString: Check = (v) => v === null || isString(v);
+const isPositive: Check = (v) => typeof v === 'number' && v > 0;
+const isModifier: Check = (v) => (MODIFIERS as readonly unknown[]).includes(v);
+
+const object = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/** `defaults`, overridden by the fields of `value` that pass `check`. */
+function merge<T extends object>(defaults: T, value: unknown, check: Check): T {
+  const given = object(value);
+  const merged = { ...defaults } as Record<string, unknown>;
+  for (const key of Object.keys(merged)) {
+    if (key in given && check(given[key])) merged[key] = given[key];
+  }
+  return merged as T;
+}
+
+export function parseSettings(file: string | null, platform: Platform): Settings {
+  const defaults = defaultSettings(platform);
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(file ?? 'null');
+  } catch {
+    // A damaged file must not stop the app.
+  }
+  const given = object(parsed);
+  const pick = <K extends keyof Settings>(key: K, check: Check): Settings[K] =>
+    check(given[key]) ? (given[key] as Settings[K]) : defaults[key];
+  const style = object(given.style);
+  return {
+    ...given,
+    shortcuts: merge(defaults.shortcuts, given.shortcuts, isNullableString),
+    destinationModifiers: merge(
+      defaults.destinationModifiers,
+      given.destinationModifiers,
+      isModifier,
+    ),
+    saveFolder: pick('saveFolder', isNullableString),
+    filenamePattern: pick('filenamePattern', (v) => isString(v) && v !== ''),
+    format: pick('format', (v) => v === 'png' || v === 'jpg'),
+    autostart: pick('autostart', (v) => typeof v === 'boolean'),
+    style: {
+      color: isString(style.color) ? (style.color as string) : defaults.style.color,
+      ...merge({ width: defaults.style.width, fontSize: defaults.style.fontSize }, style, isPositive),
+    },
+  };
+}
