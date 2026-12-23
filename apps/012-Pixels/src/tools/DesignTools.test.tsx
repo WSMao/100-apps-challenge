@@ -112,8 +112,50 @@ describe('crosshair', () => {
   });
 });
 
+describe('color picker', () => {
+  // Image pixel (200, 100) is orange; it is under the CSS point (100, 50).
+  async function openOnOrange() {
+    const frame = image(800, 600);
+    frame.data.set([255, 128, 0, 255], (100 * 800 + 200) * 4);
+    const { api, listeners } = fakePixels();
+    render(<DesignTools api={api} />);
+    api.frozenFrame.mockResolvedValue(frame);
+    await act(async () => listeners.tool('picker'));
+    return { api };
+  }
+  const surface = () => screen.getByLabelText('設計小工具');
+
+  it('shows the magnifier and the color under the cursor', async () => {
+    await openOnOrange();
+
+    fireEvent.pointerMove(surface(), { clientX: 100, clientY: 50 });
+
+    expect(screen.getByText('200, 100')).toBeTruthy();
+    expect(reading()).toBe('#FF8000');
+  });
+
+  it('picks the color of the clicked pixel and closes', async () => {
+    const { api } = await openOnOrange();
+
+    fireEvent.pointerUp(surface(), { button: 0, clientX: 100, clientY: 50 });
+
+    expect(api.pickColor).toHaveBeenCalledExactlyOnceWith('#FF8000');
+    expect(screen.queryByLabelText('設計小工具')).toBeNull();
+  });
+
+  it('picks the last pixel at the very edge, and ignores other buttons', async () => {
+    const { api } = await openOnOrange();
+
+    fireEvent.pointerUp(surface(), { button: 2, clientX: 100, clientY: 50 });
+    expect(api.pickColor).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(surface(), { button: 0, clientX: 400, clientY: 300 });
+    expect(api.pickColor).toHaveBeenCalledExactlyOnceWith('#000000');
+  });
+});
+
 describe('closing', () => {
-  it.each<Tool>(['ruler', 'protractor', 'crosshair'])('closes the %s on Escape, cancelling once', async (tool) => {
+  it.each<Tool>(['ruler', 'protractor', 'crosshair', 'picker'])('closes the %s on Escape, cancelling once', async (tool) => {
     const { api, listeners } = fakePixels();
     render(
       <>

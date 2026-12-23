@@ -32,6 +32,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 Some(Action::Ruler) => capture::start_tool(app, Tool::Ruler),
                 Some(Action::Protractor) => capture::start_tool(app, Tool::Protractor),
                 Some(Action::Crosshair) => capture::start_tool(app, Tool::Crosshair),
+                Some(Action::ColorPicker) => capture::start_tool(app, Tool::Picker),
                 None => {}
             }
         })

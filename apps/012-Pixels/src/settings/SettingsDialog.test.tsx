@@ -57,6 +57,15 @@ describe('shortcuts', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('binds a shortcut to the color picker', async () => {
+    const { api } = await open();
+
+    await click('取色器快捷鍵');
+    await keyDown({ code: 'KeyC', altKey: true });
+
+    expect(saved(api).shortcuts.colorPicker).toBe('Alt+KeyC');
+  });
+
   it('marks the ones that could not be registered', async () => {
     await open(({ api }) =>
       api.applyShortcuts.mockResolvedValue([{ action: 'fullScreen', error: 'taken' }]),

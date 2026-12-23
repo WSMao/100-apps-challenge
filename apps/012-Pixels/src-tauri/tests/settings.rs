@@ -35,7 +35,8 @@ fn registers_every_bound_shortcut_and_reports_each_one_that_fails() {
             "window": null,
             "ruler": "Shift+Super+Digit4",
             "protractor": "Control+Nonsense",
-            "crosshair": "Alt+KeyC"
+            "crosshair": "Alt+KeyC",
+            "colorPicker": "Alt+KeyP"
         }"#,
     )
     .unwrap();
@@ -51,12 +52,15 @@ fn registers_every_bound_shortcut_and_reports_each_one_that_fails() {
 
     let mut actions: Vec<_> = registered.actions.values().copied().collect();
     actions.sort();
-    assert_eq!(actions, [Action::Region, Action::FullScreen]);
+    assert_eq!(
+        actions,
+        [Action::Region, Action::FullScreen, Action::ColorPicker]
+    );
     let failed: Vec<_> = registered.failures.iter().map(|f| f.action).collect();
     assert_eq!(
         failed,
         [Action::Ruler, Action::Protractor, Action::Crosshair]
     );
     // The duplicate and the unreadable one never reach the system.
-    assert_eq!(asked, 3);
+    assert_eq!(asked, 4);
 }

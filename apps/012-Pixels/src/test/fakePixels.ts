@@ -26,6 +26,7 @@ export function fakePixels() {
     failed: (_message: string) => {},
     permissionRequired: () => {},
     openSettings: () => {},
+    colorPicked: (_color: string) => {},
   };
   const api = {
     platform: 'macos' as Platform,
@@ -54,6 +55,12 @@ export function fakePixels() {
     revealOverlay: vi.fn<PixelsApi['revealOverlay']>(async () => {}),
     finishSelection: vi.fn<PixelsApi['finishSelection']>(async () => {}),
     cancelCapture: vi.fn<PixelsApi['cancelCapture']>(async () => {}),
+    pickColor: vi.fn<PixelsApi['pickColor']>(async () => {}),
+    onColorPicked: vi.fn<PixelsApi['onColorPicked']>(async (listener) => {
+      listeners.colorPicked = listener;
+      return () => {};
+    }),
+    copyText: vi.fn<PixelsApi['copyText']>(async () => {}),
     onImageAdded: vi.fn<PixelsApi['onImageAdded']>(async (listener) => {
       listeners.added = listener;
       return () => {};

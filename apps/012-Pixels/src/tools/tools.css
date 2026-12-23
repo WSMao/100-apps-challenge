@@ -82,3 +82,24 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+.picker {
+  cursor: crosshair;
+}
+
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+  font: 12px/1.6 ui-monospace, monospace;
+}
+
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #fff;
+}

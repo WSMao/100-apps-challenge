@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { PixelImage, PixelsApi, Tool } from '../ipc/pixels';
-import type { Point, Size } from '../overlay/selection';
+import { clampToImage, type Point, type Size } from '../overlay/selection';
+import { Magnifier } from '../ui/Magnifier';
 import { paint } from '../ui/paint';
+import { pixelColor } from './color';
 import { angleBetween, labelPosition, measureSpan, snapAngle } from './geometry';
 
 interface Opened {
@@ -40,10 +42,16 @@ export function DesignTools({ api }: { api: PixelsApi }) {
   }, [api, opened]);
 
   if (!opened) return null;
-  return <Surface api={api} {...opened} />;
+  const pick = (color: string) => {
+    setOpened(null);
+    void api.pickColor(color);
+  };
+  return <Surface api={api} onPick={pick} {...opened} />;
 }
 
-function Surface({ api, tool, frame }: Opened & { api: PixelsApi }) {
+type SurfaceProps = Opened & { api: PixelsApi; onPick(color: string): void };
+
+function Surface({ api, tool, frame, onPick }: SurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useViewport();
 
@@ -59,6 +67,7 @@ function Surface({ api, tool, frame }: Opened & { api: PixelsApi }) {
       {tool === 'ruler' && <Ruler viewport={viewport} image={frame} />}
       {tool === 'protractor' && <Protractor viewport={viewport} />}
       {tool === 'crosshair' && <Crosshair viewport={viewport} image={frame} />}
+      {tool === 'picker' && <Picker viewport={viewport} image={frame} onPick={onPick} />}
     </div>
   );
 }
@@ -191,6 +200,52 @@ function Crosshair({ viewport, image }: Measure) {
             {`${Math.floor((cursor.x * image.width) / viewport.width)}, ${Math.floor((cursor.y * image.height) / viewport.height)}`}
           </output>
         </>
+      )}
+    </div>
+  );
+}
+
+function Picker({ viewport, image, onPick }: { viewport: Size; image: PixelImage; onPick(color: string): void }) {
+  const [cursor, setCursor] = useState<Point | null>(null);
+  // The pixel the point is inside, not the nearest boundary as a selection uses.
+  const pixelAt = ({ x, y }: Point) =>
+    clampToImage(
+      {
+        x: Math.floor((x * image.width) / viewport.width),
+        y: Math.floor((y * image.height) / viewport.height),
+      },
+      { width: image.width - 1, height: image.height - 1 },
+    );
+  const pixel = cursor && pixelAt(cursor);
+  const color = pixel && pixelColor(image, pixel);
+
+  return (
+    <div
+      className="tool picker"
+      aria-label="設計小工具"
+      onPointerMove={(event) => setCursor(at(event))}
+      onPointerUp={(event) => {
+        if (event.button === 0) onPick(pixelColor(image, pixelAt(at(event))));
+      }}
+    >
+      {cursor && pixel && color && (
+        <div
+          className="loupe"
+          style={{
+            left: cursor.x,
+            top: cursor.y,
+            // Beside the cursor, on the other side near the right and bottom edges.
+            transform: `translate(${cursor.x > viewport.width * 0.75 ? 'calc(-100% - 16px)' : '16px'}, ${
+              cursor.y > viewport.height * 0.7 ? 'calc(-100% - 16px)' : '16px'
+            })`,
+          }}
+        >
+          <Magnifier image={image} pixel={pixel} />
+          <output className="picked">
+            <span className="swatch" style={{ background: color }} />
+            {color}
+          </output>
+        </div>
       )}
     </div>
   );

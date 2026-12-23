@@ -20,6 +20,7 @@ pub enum Tool {
     Ruler,
     Protractor,
     Crosshair,
+    Picker,
 }
 
 /// What a click or drag on the overlay selects; the overlay can switch with Space.

@@ -30,6 +30,7 @@ import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markRegion, markSelection, viewOf } from './canvasView';
 import { OutputBar } from './OutputBar';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Palette } from './Palette';
 import { TabBar } from './TabBar';
 import { activeTab, closeTab, NO_TABS, openTab, selectTab, unsavedCount, updateTab } from './tabs';
 import { TextBox } from './TextBox';
@@ -97,6 +98,7 @@ export function Editor({ api }: { api: PixelsApi }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [preview, setPreview] = useState<Command | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
   const preferences = useSettings(api);
   const { settings, update } = preferences;
   const lastStyle = settings?.style;
@@ -140,14 +142,26 @@ export function Editor({ api }: { api: PixelsApi }) {
       api.onImageAdded(load),
       api.onCaptureFailed(setFailure),
       api.onScreenPermissionRequired(() => setNeedsPermission(true)),
-      api.onQuitRequested(() => setConfirming('quit')),
-      api.onOpenSettings(() => setShowSettings(true)),
+      api.onQuitRequested(() => {
+        // The palette would otherwise lie over the question.
+        setShowPalette(false);
+        setConfirming('quit');
+      }),
+      api.onOpenSettings(() => {
+        setShowPalette(false);
+        setShowSettings(true);
+      }),
+      api.onColorPicked((color) => {
+        update(({ palette }) => ({ palette: [color, ...palette.filter((c) => c !== color)] }));
+        setShowSettings(false);
+        setShowPalette(true);
+      }),
     ];
     void load();
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop());
     };
-  }, [api]);
+  }, [api, update]);
 
   // What belongs to the tab just left goes with it: the text is kept, the rest dropped.
   useEffect(() => {
@@ -181,7 +195,8 @@ export function Editor({ api }: { api: PixelsApi }) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       // The text box keeps its own delete and undo.
-      if (confirming || showSettings || event.target instanceof HTMLTextAreaElement) return;
+      if (event.target instanceof HTMLTextAreaElement) return;
+      if (confirming || showSettings || showPalette) return;
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       if (command && key === 'z') step(event.shiftKey ? redo : undo);
@@ -419,6 +434,21 @@ export function Editor({ api }: { api: PixelsApi }) {
         </>
       ) : (
         !needsPermission && <p>尚無截圖</p>
+      )}
+      {settings && (
+        <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>
+          調色盤
+        </button>
+      )}
+      {showPalette && settings && (
+        <Palette
+          api={api}
+          colors={settings.palette}
+          onDelete={(color) =>
+            update(({ palette }) => ({ palette: palette.filter((c) => c !== color) }))
+          }
+          onClose={() => setShowPalette(false)}
+        />
       )}
       {showSettings && settings && (
         <SettingsDialog

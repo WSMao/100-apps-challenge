@@ -18,6 +18,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let ruler = MenuItem::with_id(app, "tool-ruler", "像素尺", true, None::<&str>)?;
     let protractor = MenuItem::with_id(app, "tool-protractor", "量角器", true, None::<&str>)?;
     let crosshair = MenuItem::with_id(app, "tool-crosshair", "十字準星", true, None::<&str>)?;
+    let picker = MenuItem::with_id(app, "tool-picker", "取色器", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open-editor", "開啟編輯器", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "open-settings", "設定…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "結束", true, None::<&str>)?;
@@ -41,6 +42,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 &ruler,
                 &protractor,
                 &crosshair,
+                &picker,
                 &open,
                 &settings,
                 &quit,
@@ -53,6 +55,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "tool-ruler" => capture::start_tool(app, Tool::Ruler),
             "tool-protractor" => capture::start_tool(app, Tool::Protractor),
             "tool-crosshair" => capture::start_tool(app, Tool::Crosshair),
+            "tool-picker" => capture::start_tool(app, Tool::Picker),
             "open-editor" => windows::show_editor(app),
             "open-settings" => windows::show_settings(app),
             // Also the app menu's Quit: a menu handler hears every menu.
