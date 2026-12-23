@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useT } from '../i18n';
 
 interface Props {
   message: string;
@@ -10,6 +11,7 @@ interface Props {
 
 /** Asks before something is lost. `Esc` cancels, and cancelling is what has the focus. */
 export function ConfirmDialog({ message, action, onConfirm, onCancel }: Props) {
+  const t = useT();
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
 
@@ -19,7 +21,7 @@ export function ConfirmDialog({ message, action, onConfirm, onCancel }: Props) {
         <p>{message}</p>
         <div className="toolbar">
           <button ref={cancel} onClick={onCancel}>
-            取消
+            {t('confirm.cancel')}
           </button>
           <button onClick={onConfirm}>{action}</button>
         </div>

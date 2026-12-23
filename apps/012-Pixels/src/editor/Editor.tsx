@@ -22,6 +22,7 @@ import {
   type Point,
   type Style,
 } from '../annotation/document';
+import { useT } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import { SettingsDialog } from '../settings/SettingsDialog';
 import { useSettings } from '../settings/useSettings';
@@ -86,6 +87,7 @@ const staysSelected = (kind: Annotation['kind']) =>
   kind !== 'pen' && kind !== 'highlighter' && kind !== 'marker';
 
 export function Editor({ api }: { api: PixelsApi }) {
+  const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tabs, setTabs] = useState(NO_TABS);
   const tab = activeTab(tabs);
@@ -352,7 +354,7 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   return (
     <main className="editor">
-      {failure && <p role="alert">截圖失敗：{failure}</p>}
+      {failure && <p role="alert">{t('editor.captureFailed', { reason: failure })}</p>}
       {needsPermission && (
         <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
       )}
@@ -366,16 +368,18 @@ export function Editor({ api }: { api: PixelsApi }) {
       )}
       {confirming === 'quit' && unsaved > 0 && (
         <ConfirmDialog
-          message={`有 ${unsaved} 張圖片尚未存檔，結束後就會消失。`}
-          action="結束"
+          message={t('confirm.quitMessage', { count: unsaved })}
+          action={t('confirm.quit')}
           onConfirm={() => void api.quit()}
           onCancel={() => setConfirming(null)}
         />
       )}
       {confirming && confirming !== 'quit' && (
         <ConfirmDialog
-          message={`「${tabs.tabs.find((t) => t.id === confirming.close)?.title}」尚未存檔，關閉後就會消失。`}
-          action="不存檔並關閉"
+          message={t('confirm.closeMessage', {
+            title: t('tabs.title', { number: confirming.close }),
+          })}
+          action={t('confirm.close')}
           onConfirm={() => {
             setTabs((now) => closeTab(now, confirming.close));
             setConfirming(null);
@@ -411,7 +415,7 @@ export function Editor({ api }: { api: PixelsApi }) {
           )}
           <canvas
             ref={canvas}
-            aria-label="截圖"
+            aria-label={t('editor.canvas')}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -433,7 +437,7 @@ export function Editor({ api }: { api: PixelsApi }) {
           )}
         </>
       ) : (
-        !needsPermission && <p>尚無截圖</p>
+        !needsPermission && <p>{t('editor.noCapture')}</p>
       )}
       {settings && (
         <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>

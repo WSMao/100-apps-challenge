@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LANGUAGE_NAMES, LOCALES, useT, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import {
   ACTIONS,
@@ -22,21 +23,6 @@ import { SystemShortcutGuide } from './SystemShortcutGuide';
 import type { useSettings } from './useSettings';
 import './settings.css';
 
-const ACTION_NAMES: Record<Action, string> = {
-  region: '範圍截圖',
-  window: '視窗截圖',
-  fullScreen: '全螢幕截圖',
-  ruler: '像素尺',
-  protractor: '量角器',
-  crosshair: '十字準星',
-  colorPicker: '取色器',
-};
-
-const DESTINATIONS: Record<Destination, { field: string; effect: string }> = {
-  clipboard: { field: '複製的修飾鍵', effect: '複製' },
-  toolbar: { field: '顯示工具列的修飾鍵', effect: '顯示工具列' },
-};
-
 type Props = ReturnType<typeof useSettings> & {
   api: PixelsApi;
   settings: Settings;
@@ -46,6 +32,7 @@ type Props = ReturnType<typeof useSettings> & {
 export function SettingsDialog(props: Props) {
   const { api, settings, update, failures, onClose } = props;
   const { platform } = api;
+  const t = useT();
   const hotKeys = useSystemHotKeys(api);
   const autostart = useAutostart(api, update);
 
@@ -71,32 +58,34 @@ export function SettingsDialog(props: Props) {
   function warning({ destination, action, reason }: DestinationWarning): string {
     const shortcut = settings.shortcuts[action]!;
     const modifier = modifierLabel(settings.destinationModifiers[destination], platform);
-    const { effect } = DESTINATIONS[destination];
+    const name = t(`action.${action}`);
     if (reason === 'held') {
-      return `${ACTION_NAMES[action]}的 ${label(shortcut, platform)} 已包含 ${modifier}，按它不會${effect}。`;
+      const params = { action: name, shortcut: label(shortcut, platform), modifier };
+      return t(`settings.${destination}Held`, params);
     }
     const combined = addModifier(shortcut, settings.destinationModifiers[destination]);
-    return `${label(combined, platform)} 是系統截圖快捷鍵，${ACTION_NAMES[action]}時按住 ${modifier} 會被系統攔走。`;
+    const params = { action: name, shortcut: label(combined, platform), modifier };
+    return t('settings.systemTakes', params);
   }
 
   return (
     <div className="settings-backdrop">
-      <div className="settings" role="dialog" aria-modal="true" aria-label="設定">
+      <div className="settings" role="dialog" aria-modal="true" aria-label={t('settings.title')}>
         <header>
-          <h2>設定</h2>
+          <h2>{t('settings.title')}</h2>
           <button type="button" onClick={onClose}>
-            完成
+            {t('settings.done')}
           </button>
         </header>
-        {props.error && <p role="alert">{props.error}</p>}
+        {props.error && <p role="alert">{t(...props.error)}</p>}
 
-        <h3>快捷鍵</h3>
+        <h3>{t('settings.shortcuts')}</h3>
         <ul className="shortcuts">
           {ACTIONS.map((action) => (
             <li key={action}>
-              <span>{ACTION_NAMES[action]}</span>
+              <span>{t(`action.${action}`)}</span>
               <ShortcutField
-                name={ACTION_NAMES[action]}
+                name={t(`action.${action}`)}
                 platform={platform}
                 shortcut={settings.shortcuts[action]}
                 onChange={(shortcut) => bind(action, shortcut)}
@@ -104,17 +93,17 @@ export function SettingsDialog(props: Props) {
                 onRecordEnd={() => void props.resumeShortcuts()}
               />
               {failures.some((failure) => failure.action === action) && (
-                <span role="alert">註冊失敗，可能與其他 App 或系統衝突</span>
+                <span role="alert">{t('settings.registerFailed')}</span>
               )}
             </li>
           ))}
         </ul>
         {taken && <SystemShortcutGuide onOpenSettings={() => void api.openKeyboardSettings()} />}
 
-        <h3>截圖時按住修飾鍵</h3>
-        {(Object.keys(DESTINATIONS) as Destination[]).map((destination) => (
+        <h3>{t('settings.destinations')}</h3>
+        {(['clipboard', 'toolbar'] as const).map((destination) => (
           <label key={destination}>
-            {DESTINATIONS[destination].field}
+            {t(`settings.${destination}Modifier`)}
             <select
               value={settings.destinationModifiers[destination]}
               onChange={(e) => hold(destination, e.target.value as Modifier)}
@@ -133,8 +122,12 @@ export function SettingsDialog(props: Props) {
           </p>
         ))}
 
-        <h3>存檔</h3>
-        <p>預設存檔位置：{settings.saveFolder ?? '圖片資料夾中的 Pixels（預設）'}</p>
+        <h3>{t('settings.saving')}</h3>
+        <p>
+          {t('settings.saveFolder', {
+            folder: settings.saveFolder ?? t('settings.picturesFolder'),
+          })}
+        </p>
         <div>
           <button
             type="button"
@@ -142,27 +135,27 @@ export function SettingsDialog(props: Props) {
               void api.pickFolder().then((folder) => folder && update({ saveFolder: folder }))
             }
           >
-            選擇資料夾…
+            {t('settings.pickFolder')}
           </button>
           <button
             type="button"
             disabled={settings.saveFolder === null}
             onClick={() => update({ saveFolder: null })}
           >
-            改回預設資料夾
+            {t('settings.resetFolder')}
           </button>
         </div>
         <label>
-          檔名規則
+          {t('settings.filenamePattern')}
           <input
             // Uncontrolled: an empty field on the way to a new rule is not saved.
             defaultValue={settings.filenamePattern}
             onChange={(e) => e.target.value && update({ filenamePattern: e.target.value })}
           />
         </label>
-        <p>可用 {'{date}'}、{'{time}'} 與流水號 {'{n}'}。</p>
+        <p>{t('settings.filenameHelp')}</p>
         <label>
-          預設格式
+          {t('settings.format')}
           <select
             value={settings.format}
             onChange={(e) => update({ format: e.target.value as ImageFormat })}
@@ -172,16 +165,31 @@ export function SettingsDialog(props: Props) {
           </select>
         </label>
 
-        <h3>啟動</h3>
+        <label>
+          {t('settings.language')}
+          <select
+            value={settings.language}
+            onChange={(e) => update({ language: e.target.value as Settings['language'] })}
+          >
+            <option value="system">{t('settings.languageSystem')}</option>
+            {LOCALES.map((locale) => (
+              <option key={locale} value={locale}>
+                {LANGUAGE_NAMES[locale]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <h3>{t('settings.startup')}</h3>
         <label>
           <input
             type="checkbox"
             checked={autostart.enabled}
             onChange={(e) => void autostart.set(e.target.checked)}
           />
-          開機時自動啟動
+          {t('settings.autostart')}
         </label>
-        {autostart.error && <p role="alert">{autostart.error}</p>}
+        {autostart.error && <p role="alert">{t(...autostart.error)}</p>}
       </div>
     </div>
   );
@@ -209,17 +217,17 @@ function useSystemHotKeys(api: PixelsApi) {
 /** The system holds the real state; the file only records the choice. */
 function useAutostart(api: PixelsApi, update: (change: Partial<Settings>) => void) {
   const [enabled, setEnabled] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
 
   useEffect(() => {
-    api.autostartEnabled().then(setEnabled, (reason) => setError(`無法讀取開機自動啟動：${reason}`));
+    api.autostartEnabled().then(setEnabled, (reason) => setError(['error.readAutostart', { reason }]));
   }, [api]);
 
   async function set(next: boolean) {
     try {
       await api.setAutostart(next);
     } catch (reason) {
-      setError(`無法變更開機自動啟動：${reason}`);
+      setError(['error.setAutostart', { reason }]);
       return;
     }
     setError(null);

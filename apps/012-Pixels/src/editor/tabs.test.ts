@@ -10,13 +10,13 @@ const line = {
 } as const;
 
 const two = () => openTab(openTab(NO_TABS, createDocument(image(10, 10))), createDocument(image(20, 20)));
-const titles = ({ tabs }: ReturnType<typeof two>) => tabs.map((t) => t.title);
+const ids = ({ tabs }: ReturnType<typeof two>) => tabs.map((t) => t.id);
 
 describe('tabs', () => {
   it('opens each document in its own tab and shows the newest', () => {
     const tabs = two();
 
-    expect(titles(tabs)).toEqual(['圖片 1', '圖片 2']);
+    expect(ids(tabs)).toEqual([1, 2]);
     expect(activeTab(tabs)!.document.base.width).toBe(20);
     expect(activeTab(selectTab(tabs, 1))!.document.base.width).toBe(10);
   });
@@ -38,15 +38,12 @@ describe('tabs', () => {
     const three = selectTab(openTab(two(), createDocument(image(30, 30))), 2);
 
     const without2 = closeTab(three, 2);
-    expect(activeTab(without2)!.title).toBe('圖片 3');
-    expect(activeTab(closeTab(without2, 3))!.title).toBe('圖片 1');
+    expect(activeTab(without2)!.id).toBe(3);
+    expect(activeTab(closeTab(without2, 3))!.id).toBe(1);
     expect(activeTab(closeTab(closeTab(without2, 3), 1))).toBeNull();
     // Closing another tab leaves the view alone, and numbers are not reused.
-    expect(activeTab(closeTab(three, 1))!.title).toBe('圖片 2');
-    expect(titles(openTab(closeTab(two(), 2), createDocument(image(1, 1))))).toEqual([
-      '圖片 1',
-      '圖片 3',
-    ]);
+    expect(activeTab(closeTab(three, 1))!.id).toBe(2);
+    expect(ids(openTab(closeTab(two(), 2), createDocument(image(1, 1))))).toEqual([1, 3]);
   });
 
   it('counts the documents that are not in a file', () => {

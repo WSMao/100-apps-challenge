@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resolveLocale, setLocale, type Message } from '../i18n';
 import type { PixelsApi, ShortcutFailure } from '../ipc/pixels';
 import { parseSettings, type Settings, type Shortcuts } from './settings';
 
@@ -9,7 +10,7 @@ import { parseSettings, type Settings, type Shortcuts } from './settings';
 export function useSettings(api: PixelsApi) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [failures, setFailures] = useState<ShortcutFailure[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   // Read by `update`, so that two changes in one render do not lose the first.
   const latest = useRef<Settings | null>(null);
 
@@ -18,7 +19,7 @@ export function useSettings(api: PixelsApi) {
       try {
         setFailures(await api.applyShortcuts(shortcuts));
       } catch (reason) {
-        setError(`無法註冊快捷鍵：${reason}`);
+        setError(['error.shortcuts', { reason }]);
       }
     },
     [api],
@@ -29,7 +30,7 @@ export function useSettings(api: PixelsApi) {
     async function load() {
       // An unreadable file gives the defaults, and is left alone until something changes.
       const file = await api.loadSettings().catch((reason) => {
-        setError(`無法讀取設定：${reason}`);
+        setError(['error.loadSettings', { reason }]);
         return null;
       });
       if (stale) return;
@@ -43,6 +44,15 @@ export function useSettings(api: PixelsApi) {
     };
   }, [api, register]);
 
+  // The page and the tray menu follow the setting; the overlay hears of it from Rust.
+  const language = settings?.language;
+  useEffect(() => {
+    if (!language) return;
+    const locale = resolveLocale(language, navigator.languages);
+    setLocale(locale);
+    api.setLanguage(locale).catch((reason) => setError(['error.setLanguage', { reason }]));
+  }, [api, language]);
+
   /** Does nothing until the file is read, which must not be overwritten with defaults. */
   const update = useCallback(
     (next: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => {
@@ -53,7 +63,7 @@ export function useSettings(api: PixelsApi) {
       if (change.shortcuts) void register(change.shortcuts);
       api
         .saveSettings(JSON.stringify(latest.current, null, 2))
-        .catch((reason) => setError(`無法儲存設定：${reason}`));
+        .catch((reason) => setError(['error.saveSettings', { reason }]));
     },
     [api, register],
   );

@@ -10,6 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     capture::{to_wire, PixelRect, RgbaImage},
+    i18n::Language,
     output::{self, Format},
     settings, shell,
     shortcuts::{Bindings, Failure},
@@ -157,6 +158,15 @@ fn save_request(request: &Request) -> Result<(SaveTarget, RgbaImage), String> {
     let (target, image) = output::split_request(raw(request)?)?;
     let target = serde_json::from_slice(target).map_err(text)?;
     Ok((target, output::from_wire(image)?))
+}
+
+/// The editor, which owns the settings, has switched languages.
+#[tauri::command]
+pub fn set_language(app: AppHandle, language: Language) -> Result<(), String> {
+    shell::tray::set_language(&app, language).map_err(text)?;
+    #[cfg(target_os = "macos")]
+    shell::menu::set_language(&app, language).map_err(text)?;
+    app.emit("language-changed", language).map_err(text)
 }
 
 #[tauri::command]

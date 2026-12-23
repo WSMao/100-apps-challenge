@@ -45,6 +45,7 @@
 從圖示選單選「設定…」，在編輯器視窗中開啟。
 - **快捷鍵**：範圍、視窗、全螢幕截圖、取色器與三個量測小工具都可自訂（點欄位後按下新組合，`Esc` 放棄）。註冊失敗會標示在該列。
 - **截圖去向的修飾鍵**：複製與顯示工具列各選一個（預設 `Ctrl`、`Option`／`Alt`）；與截圖快捷鍵重疊時會提示。去向功能本身尚未完成。
+- **語言**：介面有繁體中文與英文。預設跟隨系統語言（任何中文地區都顯示繁體中文，其他語言顯示英文），也可手動指定，切換立即生效。
 - **其他**：預設存檔位置、檔名規則、預設格式、開機時自動啟動。編輯器會記住上次使用的顏色、粗細與字級。
 
 設定存在 App 設定資料夾的 `settings.json`（macOS 為 `~/Library/Application Support/dev.wsmao.pixels/`，Windows 為 `%APPDATA%\dev.wsmao.pixels\`）。
@@ -90,6 +91,7 @@ src/                      網頁端
     redaction.ts          馬賽克與模糊的像素處理
     canvas.ts             合成使用的 Canvas 2D（測試可替換）
   output/                 檔名產生器 fileName.ts 與輸出預設值 settings.ts
+  i18n/                   介面字串（zh-TW.json、en.json）與 useT
   ipc/pixels.ts           唯一呼叫 Rust 的模組（測試切入點 3）
   test/fakePixels.ts      元件測試用的假呼叫層
 src-tauri/src/
@@ -98,6 +100,7 @@ src-tauri/src/
   inbox.rs                等著進編輯器的圖片，以及結束是否會遺失資料
   output.rs               PNG／JPG 編碼與寫檔
   shell/                  選單列圖示、全域快捷鍵、視窗生命週期
+  i18n.rs                 選單文字，讀同一份字串表
   settings.rs             讀寫 settings.json
   shortcuts.rs            快捷鍵與動作的對應、逐一註冊
   commands.rs             網頁端可呼叫的指令
@@ -125,6 +128,15 @@ src-tauri/src/
 - `annotationAt`、`handlesOf`：點選與控制點。座標與粗細一律是影像像素。
 
 擴充方式：新的標註種類在 `NewAnnotation` 聯集加一員，並在 `shapes.ts` 加一個項目（含裁切時判斷去留用的 `bounds`）；新的文件屬性加進 `Content` 與新指令，即自動支援復原。
+
+### 介面字串
+
+畫面上的文字一律不寫死在元件或 Rust 裡。新增一個字串：
+
+1. 在 `src/i18n/zh-TW.json` 與 `src/i18n/en.json` 用同一個鍵各加一行（缺一邊無法通過型別檢查與測試）。
+2. 元件內 `const t = useT();`，再寫 `t('some.key')`；變數用 `{name}` 佔位，以 `t('some.key', { name })` 帶入。
+
+需要先存起來、稍後顯示的訊息，存 `Message`（`['some.key', 參數]`），顯示時 `t(...message)`，切換語言才會跟著換。新增選單列項目：在 `src-tauri/src/i18n.rs` 的 `TRAY_ITEMS` 加一列（id、鍵），並在 `shell/tray.rs` 處理該 id。新增視窗若不讀寫設定，呼叫 `useFollowLanguage(api)` 跟隨語言。元件測試的系統語言預設為 `zh-TW`，可用 `test/language.ts` 的 `systemLanguage('en-US')` 改變。
 
 ### 本機開發與建置 (Getting Started)
 
@@ -237,4 +249,9 @@ CI 工作流程草稿在 [docs/ci/windows-e2e.yml](docs/ci/windows-e2e.yml)，�
 - [ ] Windows：綁定已被其他程式佔用的快捷鍵時，該列顯示註冊失敗
 - [ ] macOS 系統截圖快捷鍵開啟時顯示圖文引導，「打開鍵盤快速鍵設定」開到鍵盤快速鍵頁面；關閉後切回 App 引導消失
 - [ ] 「選擇資料夾…」開啟系統對話框，取消時不改變設定
+- [ ] 系統語言為繁體中文與英文時，啟動後的選單與畫面各為對應語言（macOS 與 Windows）
+- [ ] 在設定切換語言後，選單列（系統匣）選單、編輯器、覆蓋畫面與量測小工具立即改用該語言；重新啟動後維持
+- [ ] 英文介面下工具列、設定對話框與量測讀數沒有截斷或爆版
+- [ ] macOS 編輯器開啟時，App 選單的「結束」隨語言切換，`Cmd+Q` 在有未存檔圖片時仍會詢問
+- [ ] macOS 打包後，系統的另存新檔與選擇資料夾對話框使用系統語言
 - [ ] 勾選「開機時自動啟動」後重新登入，App 有啟動；取消後不再啟動

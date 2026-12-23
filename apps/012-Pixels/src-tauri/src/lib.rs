@@ -4,6 +4,7 @@
 
 pub mod capture;
 mod commands;
+pub mod i18n;
 pub mod inbox;
 pub mod output;
 pub mod settings;
@@ -59,6 +60,7 @@ pub fn run() {
             commands::saved_file_names,
             commands::save_image,
             commands::save_image_as,
+            commands::set_language,
             commands::load_settings,
             commands::save_settings,
             commands::apply_shortcuts,

@@ -2,8 +2,8 @@
 import { isSaved, type AnnotationDocument } from '../annotation/document';
 
 export interface Tab {
+  /** Also the number in the tab's title; numbers are not reused. */
   readonly id: number;
-  readonly title: string;
   readonly document: AnnotationDocument;
 }
 
@@ -18,7 +18,7 @@ export const NO_TABS: Tabs = { tabs: [], activeId: null, nextId: 1 };
 
 /** Adds the document as the last tab and shows it. */
 export function openTab({ tabs, nextId }: Tabs, document: AnnotationDocument): Tabs {
-  const tab = { id: nextId, title: `圖片 ${nextId}`, document };
+  const tab = { id: nextId, document };
   return { tabs: [...tabs, tab], activeId: nextId, nextId: nextId + 1 };
 }
 

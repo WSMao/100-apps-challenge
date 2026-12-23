@@ -3,26 +3,34 @@
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle,
+    AppHandle, Wry,
 };
 
 use super::{
     capture::{self, Mode, Tool},
     editor, windows,
 };
+use crate::i18n::{self, Language, TRAY_ITEMS};
+
+const ID: &str = "main";
+
+fn menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::new(app)?;
+    for &(id, key) in TRAY_ITEMS {
+        let label = i18n::text(language, key);
+        menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+    }
+    Ok(menu)
+}
+
+pub fn set_language(app: &AppHandle, language: Language) -> tauri::Result<()> {
+    match app.tray_by_id(ID) {
+        Some(tray) => tray.set_menu(Some(menu(app, language)?)),
+        None => Ok(()),
+    }
+}
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let region = MenuItem::with_id(app, "capture-region", "範圍截圖", true, None::<&str>)?;
-    let window = MenuItem::with_id(app, "capture-window", "視窗截圖", true, None::<&str>)?;
-    let screen = MenuItem::with_id(app, "capture-screen", "全螢幕截圖", true, None::<&str>)?;
-    let ruler = MenuItem::with_id(app, "tool-ruler", "像素尺", true, None::<&str>)?;
-    let protractor = MenuItem::with_id(app, "tool-protractor", "量角器", true, None::<&str>)?;
-    let crosshair = MenuItem::with_id(app, "tool-crosshair", "十字準星", true, None::<&str>)?;
-    let picker = MenuItem::with_id(app, "tool-picker", "取色器", true, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open-editor", "開啟編輯器", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "open-settings", "設定…", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "結束", true, None::<&str>)?;
-
     // macOS tints a black template image for light and dark; Windows shows it as is,
     // so it gets the coloured icon.
     #[cfg(target_os = "macos")]
@@ -30,24 +38,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let icon = tauri::include_image!("icons/32x32.png");
 
-    TrayIconBuilder::with_id("main")
+    TrayIconBuilder::with_id(ID)
         .icon_templated(icon)
         .tooltip("Pixels")
-        .menu(&Menu::with_items(
-            app,
-            &[
-                &region,
-                &window,
-                &screen,
-                &ruler,
-                &protractor,
-                &crosshair,
-                &picker,
-                &open,
-                &settings,
-                &quit,
-            ],
-        )?)
+        // Until the web side has read the settings and calls `set_language`.
+        .menu(&menu(app, Language::ZhTw)?)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "capture-region" => capture::start(app, Mode::Region),
             "capture-window" => capture::start(app, Mode::Window),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { composite, isSaved, type AnnotationDocument } from '../annotation/document';
+import { useT, type Key, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import { fileName } from '../output/fileName';
 import type { ImageFormat, Settings } from '../settings/settings';
@@ -16,11 +17,12 @@ interface Props {
 interface Outcome {
   of: AnnotationDocument['annotations'];
   failed: boolean;
-  text: string;
+  text: Message;
 }
 
 /** Copy, save and save as for the document in the editor. */
 export function OutputBar({ api, document, onSaved, settings }: Props) {
+  const t = useT();
   // The format for this window; changing the default in the settings replaces it.
   const [format, setFormat] = useState(settings.format);
   useEffect(() => setFormat(settings.format), [settings.format]);
@@ -29,7 +31,7 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
   const shown = outcome?.of === document.annotations ? outcome : null;
 
   /** `action` returns what to report, or `null` if the user cancelled. */
-  async function run(failure: string, action: () => Promise<string | null>) {
+  async function run(failure: Key, action: () => Promise<Message | null>) {
     const of = document.annotations;
     setBusy(true);
     setOutcome(null);
@@ -37,7 +39,7 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
       const text = await action();
       if (text !== null) setOutcome({ of, failed: false, text });
     } catch (error) {
-      setOutcome({ of, failed: true, text: `${failure}：${String(error)}` });
+      setOutcome({ of, failed: true, text: [failure, { reason: String(error) }] });
     } finally {
       setBusy(false);
     }
@@ -50,39 +52,39 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
   }
 
   const copy = () =>
-    run('複製失敗', async () => {
+    run('output.copyFailed', async () => {
       await api.copyImage(composite(document));
-      return '已複製到剪貼簿';
+      return ['output.copied'];
     });
 
   const save = (write: (...args: Parameters<PixelsApi['saveImageAs']>) => Promise<string | null>) =>
-    run('存檔失敗', async () => {
+    run('output.saveFailed', async () => {
       const path = await write(composite(document), await target());
       if (path === null) return null;
       onSaved(document);
-      return `已存到 ${path}`;
+      return ['output.savedTo', { path }];
     });
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="輸出">
+    <div className="toolbar" role="toolbar" aria-label={t('output.toolbar')}>
       <button disabled={busy} onClick={copy}>
-        複製
+        {t('output.copy')}
       </button>
       <button disabled={busy} onClick={() => save(api.saveImage)}>
-        存檔
+        {t('output.save')}
       </button>
       <button disabled={busy} onClick={() => save(api.saveImageAs)}>
-        另存新檔
+        {t('output.saveAs')}
       </button>
       <label>
-        格式
+        {t('output.format')}
         <select value={format} onChange={(e) => setFormat(e.target.value as ImageFormat)}>
           <option value="png">PNG</option>
           <option value="jpg">JPG</option>
         </select>
       </label>
-      <span>{isSaved(document) ? '已存檔' : '未存檔'}</span>
-      {shown && <span role={shown.failed ? 'alert' : 'status'}>{shown.text}</span>}
+      <span>{t(isSaved(document) ? 'output.saved' : 'output.unsaved')}</span>
+      {shown && <span role={shown.failed ? 'alert' : 'status'}>{t(...shown.text)}</span>}
     </div>
   );
 }

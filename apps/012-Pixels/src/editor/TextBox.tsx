@@ -1,5 +1,6 @@
 /** The box a text annotation is typed into, laid over the canvas where the text will be. */
 import type { Style } from '../annotation/document';
+import { useT } from '../i18n';
 
 interface Props {
   value: string;
@@ -14,11 +15,12 @@ interface Props {
 }
 
 export function TextBox({ value, style, left, top, scale, onChange, onCommit, onCancel }: Props) {
+  const t = useT();
   const lines = value.split('\n');
   return (
     <textarea
       className="text-box"
-      aria-label="文字內容"
+      aria-label={t('editor.textBox')}
       autoFocus
       wrap="off"
       rows={lines.length}

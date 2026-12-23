@@ -17,6 +17,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
-    setupFiles: ['src/test/canvas.ts'],
+    setupFiles: ['src/test/canvas.ts', 'src/test/language.ts'],
   },
 });
