@@ -2,9 +2,8 @@
  * What differs between annotation kinds. A new kind adds a member to `NewAnnotation`
  * and an entry to `shapes`; commands and undo/redo stay as they are.
  */
-import type { PixelImage } from '../ipc/pixels';
 import type { Annotation, Point, TwoPointAnnotation } from './document';
-import { ink, segment, triangle, union, type Distance } from './raster';
+import { segment, triangle, union, type Distance } from './geometry';
 
 export interface Handle {
   readonly id: string;
@@ -18,8 +17,11 @@ export interface Shape<A extends Annotation> {
   resize(annotation: A, handle: string, to: Point): A;
   /** Distance from `point` to the ink; zero or less means on it. */
   distance(annotation: A, point: Point): number;
-  /** Draws into `image`, which already holds everything underneath. */
-  draw(image: PixelImage, annotation: A): void;
+  /**
+   * Draws onto `context`, which already holds everything underneath and is set to stroke
+   * and fill in the annotation's colour and width, with round ends.
+   */
+  draw(context: CanvasRenderingContext2D, annotation: A): void;
 }
 
 type TwoPoint = TwoPointAnnotation;
@@ -47,23 +49,9 @@ const CORNERS = ['from:from', 'to:from', 'to:to', 'from:to'];
 
 type End = 'from' | 'to';
 
-/** Inks a shape that reaches at most `reach` pixels beyond the box around `points`. */
-function inkAround(
-  image: PixelImage,
-  color: string,
-  points: readonly Point[],
-  reach: number,
-  distance: Distance,
-) {
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const bounds = {
-    left: Math.min(...xs) - reach,
-    top: Math.min(...ys) - reach,
-    right: Math.max(...xs) + reach,
-    bottom: Math.max(...ys) + reach,
-  };
-  ink(image, color, bounds, distance);
+function path(context: CanvasRenderingContext2D, points: readonly Point[]) {
+  context.beginPath();
+  for (const { x, y } of points) context.lineTo(x, y);
 }
 
 function corners({ from, to }: TwoPoint): Point[] {
@@ -77,7 +65,7 @@ function outline(annotation: TwoPoint, width: number): Distance {
 
 const HEAD_SPREAD = Math.PI / 7;
 
-function arrowParts({ from, to, style }: TwoPoint): { points: Point[]; distance: Distance } {
+function arrowParts({ from, to, style }: TwoPoint) {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   const head = Math.min(length, 8 + style.width * 3);
@@ -85,14 +73,16 @@ function arrowParts({ from, to, style }: TwoPoint): { points: Point[]; distance:
     x: to.x - head * Math.cos(angle + spread),
     y: to.y - head * Math.sin(angle + spread),
   });
-  const wings = [back(HEAD_SPREAD), back(-HEAD_SPREAD)];
+  const tip = [to, back(HEAD_SPREAD), back(-HEAD_SPREAD)] as const;
   // The shaft stops inside the head, so its round cap does not blunt the tip.
   const inset = Math.min(length, head * 0.8);
   const neck = { x: to.x - inset * Math.cos(angle), y: to.y - inset * Math.sin(angle) };
-  return {
-    points: [from, to, ...wings],
-    distance: union(segment(from, neck, style.width), triangle(to, wings[0], wings[1])),
-  };
+  return { shaft: [from, neck] as const, tip };
+}
+
+function arrowDistance(annotation: TwoPoint): Distance {
+  const { shaft, tip } = arrowParts(annotation);
+  return union(segment(shaft[0], shaft[1], annotation.style.width), triangle(...tip));
 }
 
 type Of<K extends Annotation['kind']> = Annotation & { kind: K };
@@ -101,16 +91,20 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   line: {
     ...twoPoint,
     distance: ({ from, to, style }, p) => segment(from, to, style.width)(p.x, p.y),
-    draw(image, { from, to, style }) {
-      inkAround(image, style.color, [from, to], style.width, segment(from, to, style.width));
+    draw(context, { from, to }) {
+      path(context, [from, to]);
+      context.stroke();
     },
   },
   arrow: {
     ...twoPoint,
-    distance: (annotation, p) => arrowParts(annotation).distance(p.x, p.y),
-    draw(image, annotation) {
-      const { points, distance } = arrowParts(annotation);
-      inkAround(image, annotation.style.color, points, annotation.style.width, distance);
+    distance: (annotation, p) => arrowDistance(annotation)(p.x, p.y),
+    draw(context, annotation) {
+      const { shaft, tip } = arrowParts(annotation);
+      path(context, shaft);
+      context.stroke();
+      path(context, tip);
+      context.fill();
     },
   },
   rectangle: {
@@ -124,9 +118,10 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
       return { ...annotation, ...next };
     },
     distance: (annotation, p) => outline(annotation, annotation.style.width)(p.x, p.y),
-    draw(image, annotation) {
-      const { color, width } = annotation.style;
-      inkAround(image, color, corners(annotation), width, outline(annotation, width));
+    draw(context, annotation) {
+      path(context, corners(annotation));
+      context.closePath();
+      context.stroke();
     },
   },
 };

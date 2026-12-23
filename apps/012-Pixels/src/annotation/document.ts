@@ -3,6 +3,7 @@
  * an immutable value: every edit is a `Command`, and `apply` returns a new document.
  */
 import type { PixelImage } from '../ipc/pixels';
+import { createContext } from './canvas';
 import { shapeOf, type Handle } from './shapes';
 
 export type { Handle };
@@ -137,9 +138,25 @@ function change(
 
 /** The base with every annotation drawn on it, in order, as a new bitmap. */
 export function composite({ base, annotations }: AnnotationDocument): PixelImage {
-  const image = { width: base.width, height: base.height, data: base.data.slice() };
-  for (const annotation of annotations) shapeOf(annotation).draw(image, annotation);
-  return image;
+  const { width, height } = base;
+  const context = createContext(width, height);
+  const pixels = context.createImageData(width, height);
+  pixels.data.set(base.data);
+  context.putImageData(pixels, 0, 0);
+  for (const annotation of annotations) {
+    const { color, width: lineWidth } = annotation.style;
+    context.save();
+    Object.assign(context, {
+      strokeStyle: color,
+      fillStyle: color,
+      lineWidth,
+      lineCap: 'round',
+      lineJoin: 'round',
+    });
+    shapeOf(annotation).draw(context, annotation);
+    context.restore();
+  }
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
 
 export function handlesOf(annotation: Annotation): Handle[] {
