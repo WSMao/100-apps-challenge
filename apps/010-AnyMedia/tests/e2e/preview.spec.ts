@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   await promisify(execFile)('ffmpeg', [
     ...['-f', 'lavfi', '-i', 'testsrc=duration=30:size=160x120:rate=10'],
     ...['-f', 'lavfi', '-i', 'sine=duration=30'],
-    ...['-c:v', 'libvpx', '-c:a', 'libvorbis', clip],
+    ...['-c:v', 'libvpx', '-c:a', 'libopus', clip],
   ]);
   site = await createFakeMediaSite();
   fileUrl = site.file('/clip.webm', await readFile(clip), 'video/webm');
