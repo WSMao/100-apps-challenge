@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ServerResponse } from 'node:http';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VideoInfoResponse } from '../../shared/api.ts';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeMediaSite, type FakeMediaSite } from '../support/fakeMediaSite.ts';
@@ -233,6 +234,27 @@ describe('what the site answers with', () => {
 
     expect(response.status).toBe(502);
     expect(await response.text()).toBe('');
+  });
+
+  it('lets go of the site when the browser has left before it answers, as when seeking quickly', async () => {
+    const complaints = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let answer: ServerResponse | undefined;
+    const slow = site.handle('/slow.mp4', (res) => void (answer = res));
+    const preview = await previewOf({ formats: [fileAt(slow)] });
+    const browser = new AbortController();
+    const left = fetch(service.url + preview.relayPath, { signal: browser.signal }).catch(() => {});
+    await vi.waitFor(() => expect(answer).toBeDefined());
+
+    browser.abort();
+    await left;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const closed = new Promise((resolve) => answer!.on('close', () => resolve('closed')));
+    // More than fits in the buffers, so it never finishes unless it is cut off.
+    answer!.writeHead(200, { 'content-type': 'video/mp4' }).write(Buffer.alloc(8 * 1024 * 1024));
+
+    expect(await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 2000, 'still open'))])).toBe('closed');
+    expect(complaints).not.toHaveBeenCalled();
+    complaints.mockRestore();
   });
 
   it('answers a seek past the end of the file with 416', async () => {

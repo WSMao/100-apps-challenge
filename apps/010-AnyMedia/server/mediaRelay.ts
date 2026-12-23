@@ -99,6 +99,11 @@ export function createMediaRelay(allows: AddressRule = isPublicAddress) {
       }
       try {
         const upstream = await openFile(source.url, requestHeaders(source, req.headers.range), allows);
+        // Seeking makes the browser drop one request for the next, sometimes before the site has answered.
+        if (res.destroyed) {
+          upstream.destroy();
+          return;
+        }
         const headers = returned.flatMap((name) => (upstream.headers[name] ? [[name, upstream.headers[name]]] : []));
         // A range the file does not have: the status says it all, so the site's body is dropped.
         if (upstream.statusCode === 416) {
