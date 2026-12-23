@@ -31,7 +31,7 @@ export type ImageFormat = 'png' | 'jpg';
 export interface Settings {
   shortcuts: Shortcuts;
   destinationModifiers: Record<Destination, Modifier>;
-  /** `null` is the system's pictures folder. */
+  /** `null` is the Pixels folder inside the system pictures folder. */
   saveFolder: string | null;
   filenamePattern: string;
   format: ImageFormat;

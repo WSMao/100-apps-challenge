@@ -5,8 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { PixelRect, Point, Size } from '../overlay/selection';
-import type { Format } from '../output/settings';
-import type { Action, Platform, Shortcuts } from '../settings/settings';
+import type { Action, ImageFormat, Platform, Shortcuts } from '../settings/settings';
 
 /** Raw RGBA pixels, four bytes per pixel. */
 export interface PixelImage extends Size {
@@ -17,7 +16,7 @@ export interface PixelImage extends Size {
 export interface SaveTarget {
   folder: string | null;
   name: string;
-  format: Format;
+  format: ImageFormat;
 }
 
 /** What the overlay selects; mirrors `Mode` in `shell/capture.rs`. */

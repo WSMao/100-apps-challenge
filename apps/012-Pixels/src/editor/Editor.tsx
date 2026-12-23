@@ -300,14 +300,18 @@ export function Editor({ api }: { api: PixelsApi }) {
             onUndo={current.past.length > 0 ? () => step(undo) : null}
             onRedo={current.future.length > 0 ? () => step(redo) : null}
           />
-          <OutputBar
-            api={api}
-            document={current}
-            // A new capture may have replaced the document while the file was written.
-            onSaved={(written) =>
-              setCurrent((now) => (now?.base === written.base ? markSaved(now, written) : now))
-            }
-          />
+          {/* Not before the file is read, which says where to save. */}
+          {settings && (
+            <OutputBar
+              api={api}
+              document={current}
+              settings={settings}
+              // A new capture may have replaced the document while the file was written.
+              onSaved={(written) =>
+                setCurrent((now) => (now?.base === written.base ? markSaved(now, written) : now))
+              }
+            />
+          )}
           <canvas
             ref={canvas}
             aria-label="截圖"
