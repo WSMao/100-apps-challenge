@@ -19,6 +19,12 @@
 
 ## 使用者指南 (User Guide)
 
+### 安裝與放行安全警告
+第一版沒有程式簽章與公證，首次開啟時系統會擋下。只放行從本專案 GitHub 取得或自己建置的檔案。
+
+- **macOS（Gatekeeper）**：把 `Pixels.app` 拖到「應用程式」並開啟一次，出現警告後按「完成」；再到「系統設定 > 隱私權與安全性」最下方按「強制打開」。
+- **Windows（SmartScreen）**：執行安裝檔，在「Windows 已保護您的電腦」畫面按「其他資訊」，再按「仍要執行」。
+
 ### 快速開始
 1. 啟動 App。它只出現在 macOS 選單列或 Windows 系統匣，沒有主視窗。
 2. 按 `Cmd+Shift+4`（Windows 為 `Ctrl+Shift+4`），或從圖示選單選「範圍截圖」。
@@ -27,7 +33,8 @@
 
 ### macOS 首次使用
 - 到「系統設定 > 隱私權與安全性 > 螢幕錄製」允許 Pixels，再重新啟動 App。沒有權限時只截得到桌布。
-- 系統內建的 `Cmd+Shift+4` 會搶走快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵 > 截圖」關閉它。
+- 系統內建的截圖快捷鍵會搶走 Pixels 的快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵… > 截圖」取消勾選使用 `Cmd+Shift+3`、`Cmd+Shift+4` 的項目（含多按 `Ctrl` 的版本）。
+- 更新 App 後若只截得到桌布，在「螢幕錄製」清單移除 Pixels 再重新允許。
 
 ---
 
@@ -67,7 +74,10 @@ pnpm test         # Vitest + cargo test
 pnpm test:unit    # 只跑網頁端測試
 pnpm test:rust    # 只跑 Rust 測試（需先 pnpm install）
 pnpm build        # 打包 .app 或 Windows 安裝檔
+pnpm icons        # 從 docs/design/icons 的向量檔重新輸出圖示
 ```
+
+打包結果在 `src-tauri/target/release/bundle/`：macOS 為 `macos/Pixels.app`，Windows 為 `nsis/` 內的安裝檔。安裝檔只能在 Windows 上建置。
 
 在 `pnpm dev` 下，macOS 的螢幕錄製權限記在啟動它的終端機上。
 
