@@ -14,8 +14,8 @@ afterEach(() => {
 
 /** An editor showing a 40x40 capture at its own size, with a red line drawn across y = 20. */
 async function annotated() {
-  const { api, listeners } = fakePixels();
-  api.capturedImage.mockResolvedValue(image(40, 40));
+  const { api, listeners, inbox } = fakePixels();
+  inbox.push(image(40, 40));
   await act(async () => void render(<Editor api={api} />));
   const canvas = screen.getByLabelText('截圖');
   canvas.getBoundingClientRect = () => new DOMRect(0, 0, 40, 40);

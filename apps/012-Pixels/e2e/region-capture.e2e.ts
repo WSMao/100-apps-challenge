@@ -90,9 +90,15 @@ test('a region selected after the shortcut reaches the editor and can be saved',
   await session.drag(from, to);
 
   await session.switchTo('index.html');
-  // TODO(#393): once the editor has tabs, also assert that a new one was opened.
   const [width, height] = await until('the captured image', () =>
     canvasSize(`canvas[aria-label="${strings['editor.canvas']}"]`),
+  );
+  assert.deepEqual(
+    await session.run<string[]>(
+      `return Array.from(document.querySelectorAll('[role="tab"][aria-selected="true"]'),
+         (tab) => tab.textContent);`,
+    ),
+    [strings['tabs.title']!.replace('{number}', '1')],
   );
   // One image pixel of play for the rounding between viewport and image pixels.
   const near = (actual: number, expected: number) =>

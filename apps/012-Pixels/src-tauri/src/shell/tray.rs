@@ -8,7 +8,7 @@ use tauri::{
 
 use super::{
     capture::{self, Mode, Tool},
-    windows,
+    editor, windows,
 };
 use crate::i18n::{self, Language, TRAY_ITEMS};
 
@@ -52,7 +52,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "tool-crosshair" => capture::start_tool(app, Tool::Crosshair),
             "open-editor" => windows::show_editor(app),
             "open-settings" => windows::show_settings(app),
-            "quit" => app.exit(0),
+            // Also the app menu's Quit: a menu handler hears every menu.
+            "quit" => editor::request_quit(app),
             _ => {}
         })
         .build(app)?;

@@ -14,7 +14,7 @@ use crate::{
     output::{self, Format},
     settings, shell,
     shortcuts::{Bindings, Failure},
-    Capture,
+    Capture, Images,
 };
 
 #[tauri::command]
@@ -55,8 +55,20 @@ pub fn cancel_capture(app: AppHandle, capture: State<Capture>) -> Result<(), Str
 }
 
 #[tauri::command]
-pub fn captured_image(capture: State<Capture>) -> Result<Response, String> {
-    Ok(response(capture.lock().map_err(text)?.result()))
+pub fn take_image(images: State<Images>) -> Result<Response, String> {
+    Ok(response(images.lock().map_err(text)?.take().as_ref()))
+}
+
+#[tauri::command]
+pub fn set_unsaved(images: State<Images>, unsaved: bool) -> Result<(), String> {
+    images.lock().map_err(text)?.set_unsaved(unsaved);
+    Ok(())
+}
+
+/// The editor calls this once the user has agreed to lose what is unsaved.
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -138,6 +150,8 @@ fn save_request(request: &Request) -> Result<(SaveTarget, RgbaImage), String> {
 #[tauri::command]
 pub fn set_language(app: AppHandle, language: Language) -> Result<(), String> {
     shell::tray::set_language(&app, language).map_err(text)?;
+    #[cfg(target_os = "macos")]
+    shell::menu::set_language(&app, language).map_err(text)?;
     app.emit("language-changed", language).map_err(text)
 }
 

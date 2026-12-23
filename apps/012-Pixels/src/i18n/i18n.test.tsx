@@ -60,10 +60,27 @@ describe('in English, nothing is left in Chinese', () => {
       ...[...document.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')),
     ].join(' ');
 
+  it('in the tabs and what is asked before an image is lost', async () => {
+    systemLanguage('en-US');
+    const { api, listeners } = fakePixels();
+    api.takeImage.mockResolvedValueOnce(image(20, 10));
+    await act(async () => void render(<Editor api={api} />));
+    const press = (name: string) =>
+      act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+
+    expect(screen.getByRole('tab').textContent).toBe('Image 1');
+    await press('Close Image 1');
+    expect(words()).not.toMatch(/\p{Script=Han}/u);
+    await press('Cancel');
+    await act(async () => listeners.quitRequested());
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(words()).not.toMatch(/\p{Script=Han}/u);
+  });
+
   it('in the editor, its settings and the permission guide', async () => {
     systemLanguage('en-US');
     const { api, listeners } = fakePixels();
-    api.capturedImage.mockResolvedValue(image(20, 10));
+    api.takeImage.mockResolvedValueOnce(image(20, 10));
     await act(async () => void render(<Editor api={api} />));
     await act(async () => listeners.permissionRequired());
     await act(async () => listeners.openSettings());

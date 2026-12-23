@@ -103,5 +103,14 @@
   "systemShortcuts.areaClipboard": "Copy picture of selected area to the clipboard",
   "systemShortcuts.caption": "Illustration: clear the check box beside all four items.",
   "systemShortcuts.open": "Open keyboard shortcut settings",
-  "error.setLanguage": "Could not switch the language: {reason}"
+  "error.setLanguage": "Could not switch the language: {reason}",
+  "tabs.list": "Image tabs",
+  "tabs.title": "Image {number}",
+  "tabs.close": "Close {title}",
+  "confirm.cancel": "Cancel",
+  "confirm.quit": "Quit",
+  "confirm.close": "Close without saving",
+  "confirm.quitMessage": "Unsaved images: {count}. Quitting discards them.",
+  "confirm.closeMessage": "{title} is not saved. Closing it discards it.",
+  "menu.quit": "Quit Pixels"
 }

@@ -68,10 +68,16 @@ export interface PixelsApi {
   /** Overlay: crop the frozen frame and open the editor. */
   finishSelection(rect: PixelRect): Promise<void>;
   cancelCapture(): Promise<void>;
-  /** Editor: a new captured image is available. */
-  onCaptureCompleted(listener: () => void): Promise<Unsubscribe>;
+  /** Editor: new images are waiting in the inbox. */
+  onImageAdded(listener: () => void): Promise<Unsubscribe>;
   onCaptureFailed(listener: (message: string) => void): Promise<Unsubscribe>;
-  capturedImage(): Promise<PixelImage | null>;
+  /** Editor: removes the oldest image from the inbox; `null` when it is empty. */
+  takeImage(): Promise<PixelImage | null>;
+  /** Editor: the app is asked to quit while something is unsaved. */
+  onQuitRequested(listener: () => void): Promise<Unsubscribe>;
+  /** Editor: whether any open document is not in a file. */
+  setUnsaved(unsaved: boolean): Promise<void>;
+  quit(): Promise<void>;
   /** Editor: a capture was refused for lack of the macOS screen recording permission. */
   onScreenPermissionRequired(listener: () => void): Promise<Unsubscribe>;
   openScreenRecordingSettings(): Promise<void>;
@@ -135,9 +141,12 @@ export const tauriPixels: PixelsApi = {
   revealOverlay: () => invoke('reveal_overlay'),
   finishSelection: (rect) => invoke('finish_selection', { rect }),
   cancelCapture: () => invoke('cancel_capture'),
-  onCaptureCompleted: (listener) => on('capture-completed', listener),
+  onImageAdded: (listener) => on('image-added', listener),
   onCaptureFailed: (listener) => on('capture-failed', listener),
-  capturedImage: () => image('captured_image'),
+  takeImage: () => image('take_image'),
+  onQuitRequested: (listener) => on('quit-requested', listener),
+  setUnsaved: (unsaved) => invoke('set_unsaved', { unsaved }),
+  quit: () => invoke('quit'),
   onScreenPermissionRequired: (listener) => on('screen-permission-required', listener),
   openScreenRecordingSettings: () => invoke('open_screen_recording_settings'),
   copyImage: (image) => invoke('copy_image', imageBody(image, null)),

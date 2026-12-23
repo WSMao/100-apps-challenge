@@ -309,3 +309,12 @@ fn without_screen_recording_permission_nothing_is_frozen() {
     assert!(service.frozen().is_none());
     assert!(service.result().is_none());
 }
+
+#[test]
+fn a_finished_capture_is_handed_over_once() {
+    let mut capture = CaptureService::new(FakeScreens);
+    capture.capture_screen((1, 1)).unwrap();
+
+    assert!(capture.take_result().is_some());
+    assert!(capture.take_result().is_none());
+}

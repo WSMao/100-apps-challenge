@@ -5,6 +5,7 @@
 pub mod capture;
 mod commands;
 pub mod i18n;
+pub mod inbox;
 pub mod output;
 pub mod settings;
 mod shell;
@@ -13,6 +14,7 @@ pub mod shortcuts;
 use std::sync::Mutex;
 
 use capture::CaptureService;
+use inbox::Inbox;
 
 #[cfg(feature = "e2e")]
 use capture::synthetic::SyntheticScreens as Screens;
@@ -20,10 +22,12 @@ use capture::synthetic::SyntheticScreens as Screens;
 use capture::xcap_source::XcapScreens as Screens;
 
 type Capture = Mutex<CaptureService<Screens>>;
+type Images = Mutex<Inbox>;
 
 pub fn run() {
     tauri::Builder::default()
         .manage(Capture::new(CaptureService::new(Screens)))
+        .manage(Images::default())
         .manage(shell::shortcuts::Bound::default())
         .plugin(shell::shortcuts::plugin())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -35,6 +39,8 @@ pub fn run() {
         .setup(|app| {
             shell::windows::stay_in_tray(app.handle());
             shell::tray::create(app.handle())?;
+            #[cfg(target_os = "macos")]
+            shell::menu::guard_quit(app.handle())?;
             Ok(())
         })
         .on_window_event(shell::windows::handle_event)
@@ -44,7 +50,9 @@ pub fn run() {
             commands::reveal_overlay,
             commands::finish_selection,
             commands::cancel_capture,
-            commands::captured_image,
+            commands::take_image,
+            commands::set_unsaved,
+            commands::quit,
             commands::open_screen_recording_settings,
             commands::copy_image,
             commands::saved_file_names,

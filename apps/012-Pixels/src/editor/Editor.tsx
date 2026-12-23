@@ -12,6 +12,7 @@ import {
   createDocument,
   frameOf,
   handlesOf,
+  isSaved,
   markSaved,
   redo,
   undo,
@@ -29,6 +30,9 @@ import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markRegion, markSelection, viewOf } from './canvasView';
 import { OutputBar } from './OutputBar';
+import { ConfirmDialog } from './ConfirmDialog';
+import { TabBar } from './TabBar';
+import { activeTab, closeTab, NO_TABS, openTab, selectTab, unsavedCount, updateTab } from './tabs';
 import { TextBox } from './TextBox';
 import { COLORS, Toolbar, WIDTHS, type Tool } from './Toolbar';
 
@@ -68,6 +72,8 @@ function dragCommand(drag: Drag, to: Point, tool: Tool, style: Style): Command |
 
 /** The text being typed: a new annotation, or the one `id` names. */
 interface Draft {
+  /** The tab it is being written in. */
+  tabId: number;
   id: number | null;
   at: Point;
   value: string;
@@ -82,7 +88,10 @@ const staysSelected = (kind: Annotation['kind']) =>
 export function Editor({ api }: { api: PixelsApi }) {
   const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [current, setCurrent] = useState<AnnotationDocument | null>(null);
+  const [tabs, setTabs] = useState(NO_TABS);
+  const tab = activeTab(tabs);
+  const current = tab?.document ?? null;
+  const [confirming, setConfirming] = useState<{ close: number } | 'quit' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [style, setStyle] = useState<Style>({ color: COLORS[0][1], width: WIDTHS[2], fontSize: 24 });
@@ -112,23 +121,28 @@ export function Editor({ api }: { api: PixelsApi }) {
   const origin = { x: frame?.left ?? 0, y: frame?.top ?? 0 };
 
   const [needsPermission, setNeedsPermission] = useState(false);
+  const unsaved = unsavedCount(tabs);
+
+  /** Replaces the document of the tab in view. */
+  function setCurrent(next: AnnotationDocument) {
+    if (tab) setTabs((now) => updateTab(now, tab.id, () => next));
+  }
 
   useEffect(() => {
     async function load() {
-      const image = await api.capturedImage();
-      if (!image) return;
-      setCurrent(createDocument(image));
-      setSelectedId(null);
-      setDrag(null);
-      setPreview(null);
-      setDraft(null);
-      setFailure(null);
-      setNeedsPermission(false);
+      // Several images may be waiting, and each gets its own tab.
+      for (let image = await api.takeImage(); image; image = await api.takeImage()) {
+        const document = createDocument(image);
+        setTabs((now) => openTab(now, document));
+        setFailure(null);
+        setNeedsPermission(false);
+      }
     }
     const subscriptions = [
-      api.onCaptureCompleted(load),
+      api.onImageAdded(load),
       api.onCaptureFailed(setFailure),
       api.onScreenPermissionRequired(() => setNeedsPermission(true)),
+      api.onQuitRequested(() => setConfirming('quit')),
       api.onOpenSettings(() => setShowSettings(true)),
     ];
     void load();
@@ -136,6 +150,23 @@ export function Editor({ api }: { api: PixelsApi }) {
       for (const subscription of subscriptions) void subscription.then((stop) => stop());
     };
   }, [api]);
+
+  // What belongs to the tab just left goes with it: the text is kept, the rest dropped.
+  useEffect(() => {
+    if (draft && draft.tabId !== tabs.activeId) commitText();
+    setSelectedId(null);
+    setDrag(null);
+    setPreview(null);
+  }, [tabs.activeId]);
+
+  useEffect(() => {
+    void api.setUnsaved(unsaved > 0);
+  }, [api, unsaved > 0]);
+
+  // Everything may have been saved since the app asked.
+  useEffect(() => {
+    if (confirming === 'quit' && unsaved === 0) void api.quit();
+  }, [confirming, unsaved]);
 
   // `shown` is a new object on every preview render; these two identify what it holds.
   useEffect(() => {
@@ -152,8 +183,7 @@ export function Editor({ api }: { api: PixelsApi }) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       // The text box keeps its own delete and undo.
-      if (event.target instanceof HTMLTextAreaElement) return;
-      if (showSettings) return;
+      if (confirming || showSettings || event.target instanceof HTMLTextAreaElement) return;
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       if (command && key === 'z') step(event.shiftKey ? redo : undo);
@@ -198,6 +228,7 @@ export function Editor({ api }: { api: PixelsApi }) {
     else setSelectedId(null);
     const corner = view.toScreen(existing?.at ?? at);
     setDraft({
+      tabId: tab!.id,
       id: existing?.id ?? null,
       at: existing?.at ?? at,
       value: existing?.text ?? '',
@@ -207,23 +238,32 @@ export function Editor({ api }: { api: PixelsApi }) {
   }
 
   function commitText() {
-    if (!current || !draft) return;
+    const document = tabs.tabs.find((t) => t.id === draft?.tabId)?.document;
+    if (!draft || !document) return;
     setDraft(null);
-    const { id, at, value } = draft;
+    const { tabId, id, at, value } = draft;
+    const write = (next: AnnotationDocument) => setTabs((now) => updateTab(now, tabId, () => next));
+    const inView = tabId === tabs.activeId;
     if (id === null) {
       const annotation = { kind: 'text', style: draft.style, at, text: value } as const;
-      const next = apply(current, { type: 'add', annotation });
-      setCurrent(next);
-      if (next !== current) {
-        setSelectedId(next.annotations.at(-1)!.id);
+      const next = apply(document, { type: 'add', annotation });
+      write(next);
+      if (next !== document) {
+        if (inView) setSelectedId(next.annotations.at(-1)!.id);
         update({ style: draft.style });
       }
     } else if (value.trim() === '') {
-      setCurrent(apply(current, { type: 'delete', id }));
-      setSelectedId(null);
+      write(apply(document, { type: 'delete', id }));
+      if (inView) setSelectedId(null);
     } else {
-      setCurrent(apply(current, { type: 'retext', id, text: value }));
+      write(apply(document, { type: 'retext', id, text: value }));
     }
+  }
+
+  function requestClose(id: number) {
+    const closing = tabs.tabs.find((t) => t.id === id)!;
+    if (isSaved(closing.document)) setTabs((now) => closeTab(now, id));
+    else setConfirming({ close: id });
   }
 
   function onDoubleClick(event: ReactMouseEvent<HTMLCanvasElement>) {
@@ -303,6 +343,35 @@ export function Editor({ api }: { api: PixelsApi }) {
       {needsPermission && (
         <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
       )}
+      {tabs.tabs.length > 0 && (
+        <TabBar
+          tabs={tabs.tabs}
+          activeId={tabs.activeId}
+          onSelect={(id) => setTabs((now) => selectTab(now, id))}
+          onClose={requestClose}
+        />
+      )}
+      {confirming === 'quit' && unsaved > 0 && (
+        <ConfirmDialog
+          message={t('confirm.quitMessage', { count: unsaved })}
+          action={t('confirm.quit')}
+          onConfirm={() => void api.quit()}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
+      {confirming && confirming !== 'quit' && (
+        <ConfirmDialog
+          message={t('confirm.closeMessage', {
+            title: t('tabs.title', { number: confirming.close }),
+          })}
+          action={t('confirm.close')}
+          onConfirm={() => {
+            setTabs((now) => closeTab(now, confirming.close));
+            setConfirming(null);
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
       {current ? (
         <>
           <Toolbar
@@ -320,9 +389,12 @@ export function Editor({ api }: { api: PixelsApi }) {
               api={api}
               document={current}
               settings={settings}
-              // A new capture may have replaced the document while the file was written.
+              // Another tab may be in view by the time the file is written.
               onSaved={(written) =>
-                setCurrent((now) => (now?.base === written.base ? markSaved(now, written) : now))
+                setTabs((now) => {
+                  const of = now.tabs.find((t) => t.document.base === written.base);
+                  return of ? updateTab(now, of.id, (d) => markSaved(d, written)) : now;
+                })
               }
             />
           )}
@@ -338,7 +410,7 @@ export function Editor({ api }: { api: PixelsApi }) {
               setPreview(null);
             }}
           />
-          {draft && (
+          {draft?.tabId === tabs.activeId && (
             <TextBox
               value={draft.value}
               style={draft.style}

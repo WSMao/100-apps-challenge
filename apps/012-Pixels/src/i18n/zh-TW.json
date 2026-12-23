@@ -103,5 +103,14 @@
   "systemShortcuts.areaClipboard": "拷貝所選區域",
   "systemShortcuts.caption": "示意圖：四個項目左側的勾選框都要取消。",
   "systemShortcuts.open": "打開鍵盤快速鍵設定",
-  "error.setLanguage": "無法切換語言：{reason}"
+  "error.setLanguage": "無法切換語言：{reason}",
+  "tabs.list": "圖片分頁",
+  "tabs.title": "圖片 {number}",
+  "tabs.close": "關閉 {title}",
+  "confirm.cancel": "取消",
+  "confirm.quit": "結束",
+  "confirm.close": "不存檔並關閉",
+  "confirm.quitMessage": "有 {count} 張圖片尚未存檔，結束後就會消失。",
+  "confirm.closeMessage": "「{title}」尚未存檔，關閉後就會消失。",
+  "menu.quit": "結束 Pixels"
 }
