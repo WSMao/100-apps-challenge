@@ -15,6 +15,7 @@ import {
 } from '../annotation/document';
 import type { PixelsApi } from '../ipc/pixels';
 import { paint } from '../ui/paint';
+import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markSelection, viewOf } from './canvasView';
 import { COLORS, Toolbar, WIDTHS, type Tool } from './Toolbar';
 
@@ -55,6 +56,8 @@ export function Editor({ api }: { api: PixelsApi }) {
     preview?.type === 'add' && shown !== current ? shown?.annotations.at(-1)?.id : selectedId;
   const selected = shown?.annotations.find((a) => a.id === shownId);
 
+  const [needsPermission, setNeedsPermission] = useState(false);
+
   useEffect(() => {
     async function load() {
       const image = await api.capturedImage();
@@ -64,8 +67,13 @@ export function Editor({ api }: { api: PixelsApi }) {
       setDrag(null);
       setPreview(null);
       setFailure(null);
+      setNeedsPermission(false);
     }
-    const subscriptions = [api.onCaptureCompleted(load), api.onCaptureFailed(setFailure)];
+    const subscriptions = [
+      api.onCaptureCompleted(load),
+      api.onCaptureFailed(setFailure),
+      api.onScreenPermissionRequired(() => setNeedsPermission(true)),
+    ];
     void load();
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop());
@@ -158,6 +166,9 @@ export function Editor({ api }: { api: PixelsApi }) {
   return (
     <main className="editor">
       {failure && <p role="alert">截圖失敗：{failure}</p>}
+      {needsPermission && (
+        <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
+      )}
       {current ? (
         <>
           <Toolbar
@@ -182,7 +193,7 @@ export function Editor({ api }: { api: PixelsApi }) {
           />
         </>
       ) : (
-        <p>尚無截圖</p>
+        !needsPermission && <p>尚無截圖</p>
       )}
     </main>
   );
