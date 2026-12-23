@@ -1,17 +1,27 @@
 //! Runs a capture: freeze the screen under the cursor, hand over to the overlay,
 //! and tell the editor how it ended.
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::windows::{self, EDITOR, OVERLAY};
 use crate::Capture;
 
+/// A design tool that runs on the overlay; mirrors `Tool` in `src/ipc/pixels.ts`.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tool {
+    Ruler,
+    Protractor,
+    Crosshair,
+}
+
 pub fn start_region(app: &AppHandle) {
-    if let Err(error) = freeze(app) {
-        eprintln!("capture failed: {error}");
-        windows::show_editor(app);
-        let _ = app.emit_to(EDITOR, "capture-failed", error);
-    }
+    freeze(app, "capture-frozen", ());
+}
+
+pub fn start_tool(app: &AppHandle, tool: Tool) {
+    freeze(app, "tool-opened", tool);
 }
 
 pub fn completed(app: &AppHandle) -> Result<(), String> {
@@ -20,7 +30,21 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn freeze(app: &AppHandle) -> Result<(), String> {
+/// Freezes the screen under the cursor and tells the overlay what to do with it.
+/// Does nothing while the overlay is up.
+fn freeze<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
+    if let Err(error) = try_freeze(app, event, payload) {
+        eprintln!("capture failed: {error}");
+        windows::show_editor(app);
+        let _ = app.emit_to(EDITOR, "capture-failed", error);
+    }
+}
+
+fn try_freeze<T: Serialize + Clone>(
+    app: &AppHandle,
+    event: &str,
+    payload: T,
+) -> Result<(), String> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
@@ -31,7 +55,7 @@ fn freeze(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .capture_at(point)?;
     windows::place_overlay(app, screen)?;
-    app.emit_to(OVERLAY, "capture-frozen", ())
+    app.emit_to(OVERLAY, event, payload)
         .map_err(|e| e.to_string())
 }
 

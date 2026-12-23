@@ -1,0 +1,84 @@
+/* Sits above the capture overlay while a design tool is open. */
+.tools {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.tools canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+.tool,
+.tool svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ruler-body {
+  stroke: rgb(255 204 0 / 80%);
+  stroke-width: 20;
+  cursor: move;
+}
+
+.ruler-ticks {
+  stroke: #000;
+  stroke-width: 10;
+  pointer-events: none;
+}
+
+.arms {
+  fill: none;
+  stroke: #ffcc00;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 2px #000);
+}
+
+.handle {
+  fill: rgb(255 255 255 / 35%);
+  stroke: #ffcc00;
+  stroke-width: 2;
+  cursor: grab;
+}
+
+.crosshair {
+  cursor: crosshair;
+}
+
+.hair {
+  position: absolute;
+  background: #ff2d55;
+  pointer-events: none;
+}
+
+.hair.vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.hair.horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.reading {
+  position: absolute;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 75%);
+  color: #fff;
+  font: 13px/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
