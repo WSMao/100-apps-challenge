@@ -34,7 +34,26 @@ pub struct PixelRect {
     pub height: u32,
 }
 
+/// Why a screen could not be frozen.
+#[derive(Debug, PartialEq)]
+pub enum CaptureError {
+    /// The user has not allowed screen recording (macOS only).
+    PermissionDenied,
+    Failed(String),
+}
+
+impl From<String> for CaptureError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
 pub trait ScreenSource {
+    /// Whether the OS lets this app read the screen. Without it macOS does not fail a
+    /// capture, it returns the wallpaper, so this is the only reliable check.
+    fn has_permission(&self) -> bool {
+        true
+    }
     fn screens(&self) -> Result<Vec<ScreenInfo>, String>;
     /// Raw RGBA pixels of one screen, in physical pixels.
     fn capture(&self, screen_id: u32) -> Result<RgbaImage, String>;
@@ -56,7 +75,10 @@ impl<S: ScreenSource> CaptureService<S> {
     }
 
     /// Freezes the screen containing `point` (desktop coordinates).
-    pub fn capture_at(&mut self, point: (i32, i32)) -> Result<ScreenInfo, String> {
+    pub fn capture_at(&mut self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
+        if !self.source.has_permission() {
+            return Err(CaptureError::PermissionDenied);
+        }
         let screen = self
             .source
             .screens()?

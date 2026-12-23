@@ -11,6 +11,7 @@ export function fakePixels() {
     frozen: () => {},
     completed: () => {},
     failed: (_message: string) => {},
+    permissionRequired: () => {},
   };
   const api = {
     onCaptureFrozen: vi.fn<PixelsApi['onCaptureFrozen']>(async (listener) => {
@@ -29,6 +30,13 @@ export function fakePixels() {
       listeners.failed = listener;
       return () => {};
     }),
+    onScreenPermissionRequired: vi.fn<PixelsApi['onScreenPermissionRequired']>(
+      async (listener) => {
+        listeners.permissionRequired = listener;
+        return () => {};
+      },
+    ),
+    openScreenRecordingSettings: vi.fn<PixelsApi['openScreenRecordingSettings']>(async () => {}),
     capturedImage: vi.fn<PixelsApi['capturedImage']>(async () => null),
   } satisfies PixelsApi;
   return { api, listeners };

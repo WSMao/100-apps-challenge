@@ -14,3 +14,6 @@ tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "image
 tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 xcap = "0.11"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow"] }
