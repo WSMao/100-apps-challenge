@@ -5,8 +5,11 @@ import {
   composite,
   createDocument,
   handlesOf,
+  isSaved,
+  markSaved,
   redo,
   undo,
+  type Command,
   type NewAnnotation,
 } from './document';
 
@@ -212,5 +215,42 @@ describe('selecting and resizing', () => {
     expect(at).toHaveLength(4);
     expect(at).toContainEqual({ x: 20, y: 40 });
     expect(at).toContainEqual({ x: 70, y: 5 });
+  });
+});
+
+describe('saved state', () => {
+  const blank = () => createDocument({ width: 4, height: 4, data: new Uint8ClampedArray(64) });
+  const line: Command = {
+    type: 'add',
+    annotation: {
+      kind: 'line',
+      style: { color: '#000000', width: 2, fontSize: 24 },
+      from: { x: 0, y: 0 },
+      to: { x: 3, y: 3 },
+    },
+  };
+
+  it('is unsaved until marked, and again after an edit', () => {
+    expect(isSaved(blank())).toBe(false);
+
+    const document = blank();
+    const saved = markSaved(document, document);
+    expect(isSaved(saved)).toBe(true);
+    expect(isSaved(apply(saved, line))).toBe(false);
+  });
+
+  it('is saved again when undo or redo returns to what was written', () => {
+    const drawn = apply(blank(), line);
+    const saved = markSaved(drawn, drawn);
+
+    expect(isSaved(undo(saved))).toBe(false);
+    expect(isSaved(redo(undo(saved)))).toBe(true);
+  });
+
+  it('stays unsaved for edits made while the file was being written', () => {
+    const written = blank();
+    const edited = apply(written, line);
+
+    expect(isSaved(markSaved(edited, written))).toBe(false);
   });
 });

@@ -5,10 +5,18 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { PixelRect, Point, Size } from '../overlay/selection';
+import type { Format } from '../output/settings';
 
 /** Raw RGBA pixels, four bytes per pixel. */
 export interface PixelImage extends Size {
   data: Uint8ClampedArray<ArrayBuffer>;
+}
+
+/** Where a saved file goes. `folder: null` is the default, inside the system pictures folder. */
+export interface SaveTarget {
+  folder: string | null;
+  name: string;
+  format: Format;
 }
 
 export type Unsubscribe = () => void;
@@ -34,6 +42,13 @@ export interface PixelsApi {
   /** Editor: a capture was refused for lack of the macOS screen recording permission. */
   onScreenPermissionRequired(listener: () => void): Promise<Unsubscribe>;
   openScreenRecordingSettings(): Promise<void>;
+  copyImage(image: PixelImage): Promise<void>;
+  /** The names already in the save folder. */
+  savedFileNames(folder: string | null): Promise<string[]>;
+  /** Writes a new file and returns its path; fails rather than replace one. */
+  saveImage(image: PixelImage, target: SaveTarget): Promise<string>;
+  /** Asks for the place with the system dialog, suggesting `target`. `null` if cancelled. */
+  saveImageAs(image: PixelImage, target: SaveTarget): Promise<string | null>;
 }
 
 async function image(command: string): Promise<PixelImage | null> {
@@ -45,6 +60,19 @@ async function image(command: string): Promise<PixelImage | null> {
     height: header.getUint32(4, true),
     data: new Uint8ClampedArray(body, 8),
   };
+}
+
+/** The length of the JSON (u32 LE), the JSON, then the image as `image` reads it. */
+function imageBody({ width, height, data }: PixelImage, meta: SaveTarget | null): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(meta));
+  const body = new Uint8Array(12 + json.length + data.length);
+  const header = new DataView(body.buffer);
+  header.setUint32(0, json.length, true);
+  body.set(json, 4);
+  header.setUint32(4 + json.length, width, true);
+  header.setUint32(8 + json.length, height, true);
+  body.set(data, 12 + json.length);
+  return body;
 }
 
 function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscribe> {
@@ -63,4 +91,8 @@ export const tauriPixels: PixelsApi = {
   capturedImage: () => image('captured_image'),
   onScreenPermissionRequired: (listener) => on('screen-permission-required', listener),
   openScreenRecordingSettings: () => invoke('open_screen_recording_settings'),
+  copyImage: (image) => invoke('copy_image', imageBody(image, null)),
+  savedFileNames: (folder) => invoke('saved_file_names', { folder }),
+  saveImage: (image, target) => invoke('save_image', imageBody(image, target)),
+  saveImageAs: (image, target) => invoke('save_image_as', imageBody(image, target)),
 };

@@ -1,0 +1,100 @@
+//! Turns an image into a file. Only the file system is reached from here.
+
+use std::{
+    fs,
+    io::{Cursor, ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage};
+
+use crate::capture::RgbaImage;
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Png,
+    Jpg,
+}
+
+impl Format {
+    /// The format a file name asks for by its extension.
+    pub fn of(path: &Path) -> Option<Self> {
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "png" => Some(Self::Png),
+            "jpg" | "jpeg" => Some(Self::Jpg),
+            _ => None,
+        }
+    }
+}
+
+const JPG_QUALITY: u8 = 90;
+
+/// Reads the binary form sent over IPC; the inverse of `capture::to_wire`.
+pub fn from_wire(bytes: &[u8]) -> Result<RgbaImage, String> {
+    let malformed = || "malformed image".to_string();
+    let (width, rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
+    let (height, pixels) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
+    let (width, height) = (u32::from_le_bytes(*width), u32::from_le_bytes(*height));
+    if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+        return Err(malformed());
+    }
+    RgbaImage::from_raw(width, height, pixels.to_vec()).ok_or_else(malformed)
+}
+
+/// A save or copy request is the length of its JSON (u32 LE), the JSON, then the image.
+pub fn split_request(body: &[u8]) -> Result<(&[u8], &[u8]), String> {
+    body.split_first_chunk::<4>()
+        .and_then(|(length, rest)| rest.split_at_checked(u32::from_le_bytes(*length) as usize))
+        .ok_or_else(|| "malformed request".to_string())
+}
+
+pub fn encode(image: &RgbaImage, format: Format) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    match format {
+        Format::Png => image.write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png),
+        Format::Jpg => {
+            JpegEncoder::new_with_quality(&mut bytes, JPG_QUALITY).encode_image(&on_white(image))
+        }
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+/// JPG has no alpha channel.
+fn on_white(image: &RgbaImage) -> RgbImage {
+    RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let [r, g, b, a] = image.get_pixel(x, y).0;
+        let blend =
+            |c: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
+        image::Rgb([blend(r), blend(g), blend(b)])
+    })
+}
+
+/// Writes `name` into `folder`, creating the folder. Never replaces an existing file.
+pub fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    if Path::new(name).file_name() != Some(name.as_ref()) {
+        return Err(format!("not a file name: {name}"));
+    }
+    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let path = folder.join(name);
+    fs::File::create_new(&path)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// The names in `folder`; none when it does not exist yet.
+pub fn file_names(folder: &Path) -> Result<Vec<String>, String> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    entries
+        .map(|entry| {
+            let entry = entry.map_err(|e| e.to_string())?;
+            Ok(entry.file_name().to_string_lossy().into_owned())
+        })
+        .collect()
+}

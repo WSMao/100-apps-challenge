@@ -45,6 +45,10 @@ export function fakePixels() {
     ),
     openScreenRecordingSettings: vi.fn<PixelsApi['openScreenRecordingSettings']>(async () => {}),
     capturedImage: vi.fn<PixelsApi['capturedImage']>(async () => null),
+    copyImage: vi.fn<PixelsApi['copyImage']>(async () => {}),
+    savedFileNames: vi.fn<PixelsApi['savedFileNames']>(async () => []),
+    saveImage: vi.fn<PixelsApi['saveImage']>(async (_, { name }) => `/pictures/Pixels/${name}`),
+    saveImageAs: vi.fn<PixelsApi['saveImageAs']>(async (_, { name }) => `/elsewhere/${name}`),
   } satisfies PixelsApi;
   return { api, listeners };
 }

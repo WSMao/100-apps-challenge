@@ -5,6 +5,7 @@ import {
   composite,
   createDocument,
   handlesOf,
+  markSaved,
   redo,
   undo,
   type Annotation,
@@ -17,6 +18,7 @@ import type { PixelsApi } from '../ipc/pixels';
 import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markSelection, viewOf } from './canvasView';
+import { OutputBar } from './OutputBar';
 import { COLORS, Toolbar, WIDTHS, type Tool } from './Toolbar';
 
 /** How close, in screen pixels, the pointer must be to grab ink or a handle. */
@@ -179,6 +181,14 @@ export function Editor({ api }: { api: PixelsApi }) {
             onDelete={selected ? remove : null}
             onUndo={current.past.length > 0 ? () => step(undo) : null}
             onRedo={current.future.length > 0 ? () => step(redo) : null}
+          />
+          <OutputBar
+            api={api}
+            document={current}
+            // A new capture may have replaced the document while the file was written.
+            onSaved={(written) =>
+              setCurrent((now) => (now?.base === written.base ? markSaved(now, written) : now))
+            }
           />
           <canvas
             ref={canvas}
