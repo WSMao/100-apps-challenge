@@ -24,3 +24,18 @@ export function toImageRect(from: Point, to: Point, viewport: Size, image: Size)
     height: Math.round(Math.max(from.y, to.y) * ky) - top,
   };
 }
+
+/** The image pixel under a viewport point. */
+export function toImagePoint({ x, y }: Point, viewport: Size, image: Size): Point {
+  return {
+    x: Math.floor((x * image.width) / viewport.width),
+    y: Math.floor((y * image.height) / viewport.height),
+  };
+}
+
+/** Where an image rectangle shows in the viewport. */
+export function toViewportRect(rect: PixelRect, viewport: Size, image: Size): PixelRect {
+  const kx = viewport.width / image.width;
+  const ky = viewport.height / image.height;
+  return { x: rect.x * kx, y: rect.y * ky, width: rect.width * kx, height: rect.height * ky };
+}

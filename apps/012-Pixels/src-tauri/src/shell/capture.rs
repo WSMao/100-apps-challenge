@@ -6,12 +6,42 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::windows::{self, EDITOR, OVERLAY};
 use crate::Capture;
 
-pub fn start_region(app: &AppHandle) {
-    if let Err(error) = freeze(app) {
+/// What a click or drag on the overlay selects; the overlay can switch with Space.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Region,
+    Window,
+}
+
+/// Region or window capture: both select on the overlay.
+pub fn start(app: &AppHandle, mode: Mode) {
+    report(app, freeze(app, mode));
+}
+
+/// The screen under the cursor, straight to the editor.
+pub fn start_full_screen(app: &AppHandle) {
+    report(app, full_screen(app));
+}
+
+fn report(app: &AppHandle, outcome: Result<(), String>) {
+    if let Err(error) = outcome {
         eprintln!("capture failed: {error}");
         windows::show_editor(app);
         let _ = app.emit_to(EDITOR, "capture-failed", error);
     }
+}
+
+fn full_screen(app: &AppHandle) -> Result<(), String> {
+    if windows::overlay_is_visible(app)? {
+        return Ok(());
+    }
+    let point = cursor_on_desktop(app)?;
+    app.state::<Capture>()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .capture_screen(point)?;
+    completed(app)
 }
 
 pub fn completed(app: &AppHandle) -> Result<(), String> {
@@ -20,7 +50,7 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn freeze(app: &AppHandle) -> Result<(), String> {
+fn freeze(app: &AppHandle, mode: Mode) -> Result<(), String> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
@@ -31,7 +61,7 @@ fn freeze(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .capture_at(point)?;
     windows::place_overlay(app, screen)?;
-    app.emit_to(OVERLAY, "capture-frozen", ())
+    app.emit_to(OVERLAY, "capture-frozen", mode)
         .map_err(|e| e.to_string())
 }
 

@@ -1,5 +1,5 @@
 use pixels_lib::capture::{
-    to_wire, CaptureService, PixelRect, RgbaImage, ScreenInfo, ScreenSource,
+    to_wire, CaptureService, PixelRect, RgbaImage, ScreenInfo, ScreenSource, WindowBounds,
 };
 use xcap::image::Rgba;
 
@@ -27,6 +27,23 @@ const LEFT: ScreenInfo = ScreenInfo {
 impl ScreenSource for FakeScreens {
     fn screens(&self) -> Result<Vec<ScreenInfo>, String> {
         Ok(vec![PRIMARY, LEFT])
+    }
+
+    /// Front to back. On PRIMARY: a small window over a big one, and one hanging off the
+    /// right edge. On LEFT: one straddling the gap to PRIMARY.
+    fn windows(&self) -> Result<Vec<WindowBounds>, String> {
+        let window = |x, y, width, height| WindowBounds {
+            x,
+            y,
+            width,
+            height,
+        };
+        Ok(vec![
+            window(2, 2, 2, 2),
+            window(1, 1, 5, 4),
+            window(7, 0, 4, 2),
+            window(-3, 3, 5, 2),
+        ])
     }
 
     fn capture(&self, screen_id: u32) -> Result<RgbaImage, String> {
@@ -149,4 +166,60 @@ fn pixels_cross_to_the_web_side_as_little_endian_size_then_raw_rgba() {
         to_wire(&image),
         [2, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
     );
+}
+
+#[test]
+fn a_full_screen_capture_takes_exactly_the_screen_under_the_cursor() {
+    let mut service = CaptureService::new(FakeScreens);
+
+    service.capture_screen((-1, 3)).unwrap();
+
+    let result = service.result().unwrap();
+    assert_eq!(result.dimensions(), (10, 5));
+    assert_eq!(result.get_pixel(9, 4), &Rgba([9, 4, 2, 255]));
+    assert!(service.frozen().is_none());
+}
+
+/// A rectangle in image pixels.
+fn pixels(x: i32, y: i32, width: u32, height: u32) -> Option<PixelRect> {
+    Some(PixelRect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+#[test]
+fn the_frontmost_window_under_a_point_is_hit_with_bounds_in_image_pixels() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.capture_at((0, 0)).unwrap();
+
+    // PRIMARY is 2x, so desktop bounds double.
+    assert_eq!(service.window_at(5, 5), pixels(4, 4, 4, 4));
+    assert_eq!(service.window_at(3, 3), pixels(2, 2, 10, 8));
+    assert_eq!(service.window_at(0, 11), None);
+}
+
+#[test]
+fn window_bounds_are_relative_to_their_screen_and_clipped_to_it() {
+    let mut service = CaptureService::new(FakeScreens);
+
+    service.capture_at((0, 0)).unwrap();
+    assert_eq!(service.window_at(15, 0), pixels(14, 0, 2, 4));
+
+    // LEFT starts at (-10, 2) and ends at x = 0.
+    service.capture_at((-1, 3)).unwrap();
+    assert_eq!(service.window_at(9, 2), pixels(7, 1, 3, 2));
+    assert_eq!(service.window_at(0, 0), None);
+}
+
+#[test]
+fn there_are_no_windows_to_hit_once_the_selection_is_over() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.capture_at((0, 0)).unwrap();
+
+    service.cancel();
+
+    assert_eq!(service.window_at(5, 5), None);
 }

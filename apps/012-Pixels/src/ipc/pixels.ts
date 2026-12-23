@@ -4,19 +4,24 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import type { PixelRect, Size } from '../overlay/selection';
+import type { PixelRect, Point, Size } from '../overlay/selection';
 
 /** Raw RGBA pixels, four bytes per pixel. */
 export interface PixelImage extends Size {
   data: Uint8ClampedArray<ArrayBuffer>;
 }
 
+/** What the overlay selects; mirrors `Mode` in `shell/capture.rs`. */
+export type CaptureMode = 'region' | 'window';
+
 export type Unsubscribe = () => void;
 
 export interface PixelsApi {
   /** Overlay: a screen has just been frozen. */
-  onCaptureFrozen(listener: () => void): Promise<Unsubscribe>;
+  onCaptureFrozen(listener: (mode: CaptureMode) => void): Promise<Unsubscribe>;
   frozenFrame(): Promise<PixelImage | null>;
+  /** Overlay: the frontmost window under an image pixel of the frozen frame. */
+  windowAt(point: Point): Promise<PixelRect | null>;
   /** Overlay: the frozen frame is painted, show the window. */
   revealOverlay(): Promise<void>;
   /** Overlay: crop the frozen frame and open the editor. */
@@ -46,6 +51,7 @@ function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscri
 export const tauriPixels: PixelsApi = {
   onCaptureFrozen: (listener) => on('capture-frozen', listener),
   frozenFrame: () => image('frozen_frame'),
+  windowAt: ({ x, y }) => invoke('window_at', { x, y }),
   revealOverlay: () => invoke('reveal_overlay'),
   finishSelection: (rect) => invoke('finish_selection', { rect }),
   cancelCapture: () => invoke('cancel_capture'),
