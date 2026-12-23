@@ -23,4 +23,16 @@ describe('tauriPixels', () => {
 
     expect(await tauriPixels.frozenFrame()).toBeNull();
   });
+
+  it('asks Rust for the window under an image pixel', async () => {
+    const window = { x: 4, y: 4, width: 10, height: 8 };
+    mockIPC((command, args) => {
+      if (command === 'window_at') {
+        expect(args).toEqual({ x: 5, y: 6 });
+        return window;
+      }
+    });
+
+    expect(await tauriPixels.windowAt({ x: 5, y: 6 })).toEqual(window);
+  });
 });

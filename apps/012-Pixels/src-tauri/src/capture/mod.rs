@@ -4,6 +4,8 @@
 use xcap::image::imageops;
 pub use xcap::image::RgbaImage;
 
+#[cfg(target_os = "macos")]
+mod macos_windows;
 pub mod xcap_source;
 
 /// A screen's place on the desktop. Position and size are in the desktop coordinate
@@ -25,8 +27,17 @@ impl ScreenInfo {
     }
 }
 
-/// A selection in image pixels of the frozen frame.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+/// A visible window's frame, in the same desktop coordinates as [`ScreenInfo`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A rectangle in image pixels of the frozen frame.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PixelRect {
     pub x: i32,
     pub y: i32,
@@ -62,6 +73,8 @@ pub trait ScreenSource {
         true
     }
     fn screens(&self) -> Result<Vec<ScreenInfo>, String>;
+    /// The visible windows, frontmost first.
+    fn windows(&self) -> Result<Vec<WindowBounds>, String>;
     /// Raw RGBA pixels of one screen, in physical pixels.
     fn capture(&self, screen_id: u32) -> Result<RgbaImage, String>;
 }
@@ -69,6 +82,8 @@ pub trait ScreenSource {
 pub struct CaptureService<S> {
     source: S,
     frozen: Option<RgbaImage>,
+    /// The windows of the frozen frame, frontmost first, in its image pixels.
+    windows: Vec<PixelRect>,
     cursor: Option<PixelPoint>,
     result: Option<RgbaImage>,
 }
@@ -78,6 +93,7 @@ impl<S: ScreenSource> CaptureService<S> {
         Self {
             source,
             frozen: None,
+            windows: Vec::new(),
             cursor: None,
             result: None,
         }
@@ -85,15 +101,7 @@ impl<S: ScreenSource> CaptureService<S> {
 
     /// Freezes the screen containing `point` (desktop coordinates).
     pub fn capture_at(&mut self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
-        if !self.source.has_permission() {
-            return Err(CaptureError::PermissionDenied);
-        }
-        let screen = self
-            .source
-            .screens()?
-            .into_iter()
-            .find(|screen| screen.contains(point))
-            .ok_or_else(|| format!("no screen at {point:?}"))?;
+        let screen = self.screen_at(point)?;
         let frame = self.source.capture(screen.id)?;
         let to_pixel = |offset: i32, points: u32, pixels: u32| {
             (i64::from(offset) * i64::from(pixels) / i64::from(points)) as u32
@@ -102,8 +110,43 @@ impl<S: ScreenSource> CaptureService<S> {
             x: to_pixel(point.0 - screen.x, screen.width, frame.width()),
             y: to_pixel(point.1 - screen.y, screen.height, frame.height()),
         });
+        // Without a window list region capture still works, so a failure is not fatal.
+        self.windows = self
+            .source
+            .windows()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|window| on_frame(window, screen, &frame))
+            .collect();
         self.frozen = Some(frame);
         Ok(screen)
+    }
+
+    /// Takes the whole screen containing `point` as the capture result, with no selection.
+    pub fn capture_screen(&mut self, point: (i32, i32)) -> Result<(), CaptureError> {
+        let screen = self.screen_at(point)?;
+        self.result = Some(self.source.capture(screen.id)?);
+        Ok(())
+    }
+
+    fn screen_at(&self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
+        if !self.source.has_permission() {
+            return Err(CaptureError::PermissionDenied);
+        }
+        self.source
+            .screens()?
+            .into_iter()
+            .find(|screen| screen.contains(point))
+            .ok_or_else(|| format!("no screen at {point:?}").into())
+    }
+
+    /// The frontmost window of the frozen frame containing the image pixel `(x, y)`.
+    pub fn window_at(&self, x: i32, y: i32) -> Option<PixelRect> {
+        self.frozen.as_ref()?;
+        self.windows
+            .iter()
+            .copied()
+            .find(|window| window.contains(x, y))
     }
 
     /// Where the cursor was on the last frozen frame.
@@ -136,6 +179,41 @@ impl<S: ScreenSource> CaptureService<S> {
     pub fn frozen(&self) -> Option<&RgbaImage> {
         self.frozen.as_ref()
     }
+}
+
+impl PixelRect {
+    fn contains(&self, x: i32, y: i32) -> bool {
+        (self.x..self.x + self.width as i32).contains(&x)
+            && (self.y..self.y + self.height as i32).contains(&y)
+    }
+}
+
+/// The part of `window` that shows on `screen`, in the pixels of its `frame`.
+fn on_frame(window: WindowBounds, screen: ScreenInfo, frame: &RgbaImage) -> Option<PixelRect> {
+    let span = |start: i32, length: u32, size: u32, pixels: u32| {
+        let scale = f64::from(pixels) / f64::from(size);
+        let from = (f64::from(start) * scale).round() as i32;
+        let to = (f64::from(start + length as i32) * scale).round() as i32;
+        clamp_span(from, (to - from) as u32, pixels)
+    };
+    let (x, width) = span(
+        window.x - screen.x,
+        window.width,
+        screen.width,
+        frame.width(),
+    );
+    let (y, height) = span(
+        window.y - screen.y,
+        window.height,
+        screen.height,
+        frame.height(),
+    );
+    (width > 0 && height > 0).then_some(PixelRect {
+        x: x as i32,
+        y: y as i32,
+        width,
+        height,
+    })
 }
 
 /// The part of `start..start + length` that lies within `0..limit`, as (start, length).

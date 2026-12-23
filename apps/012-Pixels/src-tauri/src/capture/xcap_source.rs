@@ -2,7 +2,7 @@
 
 use xcap::Monitor;
 
-use super::{RgbaImage, ScreenInfo, ScreenSource};
+use super::{RgbaImage, ScreenInfo, ScreenSource, WindowBounds};
 
 pub struct XcapScreens;
 
@@ -16,6 +16,10 @@ impl ScreenSource for XcapScreens {
         monitors()?.iter().map(info).collect()
     }
 
+    fn windows(&self) -> Result<Vec<WindowBounds>, String> {
+        windows()
+    }
+
     fn capture(&self, screen_id: u32) -> Result<RgbaImage, String> {
         for monitor in monitors()? {
             if monitor.id().map_err(text)? == screen_id {
@@ -24,6 +28,32 @@ impl ScreenSource for XcapScreens {
         }
         Err(format!("screen {screen_id} is gone"))
     }
+}
+
+#[cfg(target_os = "macos")]
+use super::macos_windows::windows;
+
+#[cfg(not(target_os = "macos"))]
+fn windows() -> Result<Vec<WindowBounds>, String> {
+    // Already frontmost first. A window that closes meanwhile is left out.
+    Ok(xcap::Window::all()
+        .map_err(text)?
+        .iter()
+        .filter_map(|window| bounds(window).ok().flatten())
+        .collect())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn bounds(window: &xcap::Window) -> xcap::XCapResult<Option<WindowBounds>> {
+    if window.is_minimized()? {
+        return Ok(None);
+    }
+    Ok(Some(WindowBounds {
+        x: window.x()?,
+        y: window.y()?,
+        width: window.width()?,
+        height: window.height()?,
+    }))
 }
 
 fn monitors() -> Result<Vec<Monitor>, String> {

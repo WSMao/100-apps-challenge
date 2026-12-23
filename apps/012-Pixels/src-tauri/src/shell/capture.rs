@@ -19,12 +19,45 @@ pub enum Tool {
     Crosshair,
 }
 
-pub fn start_region(app: &AppHandle) {
-    freeze(app, "capture-frozen", |cursor| cursor);
+/// What a click or drag on the overlay selects; the overlay can switch with Space.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Region,
+    Window,
+}
+
+/// What the overlay needs to start selecting.
+#[derive(Clone, Serialize)]
+struct Frozen {
+    cursor: Option<PixelPoint>,
+    mode: Mode,
+}
+
+/// Region or window capture: both select on the overlay.
+pub fn start(app: &AppHandle, mode: Mode) {
+    freeze(app, "capture-frozen", |cursor| Frozen { cursor, mode });
+}
+
+/// The screen under the cursor, straight to the editor.
+pub fn start_full_screen(app: &AppHandle) {
+    report(app, full_screen(app));
 }
 
 pub fn start_tool(app: &AppHandle, tool: Tool) {
     freeze(app, "tool-opened", |_| tool);
+}
+
+fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
+    if windows::overlay_is_visible(app)? {
+        return Ok(());
+    }
+    let point = cursor_on_desktop(app)?;
+    app.state::<Capture>()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .capture_screen(point)?;
+    Ok(completed(app)?)
 }
 
 pub fn completed(app: &AppHandle) -> Result<(), String> {
@@ -40,7 +73,11 @@ fn freeze<T: Serialize + Clone>(
     event: &str,
     payload: impl FnOnce(Option<PixelPoint>) -> T,
 ) {
-    match try_freeze(app, event, payload) {
+    report(app, try_freeze(app, event, payload));
+}
+
+fn report(app: &AppHandle, outcome: Result<(), CaptureError>) {
+    match outcome {
         Ok(()) => {}
         // No overlay: the editor explains how to grant the permission instead.
         Err(CaptureError::PermissionDenied) => {

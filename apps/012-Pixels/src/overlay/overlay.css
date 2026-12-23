@@ -11,6 +11,10 @@ body {
   -webkit-user-select: none;
 }
 
+.overlay.picking-window {
+  cursor: default;
+}
+
 .overlay > canvas {
   display: block;
   width: 100vw;
