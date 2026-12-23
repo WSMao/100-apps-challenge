@@ -80,13 +80,14 @@ describe('choosing the quality', () => {
     expect(await downloadOption('--format-sort')).toBe('res,fps,vcodec:h264,acodec:aac');
   });
 
-  it('asks for no more than the chosen height', async () => {
+  // Some sites give sound only in a file whose height they do not say: better that than failing.
+  it('asks for no more than the chosen height, or else a file of unknown height', async () => {
     await siteHas({ files: { 'a.mp4': 'x' } });
 
     const download = await finished((await start({ height: 720 })).id);
 
     expect(download.height).toBe(720);
-    expect(await downloadOption('--format')).toBe('bv*[height<=720]+ba/b[height<=720]');
+    expect(await downloadOption('--format')).toBe('bv*[height<=720]+ba/b[height<=720]/b[height<=?720]');
   });
 
   it.each([0, -720, 1.5, '720', '720]+ba', {}])('refuses %j as a height without running yt-dlp', async (height) => {
@@ -97,6 +98,16 @@ describe('choosing the quality', () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: 'invalid_quality' } });
     expect(await ytDlp.calls()).toHaveLength(before);
+  });
+});
+
+describe('sites that serve a video in many small pieces', () => {
+  it('fetches four pieces at a time', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+
+    await finished((await start()).id);
+
+    expect(await downloadOption('--concurrent-fragments')).toBe('4');
   });
 });
 
@@ -135,6 +146,87 @@ describe('without a working ffmpeg', () => {
     expect(download).toMatchObject({ status: 'failed', filePath: null, error: { code: 'ffmpeg_missing' } });
     expect(download.error!.message).toContain('brew install ffmpeg');
     expect(await readdir(outputDir).catch(() => [])).toEqual([]);
+  });
+});
+
+describe('starting without asking the site twice', () => {
+  const lookups = async () => (await ytDlp.calls()).filter((call) => call.includes('--dump-single-json')).length;
+  const lookUp = (url: string) => postTo(service, '/api/video-info', { url });
+  const url = 'https://www.youtube.com/watch?v=x';
+
+  it('gives the download the details already looked up', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+
+    await finished((await start()).id);
+
+    expect(await ytDlp.details()).toEqual(video);
+  });
+
+  it('uses what the page looked up a moment ago', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+    await lookUp(url);
+    const before = await lookups();
+
+    expect(await finished((await start({ url })).id)).toMatchObject({ status: 'completed', title: 'Big Buck Bunny' });
+
+    expect(await lookups()).toBe(before);
+  });
+
+  it('looks up again for another video', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+    await lookUp('https://www.youtube.com/watch?v=other');
+    const before = await lookups();
+
+    await finished((await start({ url })).id);
+
+    expect(await lookups()).toBe(before + 1);
+  });
+
+  it('looks up again when the details have grown old, as their addresses expire', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+    await lookUp(url);
+    const before = await lookups();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now + 11 * 60_000);
+
+    await finished((await start({ url })).id);
+    clock.mockRestore();
+
+    expect(await lookups()).toBe(before + 1);
+  });
+
+  it('looks up again when retrying', async () => {
+    await siteHas({ stderr: 'ERROR: HTTP Error 403\n', exitCode: 1 });
+    await lookUp(url);
+    const before = await lookups();
+    const { id } = await start({ url });
+    expect((await finished(id)).status).toBe('failed');
+    await siteHas({ files: { 'a.mp4': 'x' } });
+
+    await postTo(service, `/api/downloads/${id}/retry`);
+
+    expect((await finished(id)).status).toBe('completed');
+    expect(await lookups()).toBe(before + 1);
+  });
+});
+
+describe('showing the speed', () => {
+  it('reports it while downloading and drops it afterwards', async () => {
+    await siteHas({ progress: [['18', 250, 1000, 3_250_000]], files: { 'a.mp4': 'x' }, hold: true });
+    const { id } = await start();
+
+    await vi.waitFor(async () => expect((await read(id)).bytesPerSecond).toBe(3_250_000), 4000);
+
+    await ytDlp.release();
+    expect((await finished(id)).bytesPerSecond).toBeNull();
+  });
+
+  it('has none while yt-dlp does not know it', async () => {
+    await siteHas({ progress: [['18', 250, 1000]], hold: true });
+    const { id } = await start();
+
+    await vi.waitFor(async () => expect((await read(id)).progress).toBe(25), 4000);
+    expect((await read(id)).bytesPerSecond).toBeNull();
   });
 });
 

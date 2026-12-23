@@ -34,7 +34,7 @@ test('pick a quality, watch the progress, get the file; a failed one shows why',
   page.on('pageerror', (error) => consoleErrors.push(error.message));
   await ytDlp.respond({
     stdout: JSON.stringify(video),
-    download: { progress: [['18', 400, 1000]], files: { 'Big Buck Bunny.mp4': 'x' }, hold: true },
+    download: { progress: [['18', 400, 1000, 3_250_000]], files: { 'Big Buck Bunny.mp4': 'x' }, hold: true },
   });
 
   await page.goto(service.url);
@@ -48,14 +48,14 @@ test('pick a quality, watch the progress, get the file; a failed one shows why',
   await button.click();
 
   await expect(page.getByRole('progressbar', { name: '下載進度' })).toHaveJSProperty('value', 40);
-  await expect(page.getByText('下載中 40%')).toBeVisible();
+  await expect(page.getByText('下載中 40%・3.3 MB/s')).toBeVisible();
   // Another one can be queued while this one runs.
   await expect(button).toBeEnabled();
 
   await ytDlp.release();
   await expect(page.getByText(`已儲存：${path.join(outputDir, 'Big Buck Bunny.mp4')}`)).toBeVisible();
   expect(await readdir(outputDir)).toEqual(['Big Buck Bunny.mp4']);
-  expect((await ytDlp.calls()).at(-1)).toContain('bv*[height<=720]+ba/b[height<=720]');
+  expect((await ytDlp.calls()).at(-1)).toContain('bv*[height<=720]+ba/b[height<=720]/b[height<=?720]');
 
   await ytDlp.respond({
     stdout: JSON.stringify(video),

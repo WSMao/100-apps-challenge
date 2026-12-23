@@ -5,8 +5,10 @@ import { formatTime } from './formatDuration.ts';
 
 const button = 'shrink-0 rounded-lg border border-slate-600 px-3 py-1 text-sm';
 
+const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+
 function DownloadItem({ download }: { download: Download }) {
-  const { id, status, progress } = download;
+  const { id, status, progress, bytesPerSecond } = download;
   return (
     <li className="space-y-2 rounded-lg border border-slate-700 bg-slate-900 p-3">
       <div className="flex items-start gap-2">
@@ -41,7 +43,9 @@ function DownloadItem({ download }: { download: Download }) {
       {status === 'downloading' && (
         <div className="space-y-1">
           <progress aria-label="下載進度" max={100} value={progress} className="w-full" />
-          <p className="text-sm text-slate-400">下載中 {progress}%</p>
+          <p className="text-sm text-slate-400 tabular-nums">
+            下載中 {progress}%{bytesPerSecond !== null && `・${megabytes(bytesPerSecond)} MB/s`}
+          </p>
         </div>
       )}
       {status === 'completed' &&

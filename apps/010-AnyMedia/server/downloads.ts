@@ -8,11 +8,12 @@ import { cutSegment, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
 import { canRunFfmpeg } from './tools.ts';
-import { inspectVideo, webAddress } from './videoInfo.ts';
+import { inspectVideo, webAddress, type LatestLookup } from './videoInfo.ts';
 import { downloadVideo, type YtDlpSettings } from './ytDlp.ts';
 
 export interface DownloadSettings extends YtDlpSettings {
   store: Store;
+  latestLookup: LatestLookup;
   ffmpegPath: string;
 }
 
@@ -140,7 +141,8 @@ export function createDownloads(settings: DownloadSettings) {
 
   async function run(job: Download, signal: AbortSignal): Promise<void> {
     // Also refuses playlists, live streams and DRM before anything is fetched.
-    const { title = '', duration = null } = await inspectVideo(settings, job.url, signal);
+    const dump = settings.latestLookup.take(job.url) ?? (await inspectVideo(settings, job.url, signal));
+    const { title = '', duration = null } = dump;
     job.title = title;
     signal.throwIfAborted();
     for (const segment of job.segments) {
@@ -160,13 +162,17 @@ export function createDownloads(settings: DownloadSettings) {
       // With a cut to follow, the download is the first half.
       const share = job.segments.length ? 0.5 : 1;
       await downloadVideo(settings, {
-        url: job.url,
+        dump,
         height: job.height,
         folder: staging,
         ffmpegPath: settings.ffmpegPath,
         signal,
-        onProgress: (fraction) => reach(fraction * share),
+        onProgress: (fraction, bytesPerSecond) => {
+          reach(fraction * share);
+          job.bytesPerSecond = bytesPerSecond;
+        },
       });
+      job.bytesPerSecond = null;
       const name = await downloadedFile(staging);
       let finished: Finished[] = [{ file: path.join(staging, name), name }];
       if (job.segments.length) {
@@ -207,6 +213,7 @@ export function createDownloads(settings: DownloadSettings) {
         job.error = { code: failure.code, message: failure.message };
       })
       .finally(() => {
+        job.bytesPerSecond = null;
         active = null;
         next();
       });
@@ -226,6 +233,7 @@ export function createDownloads(settings: DownloadSettings) {
         cutMode: chosenCutMode(request.cutMode),
         status: 'queued',
         progress: 0,
+        bytesPerSecond: null,
         filePath: null,
         filePaths: [],
         error: null,

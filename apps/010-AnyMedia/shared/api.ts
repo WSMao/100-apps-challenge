@@ -49,6 +49,8 @@ export interface Download {
   status: DownloadStatus;
   /** 0–100. */
   progress: number;
+  /** Null when nothing is being fetched, or the speed is not known yet. */
+  bytesPerSecond: number | null;
   /** Where the finished file was saved, the first one when there are several. Null until then. */
   filePath: string | null;
   /** Every file saved, in the order of the segments. */

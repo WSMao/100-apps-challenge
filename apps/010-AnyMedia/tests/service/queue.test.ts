@@ -43,9 +43,9 @@ const becomes = (id: string, status: Download['status']) =>
     return download;
   }, 4000);
 
-/** The addresses yt-dlp has been asked to download, in order. */
+/** The addresses yt-dlp has been asked about, in order: a job asks right before it downloads. */
 const downloaded = async () =>
-  (await ytDlp.calls()).filter((call) => !call.includes('--dump-single-json')).map((call) => call.at(-1));
+  (await ytDlp.calls()).filter((call) => call.includes('--dump-single-json')).map((call) => call.at(-1));
 
 describe('the download queue', () => {
   it('runs one download at a time, in the order they were asked for', async () => {

@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ErrorCode } from '../shared/api.ts';
 import { runProcess } from './childProcess.ts';
@@ -70,43 +72,56 @@ const downloadArgs = [
   '--no-playlist', '--no-warnings', '--ignore-config',
   '--format-sort', 'res,fps,vcodec:h264,acodec:aac',
   '--merge-output-format', 'mp4', '--remux-video', 'mp4',
+  // HLS and DASH come in many small pieces. More at once invites sites to throttle or refuse.
+  '--concurrent-fragments', '4',
   '--output', '%(title).150B.%(ext)s',
   // Machine-readable reports on stdout: which streams will be fetched, then each one's bytes.
   '--print', 'before_dl:anymedia-formats %(format_id)s',
   '--progress', '--newline',
   '--progress-template',
-  'download:anymedia-progress %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s',
+  'download:anymedia-progress %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s',
 ];
 
-/** Turns yt-dlp's report lines into a 0–1 fraction of the whole download. */
-function progressReader(onProgress: (fraction: number) => void) {
+/** Told how much of the whole download is done, 0–1, and how fast it goes when yt-dlp knows. */
+export type OnDownloadProgress = (fraction: number, bytesPerSecond: number | null) => void;
+
+/** Reads yt-dlp's report lines. */
+function progressReader(onProgress: OnDownloadProgress) {
   let streams: string[] = [];
   return (line: string) => {
-    const [kind, id = '', done, total, estimate] = line.split(' ');
+    const [kind, id = '', done, total, estimate, speed] = line.split(' ');
     if (kind === 'anymedia-formats') streams = id.split('+');
     if (kind !== 'anymedia-progress') return;
     const size = Number(total) || Number(estimate);
     const stream = streams.indexOf(id);
-    if (size > 0 && stream >= 0) onProgress((stream + Math.min(Number(done) / size, 1) || 0) / streams.length);
+    if (size > 0 && stream >= 0) {
+      onProgress((stream + Math.min(Number(done) / size, 1) || 0) / streams.length, Number(speed) || null);
+    }
   };
 }
 
 export interface DownloadRequest {
-  url: string;
+  /** The video, as looked up before. yt-dlp asks the site again by itself if this no longer works. */
+  dump: YtDlpDump;
   /** Tallest frame to accept. Null means no limit. */
   height: number | null;
   folder: string;
-  onProgress: (fraction: number) => void;
+  onProgress: OnDownloadProgress;
   /** Aborting kills yt-dlp and whatever it started. */
   signal: AbortSignal;
   /** `ffmpeg` means "whichever is on PATH", which yt-dlp finds by itself. */
   ffmpegPath: string;
 }
 
-export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { url, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
+export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
   const limit = height === null ? '' : `[height<=${height}]`;
+  // Some sites give sound only in a file whose height they do not say. Better that one than none.
+  const unknownHeight = height === null ? '' : `/b[height<=?${height}]`;
   const ffmpeg = ffmpegPath === 'ffmpeg' ? [] : ['--ffmpeg-location', ffmpegPath];
-  const args = [...downloadArgs, ...ffmpeg, '--format', `bv*${limit}+ba/b${limit}`, '--paths', folder, '--', url];
+  const details = path.join(folder, 'details.json');
+  await writeFile(details, JSON.stringify(dump));
+  const format = `bv*${limit}+ba/b${limit}${unknownHeight}`;
+  const args = [...downloadArgs, ...ffmpeg, '--format', format, '--paths', folder, '--load-info-json', details];
   const { code, stderr } = await runProcess(ytDlpPath, args, {
     signal,
     readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress)),

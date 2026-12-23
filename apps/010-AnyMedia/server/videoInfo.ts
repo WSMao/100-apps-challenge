@@ -33,9 +33,30 @@ export async function inspectVideo(settings: YtDlpSettings, url: string, signal?
   return dump;
 }
 
-export async function lookUpVideo(settings: YtDlpSettings, relay: MediaRelay, input: unknown): Promise<VideoInfo> {
+// Sites sign their file addresses for a limited time, often hours.
+const lookupStaysFreshMs = 10 * 60_000;
+
+/** The last video the page looked up, so that downloading it does not ask the site again. */
+export function createLatestLookup() {
+  let latest: { url: string; dump: YtDlpDump; at: number } | null = null;
+  return {
+    keep: (url: string, dump: YtDlpDump) => void (latest = { url, dump, at: Date.now() }),
+    /** Handed out once: a retry, or a second download, starts from what the site says then. */
+    take(url: string): YtDlpDump | null {
+      if (latest?.url !== url) return null;
+      const { dump, at } = latest;
+      latest = null;
+      return Date.now() - at < lookupStaysFreshMs ? dump : null;
+    },
+  };
+}
+
+export type LatestLookup = ReturnType<typeof createLatestLookup>;
+
+export async function lookUpVideo(settings: YtDlpSettings, relay: MediaRelay, latestLookup: LatestLookup, input: unknown): Promise<VideoInfo> {
   const url = webAddress(input);
   const dump = await inspectVideo(settings, url);
+  latestLookup.keep(url, dump);
   return {
     url,
     title: dump.title ?? '',

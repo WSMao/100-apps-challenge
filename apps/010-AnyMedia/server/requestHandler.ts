@@ -9,7 +9,7 @@ import { usableFolder } from './outputFolder.ts';
 import { serveStatic } from './staticFiles.ts';
 import { createStore } from './store.ts';
 import { checkTools } from './tools.ts';
-import { lookUpVideo } from './videoInfo.ts';
+import { createLatestLookup, lookUpVideo } from './videoInfo.ts';
 import type { YtDlpSettings } from './ytDlp.ts';
 
 export interface RequestHandlerOptions {
@@ -49,7 +49,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
   const store = createStore(dataDir, { outputDir: path.resolve(outputDir) });
-  const downloads = createDownloads({ ...ytDlp, ffmpegPath, store });
+  const latestLookup = createLatestLookup();
+  const downloads = createDownloads({ ...ytDlp, ffmpegPath, store, latestLookup });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       // A JSON content type forces other origins to send a preflight, which is never granted.
@@ -86,7 +87,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         return;
       }
       const body = (await readJson(req)) as { url?: unknown } | null;
-      sendJson(res, 200, { video: await lookUpVideo(ytDlp, relay, body?.url) });
+      sendJson(res, 200, { video: await lookUpVideo(ytDlp, relay, latestLookup, body?.url) });
     } catch (error) {
       if (error instanceof ServiceError) {
         sendJson(res, error.status, { error: { code: error.code, message: error.message } });

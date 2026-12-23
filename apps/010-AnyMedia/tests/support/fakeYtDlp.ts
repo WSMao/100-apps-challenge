@@ -15,8 +15,8 @@ export interface Scenario {
 export interface DownloadScenario {
   /** The format ids announced before downloading, e.g. ['137', '140']. */
   formatIds?: string[];
-  /** Progress reports: [format id, downloaded bytes, total bytes]. */
-  progress?: [string, number, number][];
+  /** Progress reports: [format id, downloaded bytes, total bytes, bytes per second]. */
+  progress?: [string, number, number, number?][];
   /** Files left in the folder given by `--paths`, by name. */
   files?: Record<string, string>;
   /** Real files copied into that folder: name → source path. */
@@ -36,6 +36,8 @@ export interface FakeYtDlp {
   respond(scenario: Scenario): Promise<void>;
   /** The argument vector of every run so far. */
   calls(): Promise<string[][]>;
+  /** The video details the latest download was given. */
+  details(): Promise<unknown>;
   /** Lets a held download finish. */
   release(): Promise<void>;
   remove(): Promise<void>;
@@ -55,8 +57,10 @@ function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {
   }
   const args = process.argv.slice(2);
   const folder = args[args.indexOf('--paths') + 1];
+  // Kept for the test to read: the service removes its own copy.
+  fs.copyFileSync(args[args.indexOf('--load-info-json') + 1], path.join(dir, 'details.json'));
   process.stdout.write('anymedia-formats ' + formatIds.join('+') + '\\n');
-  for (const line of progress) process.stdout.write('anymedia-progress ' + line.join(' ') + ' NA\\n');
+  for (const [id, done, total, speed = 'NA'] of progress) process.stdout.write(['anymedia-progress', id, done, total, 'NA', speed].join(' ') + '\\n');
   const finish = () => {
     // A test that removed the fake is over, so a run still held then gives up.
     if (!fs.existsSync(dir)) process.exit(1);
@@ -95,6 +99,7 @@ export async function createFakeYtDlp(): Promise<FakeYtDlp> {
       const log = await readFile(path.join(dir, 'calls.jsonl'), 'utf8').catch(() => '');
       return log.split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);
     },
+    details: async () => JSON.parse(await readFile(path.join(dir, 'details.json'), 'utf8')) as unknown,
     remove: () => rm(dir, { recursive: true, force: true }),
   };
 }
