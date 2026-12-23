@@ -3,7 +3,7 @@
 
 use tauri::{
     ipc::{InvokeBody, Request, Response},
-    AppHandle, Manager, State, WebviewWindow,
+    AppHandle, Emitter, Manager, State, WebviewWindow,
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
@@ -51,6 +51,20 @@ pub fn finish_selection(
 pub fn cancel_capture(app: AppHandle, capture: State<Capture>) -> Result<(), String> {
     capture.lock().map_err(text)?.cancel();
     shell::windows::hide_overlay(&app)
+}
+
+/// The color picker is done: the editor keeps and shows the color.
+#[tauri::command]
+pub fn pick_color(app: AppHandle, capture: State<Capture>, color: String) -> Result<(), String> {
+    cancel_capture(app.clone(), capture)?;
+    shell::windows::show_editor(&app);
+    app.emit_to(shell::windows::EDITOR, "color-picked", color)
+        .map_err(text)
+}
+
+#[tauri::command]
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    shell::output::copy_text(&app, text)
 }
 
 #[tauri::command]

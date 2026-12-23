@@ -14,6 +14,10 @@ pub fn copy(app: &AppHandle, image: &RgbaImage) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+pub fn copy_text(app: &AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
 /// The chosen folder, or "Pixels" inside the system pictures folder.
 pub fn save_folder(app: &AppHandle, chosen: Option<String>) -> Result<PathBuf, String> {
     match chosen {

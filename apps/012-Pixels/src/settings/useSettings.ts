@@ -45,8 +45,9 @@ export function useSettings(api: PixelsApi) {
 
   /** Does nothing until the file is read, which must not be overwritten with defaults. */
   const update = useCallback(
-    (change: Partial<Settings>) => {
+    (next: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => {
       if (!latest.current) return;
+      const change = typeof next === 'function' ? next(latest.current) : next;
       latest.current = { ...latest.current, ...change };
       setSettings(latest.current);
       if (change.shortcuts) void register(change.shortcuts);

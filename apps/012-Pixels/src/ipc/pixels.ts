@@ -25,7 +25,7 @@ export type CaptureMode = 'region' | 'window';
 export type Unsubscribe = () => void;
 
 /** A design tool that runs on the overlay; the names mirror the Rust `Tool` enum. */
-export type Tool = 'ruler' | 'protractor' | 'crosshair';
+export type Tool = 'ruler' | 'protractor' | 'crosshair' | 'picker';
 
 /** A global shortcut the system refused. */
 export interface ShortcutFailure {
@@ -64,6 +64,11 @@ export interface PixelsApi {
   /** Overlay: crop the frozen frame and open the editor. */
   finishSelection(rect: PixelRect): Promise<void>;
   cancelCapture(): Promise<void>;
+  /** Overlay: close the color picker and hand the color (`#RRGGBB`) to the editor. */
+  pickColor(color: string): Promise<void>;
+  /** Editor: the color picker picked this color. */
+  onColorPicked(listener: (color: string) => void): Promise<Unsubscribe>;
+  copyText(text: string): Promise<void>;
   /** Editor: a new captured image is available. */
   onCaptureCompleted(listener: () => void): Promise<Unsubscribe>;
   onCaptureFailed(listener: (message: string) => void): Promise<Unsubscribe>;
@@ -129,6 +134,9 @@ export const tauriPixels: PixelsApi = {
   revealOverlay: () => invoke('reveal_overlay'),
   finishSelection: (rect) => invoke('finish_selection', { rect }),
   cancelCapture: () => invoke('cancel_capture'),
+  pickColor: (color) => invoke('pick_color', { color }),
+  onColorPicked: (listener) => on('color-picked', listener),
+  copyText: (text) => invoke('copy_text', { text }),
   onCaptureCompleted: (listener) => on('capture-completed', listener),
   onCaptureFailed: (listener) => on('capture-failed', listener),
   capturedImage: () => image('captured_image'),

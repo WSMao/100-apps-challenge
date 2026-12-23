@@ -11,6 +11,7 @@ describe('parseSettings', () => {
         ruler: null,
         protractor: null,
         crosshair: null,
+        colorPicker: null,
       },
       destinationModifiers: { clipboard: 'ctrl', toolbar: 'alt' },
       saveFolder: null,
@@ -18,6 +19,7 @@ describe('parseSettings', () => {
       format: 'png',
       autostart: false,
       style: { color: '#e5484d', width: 6, fontSize: 24 },
+      palette: [],
     });
     expect(parseSettings(null, 'windows').shortcuts).toMatchObject({
       region: 'Control+Shift+Digit4',
@@ -30,7 +32,7 @@ describe('parseSettings', () => {
       shortcuts: { region: null, ruler: 'Alt+KeyR' },
       format: 'jpg',
       style: { width: 12 },
-      palette: ['#123456'],
+      swatches: ['#123456'],
     });
 
     const settings = parseSettings(file, 'macos');
@@ -43,7 +45,14 @@ describe('parseSettings', () => {
     expect(settings.style).toEqual({ color: '#e5484d', width: 12, fontSize: 24 });
     expect(settings.format).toBe('jpg');
     // Fields this version does not know survive a save.
-    expect(settings).toHaveProperty('palette', ['#123456']);
+    expect(settings).toHaveProperty('swatches', ['#123456']);
+  });
+
+  it('keeps only the colors in the palette', () => {
+    const file = JSON.stringify({ palette: ['#AB12CD', 'red', 7, '#12345', '#0a0B0c'] });
+
+    expect(parseSettings(file, 'macos').palette).toEqual(['#AB12CD', '#0a0B0c']);
+    expect(parseSettings('{"palette":"#AB12CD"}', 'macos').palette).toEqual([]);
   });
 
   it.each(['not json', '[]', '3', 'null'])('falls back to the defaults for %s', (file) => {

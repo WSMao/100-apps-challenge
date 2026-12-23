@@ -29,6 +29,7 @@ const ACTION_NAMES: Record<Action, string> = {
   ruler: '像素尺',
   protractor: '量角器',
   crosshair: '十字準星',
+  colorPicker: '取色器',
 };
 
 const DESTINATIONS: Record<Destination, { field: string; effect: string }> = {

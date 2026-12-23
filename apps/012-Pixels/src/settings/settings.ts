@@ -14,6 +14,7 @@ export const ACTIONS = [
   'ruler',
   'protractor',
   'crosshair',
+  'colorPicker',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -38,6 +39,8 @@ export interface Settings {
   autostart: boolean;
   /** What the editor was last drawing with. */
   style: Style;
+  /** Picked colors as `#RRGGBB`, newest first. */
+  palette: string[];
 }
 
 export function defaultSettings(platform: Platform): Settings {
@@ -50,6 +53,7 @@ export function defaultSettings(platform: Platform): Settings {
       ruler: null,
       protractor: null,
       crosshair: null,
+      colorPicker: null,
     },
     destinationModifiers: { clipboard: 'ctrl', toolbar: 'alt' },
     saveFolder: null,
@@ -57,6 +61,7 @@ export function defaultSettings(platform: Platform): Settings {
     format: 'png',
     autostart: false,
     style: { color: '#e5484d', width: 6, fontSize: 24 },
+    palette: [],
   };
 }
 
@@ -65,6 +70,7 @@ type Check = (value: unknown) => boolean;
 const isString: Check = (v) => typeof v === 'string';
 const isNullableString: Check = (v) => v === null || isString(v);
 const isPositive: Check = (v) => typeof v === 'number' && v > 0;
+const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const isModifier: Check = (v) => (MODIFIERS as readonly unknown[]).includes(v);
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -110,5 +116,6 @@ export function parseSettings(file: string | null, platform: Platform): Settings
       color: isString(style.color) ? (style.color as string) : defaults.style.color,
       ...merge({ width: defaults.style.width, fontSize: defaults.style.fontSize }, style, isPositive),
     },
+    palette: Array.isArray(given.palette) ? given.palette.filter(isColor) : defaults.palette,
   };
 }

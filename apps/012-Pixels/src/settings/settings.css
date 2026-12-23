@@ -87,3 +87,25 @@
 .settings figure kbd {
   margin-left: auto;
 }
+
+.settings .palette {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings .palette li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings .palette .chip {
+  width: 24px;
+  height: 24px;
+  border: 1px solid GrayText;
+  border-radius: 4px;
+}

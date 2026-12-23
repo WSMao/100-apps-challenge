@@ -39,6 +39,8 @@ pub fn run() {
             commands::finish_selection,
             commands::cancel_capture,
             commands::captured_image,
+            commands::pick_color,
+            commands::copy_text,
             commands::open_screen_recording_settings,
             commands::copy_image,
             commands::saved_file_names,

@@ -27,6 +27,7 @@ import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markSelection, viewOf } from './canvasView';
 import { OutputBar } from './OutputBar';
+import { Palette } from './Palette';
 import { TextBox } from './TextBox';
 import { COLORS, Toolbar, WIDTHS, type Tool } from './Toolbar';
 
@@ -85,6 +86,7 @@ export function Editor({ api }: { api: PixelsApi }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [preview, setPreview] = useState<Command | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
   const preferences = useSettings(api);
   const { settings, update } = preferences;
   const lastStyle = settings?.style;
@@ -120,13 +122,21 @@ export function Editor({ api }: { api: PixelsApi }) {
       api.onCaptureCompleted(load),
       api.onCaptureFailed(setFailure),
       api.onScreenPermissionRequired(() => setNeedsPermission(true)),
-      api.onOpenSettings(() => setShowSettings(true)),
+      api.onOpenSettings(() => {
+        setShowPalette(false);
+        setShowSettings(true);
+      }),
+      api.onColorPicked((color) => {
+        update(({ palette }) => ({ palette: [color, ...palette.filter((c) => c !== color)] }));
+        setShowSettings(false);
+        setShowPalette(true);
+      }),
     ];
     void load();
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop());
     };
-  }, [api]);
+  }, [api, update]);
 
   // `shown` is a new object on every preview render; these two identify what it holds.
   useEffect(() => {
@@ -143,7 +153,7 @@ export function Editor({ api }: { api: PixelsApi }) {
     function onKey(event: KeyboardEvent) {
       // The text box keeps its own delete and undo.
       if (event.target instanceof HTMLTextAreaElement) return;
-      if (showSettings) return;
+      if (showSettings || showPalette) return;
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       if (command && key === 'z') step(event.shiftKey ? redo : undo);
@@ -337,6 +347,21 @@ export function Editor({ api }: { api: PixelsApi }) {
         </>
       ) : (
         !needsPermission && <p>尚無截圖</p>
+      )}
+      {settings && (
+        <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>
+          調色盤
+        </button>
+      )}
+      {showPalette && settings && (
+        <Palette
+          api={api}
+          colors={settings.palette}
+          onDelete={(color) =>
+            update(({ palette }) => ({ palette: palette.filter((c) => c !== color) }))
+          }
+          onClose={() => setShowPalette(false)}
+        />
       )}
       {showSettings && settings && (
         <SettingsDialog
