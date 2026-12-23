@@ -226,6 +226,14 @@ describe('the last used style', () => {
     expect(saved(api).style).toEqual({ color: '#30a46c', width: 12, fontSize: 24 });
   });
 
+  it('includes the font size', async () => {
+    const { api } = await start(({ api }) => api.capturedImage.mockResolvedValue(image(20, 20)));
+
+    await choose('字級', '48');
+
+    expect(saved(api).style.fontSize).toBe(48);
+  });
+
   it('is not undone by keys pressed in the dialog', async () => {
     const { api } = await open(({ api }) => api.capturedImage.mockResolvedValue(image(20, 20)));
 

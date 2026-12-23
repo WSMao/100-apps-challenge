@@ -5,6 +5,7 @@ import {
   composite,
   createDocument,
   handlesOf,
+  markerNumber,
   redo,
   undo,
   type NewAnnotation,
@@ -212,5 +213,185 @@ describe('selecting and resizing', () => {
     expect(at).toHaveLength(4);
     expect(at).toContainEqual({ x: 20, y: 40 });
     expect(at).toContainEqual({ x: 70, y: 5 });
+  });
+});
+
+const pen: NewAnnotation = {
+  kind: 'pen',
+  style,
+  points: [
+    { x: 10, y: 10 },
+    { x: 40, y: 10 },
+    { x: 40, y: 50 },
+  ],
+};
+
+describe('freehand pen', () => {
+  it('draws through every point, and is found by its ink', () => {
+    const document = added(pen);
+    const image = composite(document);
+
+    expect([pixel(image, 25, 10), pixel(image, 40, 30)]).toEqual([RED, RED]);
+    expect(pixel(image, 25, 30)).toEqual(WHITE);
+    expect(annotationAt(document, { x: 40, y: 30 }, 3)?.id).toBe(1);
+    expect(annotationAt(document, { x: 25, y: 30 }, 3)).toBeUndefined();
+  });
+
+  it('moves, and scales from a corner of its bounds', () => {
+    const moved = apply(added(pen), { type: 'move', id: 1, dx: 5, dy: 5 });
+    const corner = handlesOf(moved.annotations[0]).find((h) => h.at.x === 45 && h.at.y === 55)!;
+
+    const scaled = apply(moved, { type: 'resize', id: 1, handle: corner.id, to: { x: 75, y: 35 } });
+
+    expect(scaled.annotations[0]).toMatchObject({
+      points: [
+        { x: 15, y: 15 },
+        { x: 75, y: 15 },
+        { x: 75, y: 35 },
+      ],
+    });
+  });
+
+  it('is not added by a click that draws nothing', () => {
+    const document = added({ ...pen, points: [{ x: 5, y: 5 }] });
+
+    expect(document.annotations).toEqual([]);
+  });
+});
+
+describe('highlighter', () => {
+  const highlighter: NewAnnotation = {
+    kind: 'highlighter',
+    style: { ...style, color: '#0000ff' },
+    points: [
+      { x: 10, y: 30 },
+      { x: 80, y: 30 },
+      { x: 40, y: 30 },
+    ],
+  };
+
+  it('is a broad translucent band that leaves what is under it readable', () => {
+    const image = composite(added(highlighter));
+
+    // Four times the stroke width, and no darker where the stroke crosses itself.
+    const [r, g, b] = pixel(image, 20, 36);
+    expect(r).toBeGreaterThan(100);
+    expect(r).toBeLessThan(200);
+    expect([g, b]).toEqual([r, 255]);
+    expect(pixel(image, 60, 30)).toEqual(pixel(image, 20, 30));
+    expect(pixel(image, 20, 42)).toEqual(WHITE);
+    expect(annotationAt(added(highlighter), { x: 20, y: 37 }, 0)?.id).toBe(1);
+  });
+});
+
+const markerAt = (x: number): NewAnnotation => ({ kind: 'marker', style, at: { x, y: 30 } });
+
+describe('numbered markers', () => {
+  const numbers = (document: ReturnType<typeof added>) =>
+    document.annotations
+      .filter((a) => a.kind === 'marker')
+      .map((a) => markerNumber(document, a.id));
+
+  it('are numbered from 1 by list order, counting markers only', () => {
+    const document = added(markerAt(10), arrow, markerAt(40), markerAt(70));
+
+    expect(numbers(document)).toEqual([1, 2, 3]);
+  });
+
+  it('closes the gap when one in the middle is deleted, and reopens it on undo', () => {
+    const document = added(markerAt(20), markerAt(50), markerAt(80));
+
+    const deleted = apply(document, { type: 'delete', id: 2 });
+
+    expect(numbers(deleted)).toEqual([1, 2]);
+    expect(numbers(undo(deleted))).toEqual([1, 2, 3]);
+  });
+
+  it('composites the number each marker has now, on a disc of its colour', () => {
+    const three = added(markerAt(20), markerAt(50), markerAt(80));
+    const deleted = apply(three, { type: 'delete', id: 2 });
+
+    const image = composite(deleted);
+
+    // The disc is 0.75 of the font size in radius; white digits sit inside it.
+    expect(pixel(image, 80, 14)).toEqual(RED);
+    expect(pixel(image, 50, 30)).toEqual(WHITE);
+    const same = composite(added(markerAt(20), markerAt(80)));
+    expect(image.data).toEqual(same.data);
+    expect(annotationAt(three, { x: 50, y: 45 }, 0)?.id).toBe(2);
+  });
+
+  it('grows with its font size, by the toolbar or by a corner', () => {
+    const document = added(markerAt(40));
+    const corner = handlesOf(document.annotations[0]).at(2)!;
+
+    const resized = apply(document, {
+      type: 'resize',
+      id: 1,
+      handle: corner.id,
+      to: { x: 70, y: 60 },
+    });
+
+    expect(corner.at).toEqual({ x: 58, y: 48 });
+    expect(resized.annotations[0].style.fontSize).toBe(40);
+    expect(resized.annotations[0]).toMatchObject({ at: { x: 40, y: 30 } });
+  });
+});
+
+const label: NewAnnotation = { kind: 'text', style, at: { x: 10, y: 5 }, text: 'HHHH\nHH' };
+
+/** Whether any pixel of the box is not white. */
+const inked = (image: ReturnType<typeof composite>, x0: number, y0: number, x1: number, y1: number) => {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) if (pixel(image, x, y)[1] !== 255) return true;
+  }
+  return false;
+};
+
+describe('text', () => {
+  it('composites each line with a font, down and right of its position', () => {
+    const image = composite(added(label));
+
+    expect(inked(image, 10, 5, 90, 35)).toBe(true);
+    expect(inked(image, 10, 35, 90, 60)).toBe(true);
+    expect(inked(image, 0, 0, 10, 60)).toBe(false);
+  });
+
+  it('is found anywhere in its box, and moves', () => {
+    const document = apply(added(label), { type: 'move', id: 1, dx: 5, dy: 5 });
+
+    expect(annotationAt(document, { x: 20, y: 25 }, 0)?.id).toBe(1);
+    expect(annotationAt(document, { x: 10, y: 25 }, 0)).toBeUndefined();
+  });
+
+  it('has editable content, one undo step per edit', () => {
+    const document = added(label);
+
+    const edited = apply(document, { type: 'retext', id: 1, text: '改' });
+
+    expect(edited.annotations[0]).toMatchObject({ text: '改' });
+    expect(undo(edited).annotations).toEqual(document.annotations);
+    expect(apply(edited, { type: 'retext', id: 1, text: '改' })).toBe(edited);
+  });
+
+  it('is never blank', () => {
+    expect(added({ ...label, text: ' \n' }).annotations).toEqual([]);
+    const document = added(label);
+    expect(apply(document, { type: 'retext', id: 1, text: '' })).toBe(document);
+  });
+
+  it('scales its font size by a corner, keeping the opposite corner', () => {
+    const document = added(label);
+    const [topLeft, , bottomRight] = handlesOf(document.annotations[0]);
+
+    const resized = apply(document, {
+      type: 'resize',
+      id: 1,
+      handle: bottomRight.id,
+      to: { x: bottomRight.at.x, y: topLeft.at.y + (bottomRight.at.y - topLeft.at.y) * 2 },
+    });
+
+    expect(resized.annotations[0].style.fontSize).toBe(48);
+    expect(handlesOf(resized.annotations[0])[0].at).toEqual({ x: 10, y: 5 });
   });
 });
