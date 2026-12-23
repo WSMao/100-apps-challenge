@@ -26,6 +26,9 @@ export interface PixelsApi {
   onCaptureCompleted(listener: () => void): Promise<Unsubscribe>;
   onCaptureFailed(listener: (message: string) => void): Promise<Unsubscribe>;
   capturedImage(): Promise<PixelImage | null>;
+  /** Editor: a capture was refused for lack of the macOS screen recording permission. */
+  onScreenPermissionRequired(listener: () => void): Promise<Unsubscribe>;
+  openScreenRecordingSettings(): Promise<void>;
 }
 
 async function image(command: string): Promise<PixelImage | null> {
@@ -52,4 +55,6 @@ export const tauriPixels: PixelsApi = {
   onCaptureCompleted: (listener) => on('capture-completed', listener),
   onCaptureFailed: (listener) => on('capture-failed', listener),
   capturedImage: () => image('captured_image'),
+  onScreenPermissionRequired: (listener) => on('screen-permission-required', listener),
+  openScreenRecordingSettings: () => invoke('open_screen_recording_settings'),
 };

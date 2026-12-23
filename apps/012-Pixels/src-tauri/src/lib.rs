@@ -29,6 +29,7 @@ pub fn run() {
             commands::finish_selection,
             commands::cancel_capture,
             commands::captured_image,
+            commands::open_screen_recording_settings,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Pixels");

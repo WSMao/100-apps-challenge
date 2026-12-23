@@ -4,13 +4,21 @@
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::windows::{self, EDITOR, OVERLAY};
-use crate::Capture;
+use crate::{capture::CaptureError, Capture};
 
 pub fn start_region(app: &AppHandle) {
-    if let Err(error) = freeze(app) {
-        eprintln!("capture failed: {error}");
-        windows::show_editor(app);
-        let _ = app.emit_to(EDITOR, "capture-failed", error);
+    match freeze(app) {
+        Ok(()) => {}
+        // No overlay: the editor explains how to grant the permission instead.
+        Err(CaptureError::PermissionDenied) => {
+            windows::show_editor(app);
+            let _ = app.emit_to(EDITOR, "screen-permission-required", ());
+        }
+        Err(CaptureError::Failed(error)) => {
+            eprintln!("capture failed: {error}");
+            windows::show_editor(app);
+            let _ = app.emit_to(EDITOR, "capture-failed", error);
+        }
     }
 }
 
@@ -20,7 +28,7 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn freeze(app: &AppHandle) -> Result<(), String> {
+fn freeze(app: &AppHandle) -> Result<(), CaptureError> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
@@ -32,7 +40,8 @@ fn freeze(app: &AppHandle) -> Result<(), String> {
         .capture_at(point)?;
     windows::place_overlay(app, screen)?;
     app.emit_to(OVERLAY, "capture-frozen", ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The cursor in the coordinate space of `ScreenInfo`. Tauri reports physical pixels;
