@@ -183,7 +183,8 @@ export function useAnnotating({
 
   function select(annotation: Annotation | undefined) {
     setSelectedId(annotation?.id ?? null);
-    if (annotation) setStyle(annotation.style);
+    // A picture has no style to show in the toolbar.
+    if (annotation && annotation.kind !== 'image') setStyle(annotation.style);
   }
 
   function openText(view: ReturnType<typeof viewOf>, at: Point, hit?: Annotation) {
@@ -291,14 +292,26 @@ export function useAnnotating({
       remember(style);
     } else if (command.type === 'resize') {
       // Dragging a corner of a text or marker changes its font size.
-      const resized = next.annotations.find((a) => a.id === command.id)!.style;
-      setStyle(resized);
-      remember(resized);
+      const resized = next.annotations.find((a) => a.id === command.id)!;
+      if (resized.kind === 'image') return;
+      setStyle(resized.style);
+      remember(resized.style);
     }
   }
 
   return {
+    style,
     setStyle,
+    /** Takes up the select tool with this annotation selected. */
+    pick(annotationId: number) {
+      setTool('select');
+      setSelectedId(annotationId);
+    },
+    /** The image point under the pointer, if `target` is the canvas. */
+    pointOn(target: Element, at: { clientX: number; clientY: number }) {
+      const view = canvas.current;
+      return view && target === view ? viewOf(view, origin).toImage(at) : undefined;
+    },
     toolbar: {
       tool,
       onTool: setTool,

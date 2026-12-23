@@ -123,5 +123,9 @@
   "palette.empty": "No colors yet. Pick one with the color picker.",
   "palette.copy": "Copy {value}",
   "palette.delete": "Delete {color}",
-  "palette.deleteButton": "Delete"
+  "palette.deleteButton": "Delete",
+  "editor.blankTab": "Press {keys} to paste an image, or drop image files here",
+  "tabs.new": "New tab",
+  "import.noImage": "There is no image on the clipboard",
+  "import.unreadable": "Could not read “{name}”: not a usable image"
 }

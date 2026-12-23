@@ -5,6 +5,7 @@ import {
   composite,
   createDocument,
   handlesOf,
+  imageLayer,
   isSaved,
   markSaved,
   markerNumber,
@@ -619,5 +620,113 @@ describe('crop', () => {
 
     expect(isSaved(cropped)).toBe(false);
     expect(isSaved(undo(cropped))).toBe(true);
+  });
+});
+
+/** An opaque image of one colour. */
+const solid = (width: number, height: number, rgba: number[]) => ({
+  width,
+  height,
+  data: new Uint8ClampedArray(Array.from({ length: width * height }, () => rgba).flat()),
+});
+const BLUE = [0, 0, 255, 255];
+
+describe('layered images', () => {
+  const layered = (width: number, height: number, centre?: { x: number; y: number }) => {
+    const document = createDocument(blank());
+    const annotation = imageLayer(document, solid(width, height, BLUE), style, centre);
+    return apply(document, { type: 'add', annotation });
+  };
+
+  it('puts an image in the middle at its own size', () => {
+    const image = composite(layered(20, 10));
+
+    expect([pixel(image, 40, 25), pixel(image, 59, 34)]).toEqual([BLUE, BLUE]);
+    expect([pixel(image, 39, 25), pixel(image, 60, 34), pixel(image, 40, 35)]).toEqual([
+      WHITE,
+      WHITE,
+      WHITE,
+    ]);
+  });
+
+  it('centres an image on the point it is dropped at', () => {
+    expect(layered(20, 10, { x: 20, y: 10 }).annotations[0]).toMatchObject({
+      from: { x: 10, y: 5 },
+      to: { x: 30, y: 15 },
+    });
+  });
+
+  it('shrinks an image larger than what is in view to fit it, in proportion', () => {
+    expect(layered(400, 100).annotations[0]).toMatchObject({
+      from: { x: 0, y: 18 },
+      to: { x: 100, y: 43 },
+    });
+  });
+
+  it('moves, deletes and undoes like any annotation', () => {
+    const moved = apply(layered(20, 10), { type: 'move', id: 1, dx: -40, dy: -25 });
+    expect(pixel(composite(moved), 0, 0)).toEqual(BLUE);
+    expect(annotationAt(moved, { x: 10, y: 5 }, 0)?.id).toBe(1);
+
+    const deleted = apply(moved, { type: 'delete', id: 1 });
+    expect(pixel(composite(deleted), 0, 0)).toEqual(WHITE);
+    expect(pixel(composite(undo(deleted)), 0, 0)).toEqual(BLUE);
+    expect(undo(undo(undo(deleted))).annotations).toEqual([]);
+  });
+
+  it('keeps its proportions when resized by a corner', () => {
+    const document = layered(20, 10);
+    const corner = handlesOf(document.annotations[0]).find((h) => h.at.x === 60 && h.at.y === 35)!;
+
+    const resized = apply(document, {
+      type: 'resize',
+      id: 1,
+      handle: corner.id,
+      to: { x: 80, y: 36 },
+    });
+
+    expect(resized.annotations[0]).toMatchObject({ from: { x: 40, y: 25 }, to: { x: 80, y: 45 } });
+    expect(pixel(composite(resized), 79, 44)).toEqual(BLUE);
+  });
+
+  it('is cut by the crop, and dropped when wholly outside it', () => {
+    const across = apply(layered(20, 10), {
+      type: 'crop',
+      from: { x: 50, y: 0 },
+      to: { x: 100, y: 60 },
+    });
+    const image = composite(across);
+    expect([image.width, pixel(image, 0, 30), pixel(image, 10, 30)]).toEqual([50, BLUE, WHITE]);
+
+    const outside = apply(layered(20, 10), {
+      type: 'crop',
+      from: { x: 70, y: 0 },
+      to: { x: 100, y: 60 },
+    });
+    expect(outside.annotations).toEqual([]);
+  });
+
+  it('is destroyed by a redaction drawn over it, like the base', () => {
+    const document = apply(layered(20, 10), {
+      type: 'add',
+      annotation: {
+        kind: 'mosaic',
+        style: { ...style, strength: 40 },
+        from: { x: 20, y: 25 },
+        to: { x: 60, y: 35 },
+      },
+    });
+
+    expect(pixel(composite(document), 45, 30)).toEqual([128, 128, 255, 255]);
+  });
+});
+
+describe('the style of a layered image', () => {
+  it('has nothing to restyle, so no step is recorded', () => {
+    const empty = createDocument(blank());
+    const annotation = imageLayer(empty, solid(2, 2, BLUE), style);
+    const document = apply(empty, { type: 'add', annotation });
+
+    expect(apply(document, { type: 'restyle', id: 1, style: { color: '#000000' } })).toBe(document);
   });
 });

@@ -5,6 +5,7 @@
 import type {
   Annotation,
   Box,
+  ImageAnnotation,
   MarkerAnnotation,
   Point,
   RedactionAnnotation,
@@ -12,6 +13,7 @@ import type {
   TextAnnotation,
   TwoPointAnnotation,
 } from './document';
+import type { PixelImage } from '../ipc/pixels';
 import { createContext } from './canvas';
 import { segment, triangle, union, type Distance } from './geometry';
 import { redact } from './redaction';
@@ -38,7 +40,7 @@ export interface Shape<A extends Annotation> {
   draw(context: CanvasRenderingContext2D, annotation: A, markerNumber: number): void;
 }
 
-type TwoPoint = TwoPointAnnotation | RedactionAnnotation;
+type TwoPoint = TwoPointAnnotation | RedactionAnnotation | ImageAnnotation;
 
 /** The behaviour the two-point kinds share. */
 const twoPoint = {
@@ -97,9 +99,9 @@ const cornered = {
 const redaction = {
   ...cornered,
   // A region without area covers nothing.
-  isEmpty: ({ from, to }: RedactionAnnotation) => from.x === to.x || from.y === to.y,
+  isEmpty: ({ from, to }: TwoPoint) => from.x === to.x || from.y === to.y,
   bounds: ({ from, to }: RedactionAnnotation) => boundsOf([from, to]),
-  distance({ from, to }: RedactionAnnotation, { x, y }: Point) {
+  distance({ from, to }: TwoPoint, { x, y }: Point) {
     const outside = (value: number, a: number, b: number) =>
       Math.max(Math.min(a, b) - value, 0, value - Math.max(a, b));
     return Math.hypot(outside(x, from.x, to.x), outside(y, from.y, to.y));
@@ -297,6 +299,51 @@ const text: Shape<TextAnnotation & Annotation> = {
   },
 };
 
+const bitmaps = new WeakMap<PixelImage, HTMLCanvasElement>();
+
+/** `drawImage` takes a canvas, not raw pixels; each picture is put on one once. */
+function bitmapOf(image: PixelImage): HTMLCanvasElement {
+  let bitmap = bitmaps.get(image);
+  if (!bitmap) {
+    const context = createContext(image.width, image.height);
+    const pixels = context.createImageData(image.width, image.height);
+    pixels.data.set(image.data);
+    context.putImageData(pixels, 0, 0);
+    bitmap = context.canvas;
+    bitmaps.set(image, bitmap);
+  }
+  return bitmap;
+}
+
+const layeredImage: Shape<ImageAnnotation & Annotation> = {
+  isEmpty: redaction.isEmpty,
+  translate: twoPoint.translate,
+  bounds: ({ from, to }) => boundsOf([from, to]),
+  handles: ({ from, to }) => boxHandles(boundsOf([from, to])),
+  // In proportion, so that a picture is never stretched; the opposite corner stays put.
+  resize(annotation, handle, to) {
+    const box = boundsOf([annotation.from, annotation.to]);
+    const { dragged, anchor } = cornersOf(box, handle);
+    const sign = { x: Math.sign(dragged.x - anchor.x), y: Math.sign(dragged.y - anchor.y) };
+    const { width, height } = annotation.image;
+    const scale = Math.max(
+      ((to.x - anchor.x) * sign.x) / width,
+      ((to.y - anchor.y) * sign.y) / height,
+    );
+    if (scale <= 0) return annotation;
+    const corner = {
+      x: anchor.x + sign.x * Math.max(1, Math.round(width * scale)),
+      y: anchor.y + sign.y * Math.max(1, Math.round(height * scale)),
+    };
+    const { left, top, right, bottom } = boundsOf([anchor, corner]);
+    return { ...annotation, from: { x: left, y: top }, to: { x: right, y: bottom } };
+  },
+  distance: redaction.distance,
+  draw(context, { image, from, to }) {
+    context.drawImage(bitmapOf(image), from.x, from.y, to.x - from.x, to.y - from.y);
+  },
+};
+
 type Of<K extends Annotation['kind']> = Annotation & { kind: K };
 
 const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
@@ -346,6 +393,7 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   },
   marker,
   text,
+  image: layeredImage,
   mosaic: redaction,
   blur: redaction,
   rectangle: {

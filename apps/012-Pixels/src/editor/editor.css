@@ -68,6 +68,10 @@ body {
   flex-shrink: 0;
 }
 
+.tabs [role='tablist'] {
+  display: contents;
+}
+
 .tab {
   display: flex;
   flex-shrink: 0;

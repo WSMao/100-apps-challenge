@@ -1,35 +1,57 @@
-import { useEffect, useState } from 'react';
-import { createDocument, isSaved, markSaved } from '../annotation/document';
-import { useT } from '../i18n';
-import type { PixelsApi } from '../ipc/pixels';
+import { useEffect, useRef, useState } from 'react';
+import { createDocument, isSaved, markSaved, type Point } from '../annotation/document';
+import { useT, type Message } from '../i18n';
+import type { PixelImage, PixelsApi } from '../ipc/pixels';
 import { SettingsDialog } from '../settings/SettingsDialog';
 import { useSettings } from '../settings/useSettings';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
+import { decodeImage } from './decodeImage';
 import { OutputBar } from './OutputBar';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Palette } from './Palette';
 import { TabBar } from './TabBar';
-import { activeTab, closeTab, NO_TABS, openTab, selectTab, unsavedCount, updateTab } from './tabs';
+import {
+  activeTab,
+  closeTab,
+  importImages,
+  NO_TABS,
+  openBlankTab,
+  openTab,
+  selectTab,
+  unsavedCount,
+  updateTab,
+} from './tabs';
 import { Toolbar } from './Toolbar';
 import { useAnnotating } from './useAnnotating';
+import { useImport } from './useImport';
 
-export function Editor({ api }: { api: PixelsApi }) {
+interface Props {
+  api: PixelsApi;
+  /** Reads an image file; tests stand in for the webview's decoders. */
+  decode?: (file: File) => Promise<PixelImage>;
+}
+
+export function Editor({ api, decode = decodeImage }: Props) {
   const t = useT();
   const [tabs, setTabs] = useState(NO_TABS);
   const tab = activeTab(tabs);
   const current = tab?.document ?? null;
   const [confirming, setConfirming] = useState<{ close: number } | 'quit' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [importFailure, setImportFailure] = useState<Message | null>(null);
+  // Decoding takes a while: what follows it must see the tabs of that moment.
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
   const [showSettings, setShowSettings] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const preferences = useSettings(api);
   const { settings, update } = preferences;
   const lastStyle = settings?.style;
 
-  const { toolbar, canvas, textBox, setStyle } = useAnnotating({
+  const { toolbar, canvas, textBox, style, setStyle, pick, pointOn } = useAnnotating({
     id: tabs.activeId,
     current,
-    documentOf: (id) => tabs.tabs.find((t) => t.id === id)?.document,
+    documentOf: (id) => tabs.tabs.find((t) => t.id === id)?.document ?? undefined,
     write: (id, next) => setTabs((now) => updateTab(now, id, () => next)),
     keys: !(confirming || showSettings || showPalette),
     remember: (style) => update({ style }),
@@ -50,6 +72,7 @@ export function Editor({ api }: { api: PixelsApi }) {
         const document = createDocument(image);
         setTabs((now) => openTab(now, document));
         setFailure(null);
+        setImportFailure(null);
         setNeedsPermission(false);
       }
     }
@@ -87,26 +110,70 @@ export function Editor({ api }: { api: PixelsApi }) {
     if (confirming === 'quit' && unsaved === 0) void api.quit();
   }, [confirming, unsaved]);
 
+  /**
+   * Imports the files into the tab `target` (`null` for a new one), or, if `target` is
+   * `'each'`, each into a tab of its own.
+   */
+  async function importFiles(files: File[], target: number | null | 'each', centre?: Point) {
+    setImportFailure(null);
+    const results = await Promise.allSettled(files.map((file) => decode(file)));
+    const images = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const unread = files.filter((_, i) => results[i].status === 'rejected').map((f) => f.name);
+    if (unread.length > 0) {
+      setImportFailure(['import.unreadable', { name: unread.join(', ') }]);
+    }
+    if (images.length === 0) return;
+    if (target === 'each') {
+      for (const image of images) {
+        setTabs((now) => importImages(now, null, [image], style));
+      }
+      return;
+    }
+    const before = latestTabs.current;
+    setTabs((now) => importImages(now, target, images, style, centre));
+    // A new layer is left selected, ready to be placed.
+    const after = activeTab(importImages(before, target, images, style, centre))?.document;
+    const added = after?.annotations.at(-1);
+    if (added && target === before.activeId) {
+      pick(added.id);
+    }
+  }
+
+  const blocked = () => !!confirming || showSettings || showPalette;
+
+  useImport({
+    onPaste(files) {
+      if (blocked()) return;
+      if (files.length === 0) setImportFailure(['import.noImage']);
+      else void importFiles(files, tabs.activeId);
+    },
+    onDrop(files, target, at) {
+      if (blocked()) return;
+      if (target.closest('.tabs')) return void importFiles(files, 'each');
+      void importFiles(files, tabs.activeId, pointOn(target, at));
+    },
+  });
+
   function requestClose(id: number) {
     const closing = tabs.tabs.find((t) => t.id === id)!;
-    if (isSaved(closing.document)) setTabs((now) => closeTab(now, id));
+    if (!closing.document || isSaved(closing.document)) setTabs((now) => closeTab(now, id));
     else setConfirming({ close: id });
   }
 
   return (
     <main className="editor">
       {failure && <p role="alert">{t('editor.captureFailed', { reason: failure })}</p>}
+      {importFailure && <p role="alert">{t(...importFailure)}</p>}
       {needsPermission && (
         <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
       )}
-      {tabs.tabs.length > 0 && (
-        <TabBar
-          tabs={tabs.tabs}
-          activeId={tabs.activeId}
-          onSelect={(id) => setTabs((now) => selectTab(now, id))}
-          onClose={requestClose}
-        />
-      )}
+      <TabBar
+        tabs={tabs.tabs}
+        activeId={tabs.activeId}
+        onSelect={(id) => setTabs((now) => selectTab(now, id))}
+        onClose={requestClose}
+        onNew={() => setTabs(openBlankTab)}
+      />
       {confirming === 'quit' && unsaved > 0 && (
         <ConfirmDialog
           message={t('confirm.quitMessage', { count: unsaved })}
@@ -140,7 +207,7 @@ export function Editor({ api }: { api: PixelsApi }) {
               // Another tab may be in view by the time the file is written.
               onSaved={(written) =>
                 setTabs((now) => {
-                  const of = now.tabs.find((t) => t.document.base === written.base);
+                  const of = now.tabs.find((t) => t.document?.base === written.base);
                   return of ? updateTab(now, of.id, (d) => markSaved(d, written)) : now;
                 })
               }
@@ -150,7 +217,13 @@ export function Editor({ api }: { api: PixelsApi }) {
           {textBox}
         </>
       ) : (
-        !needsPermission && <p>{t('editor.noCapture')}</p>
+        !needsPermission && (
+          <p>
+            {tab
+              ? t('editor.blankTab', { keys: api.platform === 'macos' ? 'Cmd+V' : 'Ctrl+V' })
+              : t('editor.noCapture')}
+          </p>
+        )
       )}
       {settings && (
         <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>

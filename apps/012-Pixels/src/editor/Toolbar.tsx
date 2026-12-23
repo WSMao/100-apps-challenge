@@ -2,7 +2,8 @@ import type { Annotation, Style } from '../annotation/document';
 import { DEFAULT_STRENGTH } from '../annotation/shapes';
 import { useT, type Key } from '../i18n';
 
-export type Tool = 'select' | 'crop' | Annotation['kind'];
+// Layered images come from pasting and dropping, not from a tool.
+export type Tool = 'select' | 'crop' | Exclude<Annotation['kind'], 'image'>;
 
 const TOOLS: Tool[] = [
   'select',
