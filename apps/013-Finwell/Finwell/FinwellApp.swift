@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct KobanApp: App {
+struct FinwellApp: App {
     @State private var model = AppModel.launch()
     @AppStorage("appearance") private var appearance = Appearance.system
 

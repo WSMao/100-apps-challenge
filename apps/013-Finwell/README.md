@@ -1,4 +1,4 @@
-# Koban
+# Finwell
 
 > 打開就看到今天花了多少，兩三下記完一筆的本機記帳 App。
 
@@ -30,9 +30,9 @@
 
 ### 架構概要
 ```text
-Koban/Views      SwiftUI 畫面
+Finwell/Views      SwiftUI 畫面
       ▲
-Koban/AppModel   狀態與存檔時機
+Finwell/AppModel   狀態與存檔時機
       ▲
 LedgerCore       純邏輯與本機 JSON 存檔（iOS / macOS / Linux 皆可測試）
 ```
@@ -41,8 +41,8 @@ LedgerCore       純邏輯與本機 JSON 存檔（iOS / macOS / Linux 皆可測�
 需要 Xcode 16 以上。
 
 ```bash
-open apps/010-Koban/Koban.xcodeproj                 # 選 iPhone 模擬器後執行
-swift test --package-path apps/010-Koban/LedgerCore # 核心單元測試
+open apps/013-Finwell/Finwell.xcodeproj                 # 選 iPhone 模擬器後執行
+swift test --package-path apps/013-Finwell/LedgerCore # 核心單元測試
 ```
 
 安裝到實機時，在 Signing & Capabilities 選擇自己的 Team。

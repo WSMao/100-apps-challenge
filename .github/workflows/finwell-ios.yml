@@ -1,19 +1,19 @@
-name: 010-Koban iOS
+name: 013-Finwell iOS
 
 on:
   push:
     paths:
-      - "apps/010-Koban/**"
-      - "!apps/010-Koban/assets/**"
-      - "!apps/010-Koban/**.md"
-      - ".github/workflows/koban-ios.yml"
+      - "apps/013-Finwell/**"
+      - "!apps/013-Finwell/assets/**"
+      - "!apps/013-Finwell/**.md"
+      - ".github/workflows/finwell-ios.yml"
   workflow_dispatch:
 
 permissions:
   contents: write # 只用來把模擬器截圖存回觸發的分支
 
 concurrency:
-  group: koban-${{ github.ref }}
+  group: finwell-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: apps/010-Koban
+        working-directory: apps/013-Finwell
     steps:
       - uses: actions/checkout@v4
       - name: LedgerCore 單元測試
@@ -35,7 +35,7 @@ jobs:
       - name: 建置與 UI 測試
         run: |
           set -o pipefail
-          xcodebuild test -project Koban.xcodeproj -scheme Koban -destination "id=$UDID" \
+          xcodebuild test -project Finwell.xcodeproj -scheme Finwell -destination "id=$UDID" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild.log | tail -n 60 || {
               grep -E "error:|failed" xcodebuild.log | sort -u | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
               exit 1
@@ -43,12 +43,12 @@ jobs:
       - name: 模擬器截圖
         run: |
           mkdir -p assets/screenshots
-          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Koban.app
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Finwell.app
           xcrun simctl status_bar "$UDID" override --time 9:41
           for theme in dark light; do
             xcrun simctl ui "$UDID" appearance "$theme"
             for screen in home detail calendar entry transfer templates accounts projects reports settings; do
-              xcrun simctl launch --terminate-running-process "$UDID" com.wsmao.koban -sampleData -screen "$screen"
+              xcrun simctl launch --terminate-running-process "$UDID" com.wsmao.finwell -sampleData -screen "$screen"
               sleep 5
               xcrun simctl io "$UDID" screenshot "assets/screenshots/$screen-$theme.png"
               sips -Z 1400 "assets/screenshots/$screen-$theme.png" >/dev/null
@@ -59,6 +59,6 @@ jobs:
           git add assets/screenshots
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "docs(010): update simulator screenshots [skip ci]"
+            commit -m "docs(013): update simulator screenshots [skip ci]"
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
