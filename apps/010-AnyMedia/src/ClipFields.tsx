@@ -41,7 +41,7 @@ export function ClipFields({ drafts, onChange, activeId, onActivate, typed }: Pr
 
   return (
     <fieldset className="space-y-2">
-      <legend className="text-sm text-slate-400">剪輯片段（全部留空則下載整支影片）</legend>
+      <legend className="text-sm text-slate-400">全部留空則下載整支影片</legend>
       {drafts.map((draft, index) => (
         <div
           key={draft.id}

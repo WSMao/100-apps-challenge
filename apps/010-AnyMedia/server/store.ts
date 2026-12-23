@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { HistoryItem, Settings } from '../shared/api.ts';
+import { isTitleLanguage } from '../shared/titleLanguage.ts';
 import { ServiceError } from './errors.ts';
 
 function storageFailed(error: unknown): ServiceError {
@@ -75,6 +76,11 @@ const isHistory = (value: unknown) =>
 /** What the app remembers: the settings the person chose and what was downloaded. */
 export function createStore(dataDir: string | undefined, defaults: Settings) {
   const settings = jsonFile<Settings>(dataDir, 'settings.json', defaults, isSettings);
+  /** A file from before a setting existed, or with a language no longer offered, gets the default for it. */
+  const complete = (saved: Settings): Settings => ({
+    outputDir: saved.outputDir,
+    titleLanguage: isTitleLanguage(saved.titleLanguage) ? saved.titleLanguage : defaults.titleLanguage,
+  });
   const history = jsonFile<HistoryItem[]>(dataDir, 'history.json', [], isHistory);
   return {
     history: history.read,
@@ -82,8 +88,9 @@ export function createStore(dataDir: string | undefined, defaults: Settings) {
       const item = { id: randomUUID(), ...saved, savedAt: new Date().toISOString() };
       await history.update((items) => [item, ...items]);
     },
-    settings: settings.read,
-    saveSettings: (next: Settings) => settings.update(() => next),
+    settings: async () => complete(await settings.read()),
+    /** Changes what is given and keeps the rest. */
+    saveSettings: (changes: Partial<Settings>) => settings.update((saved) => ({ ...complete(saved), ...changes })),
   };
 }
 

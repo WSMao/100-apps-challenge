@@ -35,7 +35,7 @@ const settings = async () => (await getJson(service, '/api/settings')).body;
 
 describe('choosing the output folder', () => {
   it('starts with the configured folder', async () => {
-    expect(await settings()).toEqual({ settings: { outputDir } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW' } });
   });
 
   it('saves later downloads into the chosen folder', async () => {
@@ -43,8 +43,54 @@ describe('choosing the output folder', () => {
 
     const response = await choose(chosen);
 
-    expect(response).toEqual({ status: 200, body: { settings: { outputDir: chosen } } });
+    expect(response).toEqual({ status: 200, body: { settings: { outputDir: chosen, titleLanguage: 'zh-TW' } } });
     expect((await download(service)).filePath).toBe(path.join(chosen, 'a.mp4'));
+  });
+});
+
+describe('choosing the language of titles', () => {
+  const chooseLanguage = (titleLanguage: unknown) => postJson(service, '/api/settings', { titleLanguage });
+  /** The languages yt-dlp was told to ask for on its latest run, looking up or downloading. */
+  const askedFor = async (lookingUp: boolean) => {
+    const args = (await ytDlp.calls()).filter((call) => call.includes('--dump-single-json') === lookingUp).at(-1)!;
+    return args[args.indexOf('--add-headers') + 1];
+  };
+
+  it('asks sites for Traditional Chinese unless told otherwise', async () => {
+    await postJson(service, '/api/video-info', { url: 'https://videos.test/watch' });
+
+    expect(await askedFor(true)).toBe('Accept-Language:zh-TW,zh;q=0.9,en;q=0.5');
+  });
+
+  it('asks for the chosen one, also when a download has to look the video up', async () => {
+    expect(await chooseLanguage('ja')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'ja' } } });
+
+    await download(service);
+
+    expect(await askedFor(true)).toBe('Accept-Language:ja,en;q=0.5');
+    expect(await askedFor(false)).toBe('Accept-Language:ja,en;q=0.5');
+  });
+
+  it('is kept when the folder changes, and the other way round', async () => {
+    const chosen = path.join(workDir, 'both');
+    await chooseLanguage('ko');
+    await choose(chosen);
+    await chooseLanguage('en');
+
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'en' } });
+  });
+
+  it('keeps the folder saved before there was a language to choose', async () => {
+    const chosen = path.join(workDir, 'old');
+    await mkdir(dataDir, { recursive: true });
+    await writeFile(path.join(dataDir, 'settings.json'), JSON.stringify({ outputDir: chosen }));
+
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW' } });
+  });
+
+  it.each([null, 7, '', 'xx', 'en\r\nCookie: x'])('refuses %j', async (language) => {
+    expect(await chooseLanguage(language)).toMatchObject({ status: 400, body: { error: { code: 'invalid_language' } } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW' } });
   });
 });
 
@@ -56,7 +102,7 @@ describe('after the app is restarted', () => {
     await service.close();
     service = await start();
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW' } });
     expect((await download(service)).filePath).toBe(path.join(chosen, 'a.mp4'));
   });
 });
@@ -65,7 +111,7 @@ describe('a folder that cannot be used', () => {
   const refused = async (folder: unknown) => {
     const response = await choose(folder);
     expect(response).toMatchObject({ status: 400, body: { error: { code: 'invalid_output_dir' } } });
-    expect(await settings()).toEqual({ settings: { outputDir } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW' } });
   };
 
   it.each([undefined, null, 7, '', '   ', 'videos', './videos', '../videos', '~someone/videos', '/tmp/a\0b'])(
@@ -99,9 +145,9 @@ describe('accepting a folder', () => {
   it('reads ~ as the home folder and tidies the path', async () => {
     await mkdir(path.join(workDir, 'a'));
 
-    expect((await choose(`${workDir}/a/../b/`)).body).toEqual({ settings: { outputDir: path.join(workDir, 'b') } });
+    expect((await choose(`${workDir}/a/../b/`)).body).toEqual({ settings: { outputDir: path.join(workDir, 'b'), titleLanguage: 'zh-TW' } });
     vi.stubEnv('HOME', workDir);
-    expect((await choose('~/c')).body).toEqual({ settings: { outputDir: path.join(workDir, 'c') } });
+    expect((await choose('~/c')).body).toEqual({ settings: { outputDir: path.join(workDir, 'c'), titleLanguage: 'zh-TW' } });
     vi.unstubAllEnvs();
   });
 });

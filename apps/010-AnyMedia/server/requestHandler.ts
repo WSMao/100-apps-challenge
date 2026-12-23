@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Download } from '../shared/api.ts';
+import type { Download, Settings } from '../shared/api.ts';
+import { isTitleLanguage } from '../shared/titleLanguage.ts';
 import path from 'node:path';
 import { createDownloads } from './downloads.ts';
 import { ServiceError } from './errors.ts';
@@ -44,11 +45,21 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** The settings a request wants changed: at least one, each of them usable. */
+async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
+  const { outputDir, titleLanguage } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
+  if (titleLanguage !== undefined && !isTitleLanguage(titleLanguage)) throw new ServiceError('invalid_language');
+  return {
+    ...(titleLanguage !== undefined && { titleLanguage }),
+    ...((outputDir !== undefined || titleLanguage === undefined) && { outputDir: await usableFolder(outputDir) }),
+  };
+}
+
 export function createRequestHandler(options: RequestHandlerOptions) {
   const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
-  const store = createStore(dataDir, { outputDir: path.resolve(outputDir) });
+  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW' });
   const latestLookup = createLatestLookup();
   const downloads = createDownloads({ ...ytDlp, ffmpegPath, store, latestLookup });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -72,8 +83,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (req.url === '/api/settings') {
         if (req.method === 'GET') return sendJson(res, 200, { settings: await store.settings() });
         if (req.method === 'POST') {
-          const body = (await readJson(req)) as { outputDir?: unknown } | null;
-          return sendJson(res, 200, { settings: await store.saveSettings({ outputDir: await usableFolder(body?.outputDir) }) });
+          const changes = await checkedSettings(await readJson(req));
+          return sendJson(res, 200, { settings: await store.saveSettings(changes) });
         }
       }
       const id = req.method === 'GET' && req.url?.match(/^\/api\/downloads\/([^/?]+)$/)?.[1];
@@ -87,7 +98,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         return;
       }
       const body = (await readJson(req)) as { url?: unknown } | null;
-      sendJson(res, 200, { video: await lookUpVideo(ytDlp, relay, latestLookup, body?.url) });
+      const { titleLanguage } = await store.settings();
+      sendJson(res, 200, { video: await lookUpVideo(ytDlp, { relay, latestLookup, titleLanguage }, body?.url) });
     } catch (error) {
       if (error instanceof ServiceError) {
         sendJson(res, error.status, { error: { code: error.code, message: error.message } });

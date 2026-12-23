@@ -53,8 +53,8 @@ export async function fetchSettings(): Promise<Settings> {
   return (await call<SettingsResponse>('/api/settings')).settings;
 }
 
-export async function saveSettings(settings: Settings): Promise<Settings> {
-  return (await call<SettingsResponse>('/api/settings', settings)).settings;
+export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {
+  return (await call<SettingsResponse>('/api/settings', changes)).settings;
 }
 
 export async function fetchHistory(): Promise<HistoryItem[]> {

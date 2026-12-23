@@ -47,7 +47,8 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
   await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Big Buck Bunny' })).toHaveJSProperty('naturalWidth', 1);
   await expect(page.getByText('1:02:05')).toBeVisible();
-  await expect(page.getByRole('listitem')).toHaveText(['1080p', '720p']);
+  await expect(page.getByLabel('下載畫質').getByRole('option')).toHaveText(['最高畫質', '1080p', '720p']);
+  await expect(page.getByText('可用畫質')).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 
   await ytDlp.respond({ stderr: 'ERROR: [youtube] x: This video is DRM protected', exitCode: 1 });

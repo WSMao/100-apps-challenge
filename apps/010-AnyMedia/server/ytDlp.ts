@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { ErrorCode } from '../shared/api.ts';
+import type { TitleLanguage } from '../shared/titleLanguage.ts';
 import { runProcess } from './childProcess.ts';
 import { ServiceError } from './errors.ts';
 
@@ -44,17 +45,25 @@ export interface YtDlpSettings {
 // --flat-playlist: a list page is recognised at once instead of resolving every entry.
 const lookupArgs = ['--dump-single-json', '--no-playlist', '--flat-playlist', '--no-warnings', '--ignore-config'];
 
+/** yt-dlp asks for English by itself, and sites that translate titles then do. */
+function languageArgs(titleLanguage: TitleLanguage): string[] {
+  const [base] = titleLanguage.split('-');
+  const wanted = base === titleLanguage ? titleLanguage : `${titleLanguage},${base};q=0.9`;
+  return ['--add-headers', `Accept-Language:${wanted}${base === 'en' ? '' : ',en;q=0.5'}`];
+}
+
 const maxDumpLength = 64 * 1024 * 1024;
 
 export async function dumpVideo(
   { ytDlpPath, lookupTimeoutMs }: YtDlpSettings,
   url: string,
+  titleLanguage: TitleLanguage,
   signal?: AbortSignal,
 ): Promise<YtDlpDump> {
   const deadline = AbortSignal.timeout(lookupTimeoutMs);
   let stdout = '';
   try {
-    const { code, stderr } = await runProcess(ytDlpPath, [...lookupArgs, '--', url], {
+    const { code, stderr } = await runProcess(ytDlpPath, [...lookupArgs, ...languageArgs(titleLanguage), '--', url], {
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       // Past the limit the rest is dropped, and what is left no longer parses.
       readStdout: (stream) =>
@@ -103,6 +112,7 @@ function progressReader(onProgress: OnDownloadProgress) {
 export interface DownloadRequest {
   /** The video, as looked up before. yt-dlp asks the site again by itself if this no longer works. */
   dump: YtDlpDump;
+  titleLanguage: TitleLanguage;
   /** Tallest frame to accept. Null means no limit. */
   height: number | null;
   folder: string;
@@ -113,7 +123,7 @@ export interface DownloadRequest {
   ffmpegPath: string;
 }
 
-export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
+export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleLanguage, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
   const limit = height === null ? '' : `[height<=${height}]`;
   // Some sites give sound only in a file whose height they do not say. Better that one than none.
   const unknownHeight = height === null ? '' : `/b[height<=?${height}]`;
@@ -121,7 +131,7 @@ export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, height
   const details = path.join(folder, 'details.json');
   await writeFile(details, JSON.stringify(dump));
   const format = `bv*${limit}+ba/b${limit}${unknownHeight}`;
-  const args = [...downloadArgs, ...ffmpeg, '--format', format, '--paths', folder, '--load-info-json', details];
+  const args = [...downloadArgs, ...languageArgs(titleLanguage), ...ffmpeg, '--format', format, '--paths', folder, '--load-info-json', details];
   const { code, stderr } = await runProcess(ytDlpPath, args, {
     signal,
     readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress)),

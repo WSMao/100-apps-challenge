@@ -1,0 +1,40 @@
+import { useEffect, useState } from 'react';
+import { titleLanguages, type TitleLanguage } from '../shared/titleLanguage.ts';
+import { fetchSettings, saveSettings } from './api.ts';
+
+/** Which language to ask sites for titles in. A site without it gives the title it has. */
+export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void; onProblem(reason: string): void }) {
+  const [language, setLanguage] = useState<TitleLanguage | null>(null);
+
+  useEffect(() => {
+    // Not shown when the service cannot be asked; looking up a video reports that.
+    fetchSettings().then((settings) => setLanguage(settings.titleLanguage), () => {});
+  }, []);
+
+  async function choose(titleLanguage: TitleLanguage) {
+    try {
+      setLanguage((await saveSettings({ titleLanguage })).titleLanguage);
+      onChanged();
+    } catch (error) {
+      onProblem((error as Error).message);
+    }
+  }
+
+  if (!language) return null;
+  return (
+    <label className="flex items-center gap-2 text-slate-400">
+      標題語言
+      <select
+        value={language}
+        onChange={(event) => void choose(event.target.value as TitleLanguage)}
+        className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-1 text-slate-100"
+      >
+        {titleLanguages.map(([code, name]) => (
+          <option key={code} value={code}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

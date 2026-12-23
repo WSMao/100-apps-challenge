@@ -1,4 +1,5 @@
 import type { Quality, VideoInfo } from '../shared/api.ts';
+import type { TitleLanguage } from '../shared/titleLanguage.ts';
 import { ServiceError } from './errors.ts';
 import type { MediaRelay } from './mediaRelay.ts';
 import { previewOf } from './preview.ts';
@@ -27,8 +28,13 @@ function assertDownloadable(dump: YtDlpDump): void {
 }
 
 /** What yt-dlp says about a video, refusing what AnyMedia does not download. */
-export async function inspectVideo(settings: YtDlpSettings, url: string, signal?: AbortSignal): Promise<YtDlpDump> {
-  const dump = await dumpVideo(settings, url, signal);
+export async function inspectVideo(
+  settings: YtDlpSettings,
+  url: string,
+  titleLanguage: TitleLanguage,
+  signal?: AbortSignal,
+): Promise<YtDlpDump> {
+  const dump = await dumpVideo(settings, url, titleLanguage, signal);
   assertDownloadable(dump);
   return dump;
 }
@@ -53,9 +59,19 @@ export function createLatestLookup() {
 
 export type LatestLookup = ReturnType<typeof createLatestLookup>;
 
-export async function lookUpVideo(settings: YtDlpSettings, relay: MediaRelay, latestLookup: LatestLookup, input: unknown): Promise<VideoInfo> {
+interface LookupContext {
+  relay: MediaRelay;
+  latestLookup: LatestLookup;
+  titleLanguage: TitleLanguage;
+}
+
+export async function lookUpVideo(
+  settings: YtDlpSettings,
+  { relay, latestLookup, titleLanguage }: LookupContext,
+  input: unknown,
+): Promise<VideoInfo> {
   const url = webAddress(input);
-  const dump = await inspectVideo(settings, url);
+  const dump = await inspectVideo(settings, url, titleLanguage);
   latestLookup.keep(url, dump);
   return {
     url,

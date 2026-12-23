@@ -17,7 +17,7 @@ test('the address field does not name particular sites', async ({ page }) => {
 
 test('a button opens and closes the list of tested sites', async ({ page }) => {
   await page.goto(service.url);
-  const button = page.getByRole('button', { name: '支援網站' });
+  const button = page.getByRole('banner').getByRole('button', { name: '支援網站' });
   const list = page.getByRole('region', { name: '支援網站' });
   await expect(list).toBeHidden();
 
@@ -27,5 +27,9 @@ test('a button opens and closes the list of tested sites', async ({ page }) => {
   await expect(list).toContainText('其他網站也可以貼上網址試試');
 
   await button.click();
+  await expect(list).toBeHidden();
+
+  await button.click();
+  await page.getByRole('button', { name: '下載紀錄' }).click();
   await expect(list).toBeHidden();
 });

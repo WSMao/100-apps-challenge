@@ -1,5 +1,6 @@
 /** Shapes exchanged between the local service and the interface. */
 import type { CutMode, Segment } from './clip.ts';
+import type { TitleLanguage } from './titleLanguage.ts';
 
 export interface Quality {
   /** Frame height in pixels, e.g. 1080. */
@@ -80,6 +81,8 @@ export interface DownloadListResponse {
 export interface Settings {
   /** Where finished files are saved. */
   outputDir: string;
+  /** The language sites are asked for, which decides titles and file names where a site translates them. */
+  titleLanguage: TitleLanguage;
 }
 
 export interface SettingsResponse {
@@ -121,6 +124,7 @@ export type ErrorCode =
   | 'clip_failed'
   | 'invalid_cut_mode'
   | 'invalid_output_dir'
+  | 'invalid_language'
   | 'storage_failed';
 
 export interface ErrorResponse {

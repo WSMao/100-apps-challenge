@@ -19,6 +19,7 @@ const failures: Record<ErrorCode, { status: number; message: string }> = {
   invalid_cut_mode: { status: 400, message: '裁切模式不正確，請重新選擇。' },
   clip_failed: { status: 422, message: '裁切影片失敗。請確認 ffmpeg 可執行且磁碟空間足夠（brew install ffmpeg）。' },
   invalid_output_dir: { status: 400, message: '無法使用這個資料夾。請輸入完整路徑（例如 ~/Downloads/AnyMedia），並確認可以寫入。' },
+  invalid_language: { status: 400, message: '標題語言不正確，請重新選擇。' },
   storage_failed: { status: 500, message: '無法讀寫下載紀錄或設定檔，請檢查資料夾權限與磁碟空間。' },
 };
 

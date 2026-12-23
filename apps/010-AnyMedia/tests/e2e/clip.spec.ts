@@ -47,6 +47,9 @@ function consoleErrorsOf(page: Page): string[] {
   return errors;
 }
 
+/** Opens and closes the clip controls. */
+const clipSection = (page: Page) => page.getByRole('button', { name: /^剪輯片段/ });
+
 // The queue lists every job since the service started, so each test has its own title.
 async function lookUp(page: Page, title: string, formats: object[], duration: number | null = 30) {
   await ytDlp.respond({
@@ -56,6 +59,7 @@ async function lookUp(page: Page, title: string, formats: object[], duration: nu
   await page.goto(service.url);
   await page.getByLabel('影片網址').fill('https://videos.test/watch');
   await page.getByRole('button', { name: '讀取影片' }).click();
+  await clipSection(page).click();
 }
 
 /** The path the page says it saved to. */
@@ -252,4 +256,37 @@ test('the timeline takes the length from the player when the site does not say i
   await lookUp(page, 'Unknown', [{ url: previewUrl, protocol: 'http', ext: 'webm' }], null);
 
   await expect(page.getByRole('slider', { name: '時間軸' })).toHaveAttribute('aria-valuemax', '30');
+});
+
+test('the clip controls can be folded away without losing or hiding what was set', async ({ page }) => {
+  await lookUp(page, 'Folded', [{ url: previewUrl, protocol: 'http', ext: 'webm' }]);
+  const start = page.getByLabel('起點時間');
+  await expect(page.getByRole('slider', { name: '時間軸' })).toBeVisible();
+  await typeSegment(page, 1, '0:01', '0:02');
+
+  await clipSection(page).click();
+  await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'false');
+  for (const hidden of [start, page.getByRole('slider', { name: '時間軸' }), page.getByRole('button', { name: '設為起點' }), page.getByRole('radio')]) {
+    await expect(hidden).toHaveCount(0);
+  }
+  await expect(clipSection(page)).toContainText('已設定 1 段');
+  await expect(page.getByRole('button', { name: '下載片段' })).toBeEnabled();
+
+  await clipSection(page).click();
+  await expect(start).toHaveValue('0:01');
+  await page.getByLabel('終點時間').fill('0:00');
+  await clipSection(page).click();
+  await expect(clipSection(page)).toContainText('片段時間有誤');
+  await expect(page.getByRole('button', { name: '下載片段' })).toBeDisabled();
+});
+
+test('the clip controls start folded and stay the way they were left', async ({ page }) => {
+  await lookUp(page, 'Remembered', []);
+  await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'true');
+
+  await page.getByRole('button', { name: '讀取影片' }).click();
+  await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'true');
+  await clipSection(page).click();
+  await page.getByRole('button', { name: '讀取影片' }).click();
+  await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'false');
 });

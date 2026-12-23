@@ -49,7 +49,7 @@ export function Timeline({ length, currentTime, drafts, activeId, onSeek }: Prop
   }
 
   return (
-    <div className="px-4 pt-3">
+    <div className="pt-1">
       <div className="relative h-9 rounded-md bg-slate-800">
         <ul aria-label="時間軸上的片段">
           {drafts.map((draft, index) => {

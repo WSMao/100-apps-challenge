@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { fetchSettings, saveSettings } from './api.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
 
-export function SettingsPanel() {
+/** Where finished files are saved, and a way to change it. */
+export function OutputFolder() {
   const [folder, setFolder] = useState('');
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

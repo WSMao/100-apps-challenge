@@ -60,7 +60,8 @@ describe('where downloads are saved', () => {
     expect((await download(base)).filePath).toBe(path.join(home, expected, 'a.mp4'));
   });
 
-  it('is ANYMEDIA_OUTPUT_DIR under the development server too', async () => {
+  // Starting a whole Vite server takes seconds on a busy computer.
+  it('is ANYMEDIA_OUTPUT_DIR under the development server too', { timeout: 20_000 }, async () => {
     process.env.ANYMEDIA_YTDLP_PATH = ytDlp.path;
     process.env.ANYMEDIA_OUTPUT_DIR = path.join(home, 'dev');
     process.env.ANYMEDIA_DATA_DIR = path.join(home, 'data');
@@ -105,7 +106,7 @@ describe('where history and settings are kept', () => {
     // A folder chosen in the app wins over the one in the environment.
     base = await startApp({ ...env, ANYMEDIA_OUTPUT_DIR: path.join(home, 'from-env') });
 
-    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen } });
+    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW' } });
     expect(await (await fetch(`${base}/api/history`)).json()).toMatchObject({
       history: [{ filePath: path.join(chosen, 'a.mp4') }],
     });

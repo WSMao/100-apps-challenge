@@ -3,9 +3,10 @@ import type { VideoInfo } from '../shared/api.ts';
 import { fetchVideoInfo } from './api.ts';
 import { DownloadQueue } from './DownloadQueue.tsx';
 import { ErrorAlert } from './ErrorAlert.tsx';
+import { HeaderMenu } from './HeaderMenu.tsx';
 import { HistoryPanel } from './HistoryPanel.tsx';
-import { SettingsPanel } from './SettingsPanel.tsx';
 import { SupportedSites } from './SupportedSites.tsx';
+import { TitleLanguageField } from './TitleLanguageField.tsx';
 import { ToolStatus } from './ToolStatus.tsx';
 import { VideoCard } from './VideoCard.tsx';
 
@@ -19,8 +20,12 @@ export function App() {
   const [url, setUrl] = useState('');
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
+    void lookUp(url);
+  }
+
+  async function lookUp(url: string) {
     setLookup({ state: 'loading' });
     try {
       setLookup({ state: 'found', video: await fetchVideoInfo(url) });
@@ -30,34 +35,45 @@ export function App() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col gap-6 p-6">
-      <h1 className="text-2xl font-bold">AnyMedia</h1>
-      <form onSubmit={submit} className="flex gap-2">
-        <input
-          type="text"
-          inputMode="url"
-          aria-label="影片網址"
-          placeholder="貼上影片網址"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+    <div className="mx-auto flex min-h-screen max-w-2xl flex-col gap-6 p-6">
+      <header className="relative flex flex-wrap items-center gap-2 text-sm">
+        <h1 className="mr-auto text-2xl font-bold">AnyMedia</h1>
+        <TitleLanguageField
+          onChanged={() => lookup.state === 'found' && void lookUp(lookup.video.url)}
+          onProblem={(reason) => setLookup({ state: 'failed', reason })}
         />
-        <button
-          type="submit"
-          disabled={lookup.state === 'loading' || url.trim() === ''}
-          className="rounded-lg bg-sky-600 px-4 py-2 font-medium disabled:opacity-50"
-        >
-          讀取影片
-        </button>
-      </form>
-      <SupportedSites />
-      {lookup.state === 'loading' && <p role="status">讀取中…</p>}
-      {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
-      {lookup.state === 'found' && <VideoCard video={lookup.video} />}
-      <DownloadQueue />
-      <SettingsPanel />
-      <HistoryPanel />
-      <ToolStatus />
-    </main>
+        <HeaderMenu label="支援網站">
+          <SupportedSites />
+        </HeaderMenu>
+        <HeaderMenu label="下載紀錄">
+          <HistoryPanel />
+        </HeaderMenu>
+      </header>
+      <main className="flex flex-1 flex-col gap-6">
+        <form onSubmit={submit} className="flex gap-2">
+          <input
+            type="text"
+            inputMode="url"
+            aria-label="影片網址"
+            placeholder="貼上影片網址"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+          />
+          <button
+            type="submit"
+            disabled={lookup.state === 'loading' || url.trim() === ''}
+            className="rounded-lg bg-sky-600 px-4 py-2 font-medium disabled:opacity-50"
+          >
+            讀取影片
+          </button>
+        </form>
+        {lookup.state === 'loading' && <p role="status">讀取中…</p>}
+        {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
+        {lookup.state === 'found' && <VideoCard video={lookup.video} />}
+        <DownloadQueue />
+        <ToolStatus />
+      </main>
+    </div>
   );
 }

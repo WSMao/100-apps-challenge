@@ -141,7 +141,8 @@ export function createDownloads(settings: DownloadSettings) {
 
   async function run(job: Download, signal: AbortSignal): Promise<void> {
     // Also refuses playlists, live streams and DRM before anything is fetched.
-    const dump = settings.latestLookup.take(job.url) ?? (await inspectVideo(settings, job.url, signal));
+    const { outputDir: chosenDir, titleLanguage } = await settings.store.settings();
+    const dump = settings.latestLookup.take(job.url) ?? (await inspectVideo(settings, job.url, titleLanguage, signal));
     const { title = '', duration = null } = dump;
     job.title = title;
     signal.throwIfAborted();
@@ -152,7 +153,7 @@ export function createDownloads(settings: DownloadSettings) {
     // Without it yt-dlp still exits 0, leaving picture and sound in separate files.
     if (!(await canRunFfmpeg(settings.ffmpegPath))) throw new ServiceError('ffmpeg_missing');
     signal.throwIfAborted();
-    const outputDir = path.resolve((await settings.store.settings()).outputDir);
+    const outputDir = path.resolve(chosenDir);
     await mkdir(outputDir, { recursive: true });
     // yt-dlp only ever writes here, so it cannot touch a file the user already has.
     const staging = await mkdtemp(path.join(outputDir, '.anymedia-'));
@@ -163,6 +164,7 @@ export function createDownloads(settings: DownloadSettings) {
       const share = job.segments.length ? 0.5 : 1;
       await downloadVideo(settings, {
         dump,
+        titleLanguage,
         height: job.height,
         folder: staging,
         ffmpegPath: settings.ffmpegPath,
