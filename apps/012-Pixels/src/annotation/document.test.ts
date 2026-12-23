@@ -435,3 +435,189 @@ describe('text', () => {
     expect(handlesOf(resized.annotations[0])[0].at).toEqual({ x: 10, y: 5 });
   });
 });
+
+/** Every pixel different from its neighbours: red counts columns, green counts rows. */
+const gradient = (width = 40, height = 20) => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) data.set([x * 6, y * 12, 0, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+};
+
+const onGradient = (...annotations: NewAnnotation[]) =>
+  annotations.reduce(
+    (document, annotation) => apply(document, { type: 'add', annotation }),
+    createDocument(gradient()),
+  );
+
+const region = (
+  kind: 'mosaic' | 'blur',
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  strength = 10,
+): NewAnnotation => ({ kind, style: { ...style, strength }, from, to });
+
+describe('mosaic', () => {
+  it('flattens each block to its average, only inside the region, leaving the base alone', () => {
+    const document = onGradient(region('mosaic', { x: 10, y: 0 }, { x: 30, y: 10 }));
+
+    const image = composite(document);
+
+    // Columns 10..19 average 14.5 * 6, rows 0..9 average 4.5 * 12.
+    expect(pixel(image, 10, 0)).toEqual([87, 54, 0, 255]);
+    expect(pixel(image, 19, 9)).toEqual([87, 54, 0, 255]);
+    expect(pixel(image, 20, 0)).toEqual([147, 54, 0, 255]);
+    expect(pixel(image, 9, 0)).toEqual([54, 0, 0, 255]);
+    expect(pixel(image, 10, 10)).toEqual([60, 120, 0, 255]);
+    expect(pixel(document.base, 10, 0)).toEqual([60, 0, 0, 255]);
+  });
+
+  it('leaves no sliver block, and takes in partly covered and off-image pixels', () => {
+    const image = composite(onGradient(region('mosaic', { x: 45, y: 25 }, { x: 28.5, y: -5 })));
+
+    // Columns 28..39 are one block, not a block of 10 and a sliver of 2; rows likewise two of 10.
+    expect(pixel(image, 28, 0)).toEqual([201, 54, 0, 255]);
+    expect(pixel(image, 39, 9)).toEqual([201, 54, 0, 255]);
+    expect(pixel(image, 39, 19)).toEqual([201, 174, 0, 255]);
+  });
+});
+
+describe('blur', () => {
+  it('keeps nothing of the region but its block averages, smoothly blended', () => {
+    const blur = region('blur', { x: 10, y: 0 }, { x: 30, y: 10 });
+    const image = composite(onGradient(blur));
+
+    const reds = Array.from({ length: 20 }, (_, i) => pixel(image, 10 + i, 5)[0]);
+    expect(reds[0]).toBe(87);
+    expect(reds[19]).toBe(147);
+    expect(reds.every((r, i) => i === 0 || r - reds[i - 1] >= 0)).toBe(true);
+    expect(Math.max(...reds.slice(1).map((r, i) => r - reds[i]))).toBeLessThanOrEqual(6);
+    expect(pixel(image, 9, 5)).toEqual([54, 60, 0, 255]);
+
+    // Detail that averages out within a block cannot be told from none at all.
+    const striped = onGradient(blur);
+    for (let x = 10; x < 30; x++) striped.base.data[(5 * 40 + x) * 4] += x % 2 ? 4 : -4;
+    expect(composite(striped).data).toEqual(image.data);
+  });
+});
+
+describe('redacted regions', () => {
+  it('cover what was drawn before them and not what comes after', () => {
+    const line: NewAnnotation = { kind: 'line', style, from: { x: 0, y: 5 }, to: { x: 40, y: 5 } };
+    const mosaic = region('mosaic', { x: 0, y: 0 }, { x: 40, y: 20 }, 20);
+
+    expect(pixel(composite(onGradient(line, mosaic)), 5, 5)).not.toEqual(RED);
+    expect(pixel(composite(onGradient(mosaic, line)), 5, 5)).toEqual(RED);
+  });
+
+  it('are found anywhere inside, and move, resize, change strength, delete and undo', () => {
+    const document = onGradient(region('mosaic', { x: 10, y: 0 }, { x: 30, y: 10 }));
+    expect(annotationAt(document, { x: 20, y: 5 }, 0)?.id).toBe(1);
+    expect(annotationAt(document, { x: 35, y: 5 }, 0)).toBeUndefined();
+
+    let edited = apply(document, { type: 'move', id: 1, dx: -10, dy: 0 });
+    expect(pixel(composite(edited), 0, 0)).toEqual([27, 54, 0, 255]);
+    expect(pixel(composite(edited), 25, 0)).toEqual([150, 0, 0, 255]);
+
+    const corner = handlesOf(edited.annotations[0]).at(2)!;
+    edited = apply(edited, { type: 'resize', id: 1, handle: corner.id, to: { x: 10, y: 10 } });
+    expect(pixel(composite(edited), 15, 0)).toEqual([90, 0, 0, 255]);
+
+    edited = apply(edited, { type: 'restyle', id: 1, style: { strength: 5 } });
+    expect(pixel(composite(edited), 0, 0)).toEqual([12, 24, 0, 255]);
+
+    edited = apply(edited, { type: 'delete', id: 1 });
+    expect(composite(edited).data).toEqual(composite(onGradient()).data);
+    expect(composite(undo(edited)).data).not.toEqual(composite(onGradient()).data);
+  });
+});
+
+const cropTo = (
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Command => ({ type: 'crop', from, to });
+
+describe('crop', () => {
+  it('cuts the output to the region, keeping the pixels where they were', () => {
+    const cropped = apply(onGradient(), cropTo({ x: 30, y: 15 }, { x: 10, y: 5 }));
+
+    const image = composite(cropped);
+
+    expect([image.width, image.height, image.data.length]).toEqual([20, 10, 800]);
+    expect(pixel(image, 0, 0)).toEqual([60, 60, 0, 255]);
+    expect(pixel(image, 19, 9)).toEqual([174, 168, 0, 255]);
+    expect(cropped.base).toEqual(gradient());
+  });
+
+  it('snaps to whole pixels within what is left of the image', () => {
+    const once = apply(onGradient(), cropTo({ x: -9, y: 4.6 }, { x: 20.2, y: 99 }));
+    expect(once.crop).toEqual({ left: 0, top: 5, right: 20, bottom: 20 });
+
+    const twice = apply(once, cropTo({ x: 10, y: 0 }, { x: 40, y: 10 }));
+    expect(twice.crop).toEqual({ left: 10, top: 5, right: 20, bottom: 10 });
+  });
+
+  it('records no step when nothing would be cut, or nothing would be left', () => {
+    const document = onGradient();
+    const cropped = apply(document, cropTo({ x: 10, y: 5 }, { x: 30, y: 15 }));
+
+    for (const command of [
+      cropTo({ x: -5, y: -5 }, { x: 99, y: 99 }),
+      cropTo({ x: 10, y: 5 }, { x: 10.2, y: 15 }),
+    ]) {
+      expect(apply(document, command)).toBe(document);
+    }
+    expect(apply(cropped, cropTo({ x: 0, y: 0 }, { x: 40, y: 20 }))).toBe(cropped);
+    expect(apply(cropped, cropTo({ x: 35, y: 0 }, { x: 40, y: 20 }))).toBe(cropped);
+  });
+
+  it('removes what is wholly outside, clips what crosses, and undoes as one step', () => {
+    const lineAt = (y: number): NewAnnotation => ({
+      kind: 'line',
+      style,
+      from: { x: 0, y },
+      to: { x: 100, y },
+    });
+    const document = added(
+      lineAt(10), // above
+      lineAt(30), // crossing
+      markerAt(5), // left of it
+      markerAt(30), // crossing its edge
+      { ...label, at: { x: 75, y: 25 } }, // right of it
+      { kind: 'mosaic', style, from: { x: 0, y: 45 }, to: { x: 100, y: 60 } }, // below
+    );
+
+    const cropped = apply(document, cropTo({ x: 40, y: 20 }, { x: 70, y: 40 }));
+
+    expect(cropped.annotations.map((a) => a.id)).toEqual([2, 4]);
+    expect(pixel(composite(cropped), 29, 10)).toEqual(RED);
+    const restored = undo(cropped);
+    expect([restored.crop, restored.annotations]).toEqual([undefined, document.annotations]);
+    expect(composite(restored).width).toBe(100);
+    expect(redo(restored).crop).toEqual(cropped.crop);
+    expect(redo(restored).annotations).toEqual(cropped.annotations);
+  });
+
+  it('keeps ink that only reaches in with its width or head', () => {
+    const document = added(
+      { kind: 'line', style: { ...style, width: 12 }, from: { x: 0, y: 16 }, to: { x: 99, y: 16 } },
+      { kind: 'highlighter', style, points: [{ x: 0, y: 46 }, { x: 99, y: 46 }] },
+      { ...arrow, from: { x: 10, y: 14 }, to: { x: 60, y: 14 } },
+    );
+
+    const cropped = apply(document, cropTo({ x: 0, y: 20 }, { x: 100, y: 40 }));
+
+    expect(cropped.annotations.map((a) => a.id)).toEqual([1, 2, 3]);
+  });
+
+  it('leaves a document unsaved until the crop is written or undone', () => {
+    const document = onGradient();
+    const saved = markSaved(document, document);
+
+    const cropped = apply(saved, cropTo({ x: 10, y: 5 }, { x: 30, y: 15 }));
+
+    expect(isSaved(cropped)).toBe(false);
+    expect(isSaved(undo(cropped))).toBe(true);
+  });
+});
