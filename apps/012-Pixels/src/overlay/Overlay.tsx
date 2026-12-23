@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useT } from '../i18n';
 import { parseSettings, type Modifier, type Settings } from '../settings/settings';
 import { useFollowLanguage } from '../settings/useFollowLanguage';
+import { loupeTransform } from '../ui/loupe';
 import { Magnifier } from '../ui/Magnifier';
 import { paint } from '../ui/paint';
 import type { CaptureMode, PixelImage, PixelsApi } from '../ipc/pixels';
@@ -258,10 +259,7 @@ export function Overlay({ api }: { api: PixelsApi }) {
             style={{
               left: percent(aim.at.x, frame.width),
               top: percent(aim.at.y, frame.height),
-              // Beside the cursor, on the other side near the right and bottom edges.
-              transform: `translate(${aim.at.x > frame.width * 0.75 ? 'calc(-100% - 16px)' : '16px'}, ${
-                aim.at.y > frame.height * 0.7 ? 'calc(-100% - 16px)' : '16px'
-              })`,
+              transform: loupeTransform(aim.at, frame),
             }}
           >
             <Magnifier image={frame} pixel={aim.at} />

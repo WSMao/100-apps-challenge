@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useT } from '../i18n';
 import type { PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import { clampToImage, type Point, type Size } from '../overlay/selection';
+import { loupeTransform } from '../ui/loupe';
 import { Magnifier } from '../ui/Magnifier';
 import { paint } from '../ui/paint';
 import { colorFormats, pixelColor } from './color';
@@ -283,10 +284,7 @@ function Picker({ api, viewport, image, onHold, onDone }: PickerProps) {
           style={{
             left: cursor.x,
             top: cursor.y,
-            // Beside the cursor, on the other side near the right and bottom edges.
-            transform: `translate(${cursor.x > viewport.width * 0.75 ? 'calc(-100% - 16px)' : '16px'}, ${
-              cursor.y > viewport.height * 0.7 ? 'calc(-100% - 16px)' : '16px'
-            })`,
+            transform: loupeTransform(cursor, viewport),
           }}
         >
           <Magnifier image={image} pixel={pixel} />
