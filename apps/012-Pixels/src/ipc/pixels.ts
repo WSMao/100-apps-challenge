@@ -13,9 +13,14 @@ export interface PixelImage extends Size {
 
 export type Unsubscribe = () => void;
 
+/** A design tool that runs on the overlay; the names mirror the Rust `Tool` enum. */
+export type Tool = 'ruler' | 'protractor' | 'crosshair';
+
 export interface PixelsApi {
   /** Overlay: a screen has just been frozen. */
   onCaptureFrozen(listener: () => void): Promise<Unsubscribe>;
+  /** Overlay: a screen has been frozen for a design tool. */
+  onToolOpened(listener: (tool: Tool) => void): Promise<Unsubscribe>;
   frozenFrame(): Promise<PixelImage | null>;
   /** Overlay: the frozen frame is painted, show the window. */
   revealOverlay(): Promise<void>;
@@ -48,6 +53,7 @@ function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscri
 
 export const tauriPixels: PixelsApi = {
   onCaptureFrozen: (listener) => on('capture-frozen', listener),
+  onToolOpened: (listener) => on('tool-opened', listener),
   frozenFrame: () => image('frozen_frame'),
   revealOverlay: () => invoke('reveal_overlay'),
   finishSelection: (rect) => invoke('finish_selection', { rect }),
