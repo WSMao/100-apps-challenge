@@ -303,7 +303,7 @@ function Picker({ api, viewport, image, onHold, onDone }: PickerProps) {
             </span>
           </output>
           {held && (
-            <button type="button" onClick={() => onDone(color)}>
+            <button type="button" className="primary" onClick={() => onDone(color)}>
               {t('picker.done')}
             </button>
           )}

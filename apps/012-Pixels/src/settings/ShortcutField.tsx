@@ -53,6 +53,7 @@ export function ShortcutField(props: Props) {
       <button
         ref={button}
         type="button"
+        className="shortcut-key"
         aria-label={t('settings.shortcutField', { name })}
         aria-pressed={recording}
         onClick={() => setRecording(!recording)}
@@ -65,6 +66,7 @@ export function ShortcutField(props: Props) {
       </button>
       <button
         type="button"
+        className="ghost"
         aria-label={t('settings.clearShortcut', { name })}
         disabled={!shortcut}
         onClick={() => {

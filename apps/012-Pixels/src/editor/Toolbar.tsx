@@ -1,6 +1,7 @@
 import type { Annotation, Style } from '../annotation/document';
 import { DEFAULT_STRENGTH } from '../annotation/shapes';
 import { useT, type Key } from '../i18n';
+import { Icon } from '../ui/icons';
 
 // Layered images come from pasting and dropping, not from a tool.
 export type Tool = 'select' | 'crop' | Exclude<Annotation['kind'], 'image'>;
@@ -61,10 +62,18 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
   return (
     <div className="toolbar" role="toolbar" aria-label={t('toolbar.annotate')}>
       {tools.map((value) => (
-        <button key={value} aria-pressed={tool === value} onClick={() => onTool(value)}>
-          {t(`tool.${value}`)}
+        <button
+          key={value}
+          className="icon-button"
+          aria-label={t(`tool.${value}`)}
+          title={t(`tool.${value}`)}
+          aria-pressed={tool === value}
+          onClick={() => onTool(value)}
+        >
+          <Icon name={value} />
         </button>
       ))}
+      <span className="divider" />
       {COLORS.map(([name, color]) => (
         <button
           key={color}
@@ -75,6 +84,7 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
           onClick={() => onStyle({ color })}
         />
       ))}
+      <span className="divider" />
       <NumberSelect
         label={t('style.width')}
         options={WIDTHS}
@@ -95,9 +105,17 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
           onChange={(strength) => onStyle({ strength })}
         />
       )}
+      <span className="divider" />
       {actions.map(([key, action]) => (
-        <button key={key} disabled={!action} onClick={() => action?.()}>
-          {t(key)}
+        <button
+          key={key}
+          className="icon-button"
+          aria-label={t(key)}
+          title={t(key)}
+          disabled={!action}
+          onClick={() => action?.()}
+        >
+          <Icon name={key === 'edit.delete' ? 'delete' : key === 'edit.undo' ? 'undo' : 'redo'} />
         </button>
       ))}
     </div>

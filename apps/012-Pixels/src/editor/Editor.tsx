@@ -28,6 +28,7 @@ import {
   updateTab,
 } from './tabs';
 import { Toolbar } from './Toolbar';
+import { Icon } from '../ui/icons';
 import { useAnnotating } from './useAnnotating';
 import { useImport } from './useImport';
 
@@ -182,18 +183,38 @@ export function Editor({ api, decode = decodeImage }: Props) {
 
   return (
     <main className="editor">
-      {failure && <p role="alert">{t('editor.captureFailed', { reason: failure })}</p>}
-      {importFailure && <p role="alert">{t(...importFailure)}</p>}
-      {needsPermission && (
-        <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
-      )}
-      <TabBar
-        tabs={tabs.tabs}
-        activeId={tabs.activeId}
-        onSelect={(id) => setTabs((now) => selectTab(now, id))}
-        onClose={requestClose}
-        onNew={() => setTabs(openBlankTab)}
-      />
+      <header className="editor-header">
+        <TabBar
+          tabs={tabs.tabs}
+          activeId={tabs.activeId}
+          onSelect={(id) => setTabs((now) => selectTab(now, id))}
+          onClose={requestClose}
+          onNew={() => setTabs(openBlankTab)}
+        />
+        {/* Not before the file is read, which says where to save. */}
+        {current && settings && (
+          <OutputBar
+            api={api}
+            document={current}
+            settings={settings}
+            // Another tab may be in view by the time the file is written.
+            onSaved={(written) => setTabs((now) => markTabSaved(now, written))}
+          />
+        )}
+      </header>
+      <div className="editor-tools">
+        {current && <Toolbar {...toolbar} />}
+        {settings && (
+          <button
+            type="button"
+            className="open-palette"
+            onClick={() => setShowPalette(true)}
+          >
+            <Icon name="palette" />
+            {t('palette.title')}
+          </button>
+        )}
+      </div>
       {confirming === 'quit' && unsaved > 0 && (
         <ConfirmDialog
           message={t('confirm.quitMessage', { count: unsaved })}
@@ -215,36 +236,35 @@ export function Editor({ api, decode = decodeImage }: Props) {
           onCancel={() => setConfirming(null)}
         />
       )}
-      {current ? (
-        <>
-          <Toolbar {...toolbar} />
-          {/* Not before the file is read, which says where to save. */}
-          {settings && (
-            <OutputBar
-              api={api}
-              document={current}
-              settings={settings}
-              // Another tab may be in view by the time the file is written.
-              onSaved={(written) => setTabs((now) => markTabSaved(now, written))}
-            />
-          )}
-          <canvas {...canvas} aria-label={t('editor.canvas')} />
-          {textBox}
-        </>
-      ) : (
-        !needsPermission && (
-          <p>
-            {tab
-              ? t('editor.blankTab', { keys: api.platform === 'macos' ? 'Cmd+V' : 'Ctrl+V' })
-              : t('editor.noCapture')}
+      <div className="editor-stage">
+        {failure && (
+          <p className="banner" role="alert">
+            {t('editor.captureFailed', { reason: failure })}
           </p>
-        )
-      )}
-      {settings && (
-        <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>
-          {t('palette.title')}
-        </button>
-      )}
+        )}
+        {importFailure && (
+          <p className="banner" role="alert">
+            {t(...importFailure)}
+          </p>
+        )}
+        {needsPermission && (
+          <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
+        )}
+        {current ? (
+          <>
+            <canvas {...canvas} aria-label={t('editor.canvas')} />
+            {textBox}
+          </>
+        ) : (
+          !needsPermission && (
+            <p className="empty">
+              {tab
+                ? t('editor.blankTab', { keys: api.platform === 'macos' ? 'Cmd+V' : 'Ctrl+V' })
+                : t('editor.noCapture')}
+            </p>
+          )
+        )}
+      </div>
       {showPalette && settings && (
         <Palette
           api={api}

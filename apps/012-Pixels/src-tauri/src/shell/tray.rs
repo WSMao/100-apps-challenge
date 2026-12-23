@@ -1,14 +1,14 @@
 //! The menu bar / system tray icon, the app's only permanent presence.
 
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Wry,
 };
 
 use super::{editor, shortcuts, windows};
 use crate::{
-    i18n::{self, Language, TRAY_ITEMS},
+    i18n::{self, Language, SEPARATOR, TRAY_ITEMS},
     shortcuts::Action,
 };
 
@@ -17,6 +17,10 @@ const ID: &str = "main";
 fn menu(app: &AppHandle, language: Language) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::new(app)?;
     for &(id, key) in TRAY_ITEMS {
+        if (id, key) == SEPARATOR {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            continue;
+        }
         let label = i18n::text(language, key);
         menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
     }

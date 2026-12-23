@@ -1,71 +1,50 @@
+@import '../ui/theme.css';
+
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  color-scheme: light;
 }
 
 body {
   margin: 0;
+  background: var(--surface);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .editor {
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
   height: 100vh;
-  padding: 16px;
 }
 
-.toolbar {
+/* Tabs on the left, what to do with the image on the right. */
+.editor-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.toolbar button[aria-pressed='true'] {
-  outline: 2px solid Highlight;
-}
-
-.toolbar .swatch {
-  width: 22px;
-  height: 22px;
-  border: 1px solid GrayText;
-  border-radius: 50%;
-}
-
-.editor canvas {
-  min-height: 0;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  touch-action: none;
-}
-
-/* Matches the font and line height the text is composited with. */
-.editor .text-box {
-  position: fixed;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  outline: 1px dashed Highlight;
-  background: transparent;
-  overflow: hidden;
-  resize: none;
-  font-family: system-ui, sans-serif;
-  line-height: 1.25;
+  gap: 16px;
+  height: 48px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 .tabs {
   display: flex;
-  align-self: stretch;
-  gap: 4px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  gap: 2px;
   overflow-x: auto;
-  /* The canvas below gives up room, not the tabs. */
-  flex-shrink: 0;
+  scrollbar-width: none;
 }
 
 .tabs [role='tablist'] {
@@ -73,33 +52,197 @@ body {
 }
 
 .tab {
+  position: relative;
   display: flex;
+  align-items: center;
   flex-shrink: 0;
+  height: 32px;
+  border-radius: var(--radius);
+  color: var(--text-muted);
 }
 
-.tab [aria-selected='true'] {
-  outline: 2px solid Highlight;
-  outline-offset: -2px;
+.tab:hover {
+  background: var(--surface-hover);
+}
+
+.tab:has([aria-selected='true']) {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.tab [role='tab'] {
+  height: 32px;
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
+}
+
+.tab [role='tab']:hover:not(:disabled) {
+  background: transparent;
 }
 
 .tab[data-unsaved='true'] [role='tab']::after {
-  content: ' •';
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
-.backdrop {
-  position: fixed;
-  inset: 0;
+.tab-close {
+  width: 22px;
+  height: 22px;
+  margin-right: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.tab-close .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.output-bar {
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.save-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e0a526;
+}
+
+.save-state.saved::before {
+  background: #2a9d63;
+}
+
+.notice {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.notice.failed {
+  color: var(--danger);
+}
+
+/* The annotation tools and their style. */
+.editor-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.editor-tools .toolbar {
+  flex: 1;
+  min-width: 0;
+}
+
+.open-palette {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+/* The image, centred on a quiet grey. */
+.editor-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  padding: 24px;
+  overflow: hidden;
+}
+
+.editor-stage canvas {
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  touch-action: none;
+}
+
+.editor-stage .empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.banner {
+  position: absolute;
+  top: 16px;
+  left: 50%;
   z-index: 1;
-  display: grid;
-  place-items: center;
-  background: rgb(0 0 0 / 40%);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid #f3c7c7;
+  border-radius: var(--radius);
+  background: #fff5f5;
+  color: var(--danger);
+  box-shadow: var(--shadow);
 }
 
-[role='alertdialog'] {
-  max-width: 320px;
-  padding: 16px;
-  border: 1px solid GrayText;
-  border-radius: 8px;
-  background: Canvas;
-  color: CanvasText;
+/* Instead of a capture, until screen recording is allowed. */
+.permission-guide {
+  width: min(440px, 100%);
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.permission-guide h1 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.permission-guide p {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+}
+
+.permission-guide ol {
+  margin: 0 0 20px;
+  padding-left: 20px;
+}
+
+.permission-guide li + li {
+  margin-top: 6px;
 }

@@ -1,5 +1,6 @@
 import { isSaved } from '../annotation/document';
 import { useT } from '../i18n';
+import { Icon } from '../ui/icons';
 import type { Tab } from './tabs';
 
 interface Props {
@@ -23,15 +24,26 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Props) {
               <button role="tab" aria-selected={id === activeId} onClick={() => onSelect(id)}>
                 {title}
               </button>
-              <button aria-label={t('tabs.close', { title })} onClick={() => onClose(id)}>
-                ×
+              <button
+                className="tab-close"
+                aria-label={t('tabs.close', { title })}
+                title={t('tabs.close', { title })}
+                onClick={() => onClose(id)}
+              >
+                <Icon name="close" />
               </button>
             </span>
           );
         })}
       </div>
-      <button type="button" aria-label={t('tabs.new')} onClick={onNew}>
-        +
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={t('tabs.new')}
+        title={t('tabs.new')}
+        onClick={onNew}
+      >
+        <Icon name="plus" />
       </button>
     </div>
   );

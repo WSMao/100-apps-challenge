@@ -1,10 +1,11 @@
+@import '../ui/theme.css';
+
 /* The page is see-through: no `color-scheme` on the root, which would paint it. */
 html,
 body {
   margin: 0;
   overflow: hidden;
   background: transparent;
-  font-family: system-ui, sans-serif;
 }
 
 /* All but invisible, yet enough for the OS not to pass clicks through to what is behind. */
@@ -24,55 +25,36 @@ body {
   touch-action: none;
 }
 
+/* A floating white bar at the bottom of the screen. */
 .whiteboard-bar {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: 28px;
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   width: max-content;
   max-width: calc(100vw - 32px);
-  padding: 8px 12px;
-  border: 1px solid GrayText;
-  border-radius: 10px;
-  color-scheme: light dark;
-  background: Canvas;
-  color: CanvasText;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+.whiteboard-bar > .divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--border);
 }
 
-.toolbar button[aria-pressed='true'] {
-  outline: 2px solid Highlight;
-}
-
-.toolbar .swatch {
-  width: 22px;
-  height: 22px;
-  border: 1px solid GrayText;
-  border-radius: 50%;
-}
-
-/* Matches the font and line height the text is composited with. */
-.whiteboard .text-box {
-  position: fixed;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  outline: 1px dashed Highlight;
-  background: transparent;
-  overflow: hidden;
-  resize: none;
-  font-family: system-ui, sans-serif;
-  line-height: 1.25;
+.whiteboard-bar [role='alert'] {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: var(--danger);
+  text-align: center;
 }

@@ -22,19 +22,26 @@ pub enum Language {
 
 /// The tray menu from top to bottom: each item's id and the key of its text. The ids are
 /// handled in `shell/tray.rs`.
+/// The tray menu, top to bottom; `SEPARATOR` draws a divider between groups.
 pub const TRAY_ITEMS: &[(&str, &str)] = &[
+    ("open-editor", "tray.openEditor"),
+    SEPARATOR,
     ("capture-region", "action.region"),
     ("capture-window", "action.window"),
     ("capture-screen", "action.fullScreen"),
+    SEPARATOR,
+    ("tool-picker", "action.colorPicker"),
     ("tool-ruler", "action.ruler"),
     ("tool-protractor", "action.protractor"),
     ("tool-crosshair", "action.crosshair"),
-    ("tool-picker", "action.colorPicker"),
     ("whiteboard", "action.whiteboard"),
-    ("open-editor", "tray.openEditor"),
+    SEPARATOR,
     ("open-settings", "tray.settings"),
     ("quit", "tray.quit"),
 ];
+
+/// A divider in `TRAY_ITEMS`.
+pub const SEPARATOR: (&str, &str) = ("", "");
 
 type Table = HashMap<String, String>;
 

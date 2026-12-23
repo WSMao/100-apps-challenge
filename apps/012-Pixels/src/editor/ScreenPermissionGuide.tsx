@@ -4,7 +4,7 @@ import { useT } from '../i18n';
 export function ScreenPermissionGuide({ onOpenSettings }: { onOpenSettings: () => void }) {
   const t = useT();
   return (
-    <section role="alert">
+    <section className="permission-guide" role="alert">
       <h1>{t('permission.title')}</h1>
       <p>{t('permission.why')}</p>
       <ol>
@@ -12,7 +12,7 @@ export function ScreenPermissionGuide({ onOpenSettings }: { onOpenSettings: () =
         <li>{t('permission.allow')}</li>
         <li>{t('permission.restart')}</li>
       </ol>
-      <button type="button" onClick={onOpenSettings}>
+      <button type="button" className="primary" onClick={onOpenSettings}>
         {t('permission.openSettings')}
       </button>
     </section>

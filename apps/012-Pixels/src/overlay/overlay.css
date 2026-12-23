@@ -1,3 +1,5 @@
+@import '../ui/theme.css';
+
 body {
   margin: 0;
   overflow: hidden;
@@ -25,7 +27,7 @@ body {
 .selection {
   position: absolute;
   outline: 1px solid #fff;
-  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%);
+  box-shadow: 0 0 0 1px rgb(47 91 234 / 80%), 0 0 0 100vmax rgb(16 24 40 / 40%);
 }
 
 .guide {
@@ -57,45 +59,90 @@ body {
 }
 
 .selection-size {
-  padding: 0 6px;
-  background: rgb(0 0 0 / 80%);
-  color: #fff;
-  font: 12px/1.6 ui-monospace, monospace;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: 12px/1.6 var(--mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .capture-toolbar {
   position: absolute;
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 80%);
-  color: #fff;
-  font: 13px/1.6 system-ui, sans-serif;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
   white-space: nowrap;
   cursor: default;
 }
 
+.capture-toolbar .divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+/* Save as and its folder menu read as one button. */
 .capture-toolbar .split {
   position: relative;
   display: flex;
-  gap: 1px;
+}
+
+.capture-toolbar .split > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.capture-toolbar .split > button[aria-expanded] {
+  width: 26px;
+  padding: 0;
+  border-left-color: rgb(255 255 255 / 30%);
+  border-color: var(--accent);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  background: var(--accent);
+  color: #fff;
+}
+
+.capture-toolbar .split > button[aria-expanded]:hover {
+  background: var(--accent-hover);
+}
+
+.capture-toolbar [role='alert'] {
+  padding: 0 6px;
+  color: var(--danger);
 }
 
 /* Upwards, so that it stays on screen under a low selection. */
 .folder-menu {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 10px);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 90%);
+  align-items: stretch;
+  gap: 6px;
+  min-width: 240px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+  white-space: normal;
 }
 
 .folder-menu p {
-  margin: 0;
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }

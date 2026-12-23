@@ -1,5 +1,5 @@
 use pixels_lib::{
-    i18n::{fill, text, Language, APP_MENU, TRAY_ITEMS},
+    i18n::{fill, text, Language, APP_MENU, SEPARATOR, TRAY_ITEMS},
     shortcuts::Action,
 };
 
@@ -17,9 +17,26 @@ fn the_tray_menu_offers_the_whiteboard() {
     assert_eq!(text(Language::ZhTw, "action.whiteboard"), "螢幕白板");
 }
 
+/// The tray items, without the dividers between groups.
+fn tray_items() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    TRAY_ITEMS.iter().filter(|item| **item != SEPARATOR)
+}
+
+#[test]
+fn the_tray_menu_opens_with_the_editor() {
+    assert_eq!(TRAY_ITEMS[0], ("open-editor", "tray.openEditor"));
+}
+
+#[test]
+fn the_tray_menu_groups_never_start_or_end_with_a_divider() {
+    assert_ne!(TRAY_ITEMS.first(), Some(&SEPARATOR));
+    assert_ne!(TRAY_ITEMS.last(), Some(&SEPARATOR));
+    assert!(!TRAY_ITEMS.windows(2).any(|w| w[0] == SEPARATOR && w[1] == SEPARATOR));
+}
+
 #[test]
 fn every_tray_item_has_a_text_in_both_languages() {
-    for (id, key) in TRAY_ITEMS {
+    for (id, key) in tray_items() {
         for language in [Language::ZhTw, Language::En] {
             assert_ne!(text(language, key), *key, "{id} has no {language:?} text");
         }
@@ -55,7 +72,7 @@ fn an_error_is_worded_in_the_chosen_language() {
 
 #[test]
 fn every_tray_item_runs_an_action_or_is_the_apps_own() {
-    for &(id, _) in TRAY_ITEMS {
+    for &(id, _) in tray_items() {
         let own = ["open-editor", "open-settings", "quit"].contains(&id);
         assert_eq!(Action::from_tray_id(id).is_none(), own, "{id}");
     }

@@ -41,7 +41,7 @@ export function Palette({ api, colors, onDelete, onClose }: Props) {
       <div className="settings" role="dialog" aria-modal="true" aria-label={t('palette.title')}>
         <header>
           <h2>{t('palette.title')}</h2>
-          <button type="button" onClick={onClose}>
+          <button type="button" className="primary" onClick={onClose}>
             {t('palette.done')}
           </button>
         </header>
@@ -57,7 +57,7 @@ export function Palette({ api, colors, onDelete, onClose }: Props) {
                   {value}
                 </button>
               ))}
-              <button type="button" aria-label={t('palette.delete', { color })} onClick={() => onDelete(color)}>
+              <button type="button" className="ghost" aria-label={t('palette.delete', { color })} onClick={() => onDelete(color)}>
                 {t('palette.deleteButton')}
               </button>
             </li>

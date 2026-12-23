@@ -73,7 +73,7 @@ export function SettingsDialog(props: Props) {
       <div className="settings" role="dialog" aria-modal="true" aria-label={t('settings.title')}>
         <header>
           <h2>{t('settings.title')}</h2>
-          <button type="button" onClick={onClose}>
+          <button type="button" className="primary" onClick={onClose}>
             {t('settings.done')}
           </button>
         </header>
@@ -128,7 +128,7 @@ export function SettingsDialog(props: Props) {
             folder: settings.saveFolder ?? t('settings.picturesFolder'),
           })}
         </p>
-        <div>
+        <div className="row-actions">
           <button
             type="button"
             onClick={() =>
@@ -153,7 +153,7 @@ export function SettingsDialog(props: Props) {
             onChange={(e) => e.target.value && update({ filenamePattern: e.target.value })}
           />
         </label>
-        <p>{t('settings.filenameHelp')}</p>
+        <p className="hint">{t('settings.filenameHelp')}</p>
         <label>
           {t('settings.format')}
           <select
@@ -181,7 +181,7 @@ export function SettingsDialog(props: Props) {
         </label>
 
         <h3>{t('settings.startup')}</h3>
-        <label>
+        <label className="check">
           <input
             type="checkbox"
             checked={autostart.enabled}

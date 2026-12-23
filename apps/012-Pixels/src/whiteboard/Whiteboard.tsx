@@ -6,6 +6,7 @@ import { useT, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import type { Size } from '../overlay/selection';
 import { useFollowLanguage } from '../settings/useFollowLanguage';
+import { Icon } from '../ui/icons';
 
 /** One use of the whiteboard, from opening it to leaving it. */
 interface Session {
@@ -91,7 +92,9 @@ export function Whiteboard({ api }: { api: PixelsApi }) {
       <canvas {...canvas} aria-label={t('whiteboard.canvas')} />
       <div className="whiteboard-bar">
         <Toolbar {...toolbar} tools={TOOLS} />
-        <button type="button" disabled={saving} onClick={() => void save(current)}>
+        <span className="divider" />
+        <button type="button" className="primary" disabled={saving} onClick={() => void save(current)}>
+          <Icon name="save" />
           {t('output.save')}
         </button>
         {failure && <p role="alert">{t(...failure)}</p>}

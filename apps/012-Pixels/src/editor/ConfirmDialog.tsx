@@ -23,7 +23,7 @@ export function ConfirmDialog({ message, action, onConfirm, onCancel }: Props) {
           <button ref={cancel} onClick={onCancel}>
             {t('confirm.cancel')}
           </button>
-          <button onClick={onConfirm}>{action}</button>
+          <button className="primary" onClick={onConfirm}>{action}</button>
         </div>
       </div>
     </div>

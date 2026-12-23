@@ -3,6 +3,7 @@ import { useT, type Key } from '../i18n';
 import type { PixelImage, PixelsApi } from '../ipc/pixels';
 import { saveTarget } from '../output/saveTarget';
 import type { Settings } from '../settings/settings';
+import { Icon } from '../ui/icons';
 
 interface Props {
   api: PixelsApi;
@@ -58,10 +59,12 @@ export function CaptureToolbar({ api, image, settings, style, onSaveFolder, onCl
       style={style}
     >
       <button type="button" onClick={(event) => void share(event.currentTarget)}>
+        <Icon name="share" />
         {t('share.button')}
       </button>
       <span className="split">
-        <button type="button" onClick={() => void saveAs()}>
+        <button type="button" className="primary" onClick={() => void saveAs()}>
+          <Icon name="saveAs" />
           {t('output.saveAs')}
         </button>
         <button
@@ -70,7 +73,7 @@ export function CaptureToolbar({ api, image, settings, style, onSaveFolder, onCl
           aria-expanded={menu}
           onClick={() => setMenu(!menu)}
         >
-          ▾
+          <Icon name="chevron" />
         </button>
         {menu && (
           <div className="folder-menu">
@@ -92,8 +95,15 @@ export function CaptureToolbar({ api, image, settings, style, onSaveFolder, onCl
           </div>
         )}
       </span>
-      <button type="button" onClick={onClose}>
-        {t('capture.close')}
+      <span className="divider" />
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={t('capture.close')}
+        title={t('capture.close')}
+        onClick={onClose}
+      >
+        <Icon name="close" />
       </button>
       {failure && <span role="alert">{failure}</span>}
     </div>

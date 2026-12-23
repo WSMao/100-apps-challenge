@@ -4,6 +4,7 @@ import { useT, type Key, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import { saveTarget } from '../output/saveTarget';
 import type { ImageFormat, Settings } from '../settings/settings';
+import { Icon } from '../ui/icons';
 
 interface Props {
   api: PixelsApi;
@@ -72,28 +73,37 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
     });
 
   return (
-    <div className="toolbar" role="toolbar" aria-label={t('output.toolbar')}>
-      <button disabled={busy} onClick={copy}>
-        {t('output.copy')}
-      </button>
-      <button disabled={busy} onClick={() => save(api.saveImage)}>
-        {t('output.save')}
-      </button>
-      <button disabled={busy} onClick={() => save(api.saveImageAs)}>
-        {t('output.saveAs')}
-      </button>
-      <button disabled={busy} onClick={(event) => void share(event.currentTarget)}>
-        {t('share.button')}
-      </button>
+    <div className="toolbar output-bar" role="toolbar" aria-label={t('output.toolbar')}>
+      <span className={isSaved(document) ? 'save-state saved' : 'save-state'}>
+        {t(isSaved(document) ? 'output.saved' : 'output.unsaved')}
+      </span>
+      {shown && (
+        <span className={shown.failed ? 'notice failed' : 'notice'} role={shown.failed ? 'alert' : 'status'}>
+          {t(...shown.text)}
+        </span>
+      )}
       <label>
-        {t('output.format')}
+        <span className="visually-hidden">{t('output.format')}</span>
         <select value={format} onChange={(e) => setFormat(e.target.value as ImageFormat)}>
           <option value="png">PNG</option>
           <option value="jpg">JPG</option>
         </select>
       </label>
-      <span>{t(isSaved(document) ? 'output.saved' : 'output.unsaved')}</span>
-      {shown && <span role={shown.failed ? 'alert' : 'status'}>{t(...shown.text)}</span>}
+      <button disabled={busy} onClick={(event) => void share(event.currentTarget)}>
+        <Icon name="share" />
+        {t('share.button')}
+      </button>
+      <button disabled={busy} onClick={copy}>
+        <Icon name="copy" />
+        {t('output.copy')}
+      </button>
+      <button disabled={busy} onClick={() => save(api.saveImageAs)}>
+        {t('output.saveAs')}
+      </button>
+      <button className="primary" disabled={busy} onClick={() => save(api.saveImage)}>
+        <Icon name="save" />
+        {t('output.save')}
+      </button>
     </div>
   );
 }
