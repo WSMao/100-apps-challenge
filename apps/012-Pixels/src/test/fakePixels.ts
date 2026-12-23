@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { PixelImage, PixelsApi, Tool } from '../ipc/pixels';
+import type { Point } from '../overlay/selection';
 
 export function image(width: number, height: number): PixelImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
@@ -7,9 +8,9 @@ export function image(width: number, height: number): PixelImage {
 
 /** A fake call layer whose events the test fires by hand. */
 export function fakePixels() {
-  const frozen: Array<() => void> = [];
+  const frozen: Array<(cursor: Point) => void> = [];
   const listeners = {
-    frozen: () => frozen.forEach((listener) => listener()),
+    frozen: (cursor: Point = { x: 0, y: 0 }) => frozen.forEach((listener) => listener(cursor)),
     tool: (_tool: Tool) => {},
     completed: () => {},
     failed: (_message: string) => {},

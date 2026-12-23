@@ -5,7 +5,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::windows::{self, EDITOR, OVERLAY};
-use crate::{capture::CaptureError, Capture};
+use crate::{
+    capture::{CaptureError, PixelPoint},
+    Capture,
+};
 
 /// A design tool that runs on the overlay; mirrors `Tool` in `src/ipc/pixels.ts`.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -17,11 +20,11 @@ pub enum Tool {
 }
 
 pub fn start_region(app: &AppHandle) {
-    freeze(app, "capture-frozen", ());
+    freeze(app, "capture-frozen", |cursor| cursor);
 }
 
 pub fn start_tool(app: &AppHandle, tool: Tool) {
-    freeze(app, "tool-opened", tool);
+    freeze(app, "tool-opened", |_| tool);
 }
 
 pub fn completed(app: &AppHandle) -> Result<(), String> {
@@ -32,7 +35,11 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
 
 /// Freezes the screen under the cursor and tells the overlay what to do with it.
 /// Does nothing while the overlay is up.
-fn freeze<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
+fn freeze<T: Serialize + Clone>(
+    app: &AppHandle,
+    event: &str,
+    payload: impl FnOnce(Option<PixelPoint>) -> T,
+) {
     match try_freeze(app, event, payload) {
         Ok(()) => {}
         // No overlay: the editor explains how to grant the permission instead.
@@ -51,19 +58,19 @@ fn freeze<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
 fn try_freeze<T: Serialize + Clone>(
     app: &AppHandle,
     event: &str,
-    payload: T,
+    payload: impl FnOnce(Option<PixelPoint>) -> T,
 ) -> Result<(), CaptureError> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
     let point = cursor_on_desktop(app)?;
-    let screen = app
-        .state::<Capture>()
-        .lock()
-        .map_err(|e| e.to_string())?
-        .capture_at(point)?;
+    let (screen, cursor) = {
+        let capture = app.state::<Capture>();
+        let mut capture = capture.lock().map_err(|e| e.to_string())?;
+        (capture.capture_at(point)?, capture.cursor())
+    };
     windows::place_overlay(app, screen)?;
-    app.emit_to(OVERLAY, event, payload)
+    app.emit_to(OVERLAY, event, payload(cursor))
         .map_err(|e| e.to_string())?;
     Ok(())
 }
