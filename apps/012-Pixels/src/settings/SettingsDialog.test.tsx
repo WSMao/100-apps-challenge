@@ -170,7 +170,7 @@ describe('destination modifiers', () => {
 describe('output and startup', () => {
   it('saves the folder, naming rule and format', async () => {
     const { api } = await open(({ api }) => api.pickFolder.mockResolvedValue('/shots'));
-    expect(dialog().textContent).toContain('圖片資料夾（預設）');
+    expect(dialog().textContent).toContain('圖片資料夾中的 Pixels（預設）');
 
     await click('選擇資料夾…');
     expect(dialog().textContent).toContain('/shots');

@@ -53,7 +53,7 @@ export function defaultSettings(platform: Platform): Settings {
     },
     destinationModifiers: { clipboard: 'ctrl', toolbar: 'alt' },
     saveFolder: null,
-    filenamePattern: 'Pixels-{date}-{time}',
+    filenamePattern: 'Pixels_{date}_{time}_{n}',
     format: 'png',
     autostart: false,
     style: { color: '#e5484d', width: 6, fontSize: 24 },

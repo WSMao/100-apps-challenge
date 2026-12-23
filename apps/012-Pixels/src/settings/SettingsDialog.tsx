@@ -133,7 +133,7 @@ export function SettingsDialog(props: Props) {
         ))}
 
         <h3>存檔</h3>
-        <p>預設存檔位置：{settings.saveFolder ?? '圖片資料夾（預設）'}</p>
+        <p>預設存檔位置：{settings.saveFolder ?? '圖片資料夾中的 Pixels（預設）'}</p>
         <div>
           <button
             type="button"
@@ -159,6 +159,7 @@ export function SettingsDialog(props: Props) {
             onChange={(e) => e.target.value && update({ filenamePattern: e.target.value })}
           />
         </label>
+        <p>可用 {'{date}'}、{'{time}'} 與流水號 {'{n}'}。</p>
         <label>
           預設格式
           <select
