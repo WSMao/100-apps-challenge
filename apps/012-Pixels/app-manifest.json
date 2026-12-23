@@ -1,0 +1,11 @@
+{
+  "id": "012",
+  "name": "Pixels",
+  "description": "常駐選單列或系統匣的跨平台截圖與標註工具",
+  "tags": ["Tauri", "Rust", "React", "TypeScript"],
+  "platform": "macOS / Windows",
+  "status": "in-progress",
+  "demoUrl": "",
+  "docUrl": "README.md",
+  "coverImage": ""
+}

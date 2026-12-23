@@ -1,0 +1,85 @@
+# Pixels
+
+> 常駐選單列或系統匣的截圖工具，讓 macOS 與 Windows 用同一套方式截圖與標註。
+
+[![Status](https://img.shields.io/badge/Status-In%20Progress-yellow.svg)]()
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-blue.svg)]()
+
+---
+
+## 核心痛點與特色 (Why this App?)
+
+1. **系統截圖幾乎不能標註**：Pixels 截完直接進編輯器。
+2. **兩個平台兩套操作**：macOS 與 Windows 使用一致的快捷鍵位置與介面。
+3. **資料只在本機**：不需要帳號，不連網。
+
+目前可用的功能是範圍截圖與檢視截圖；完整規劃見 [PRD](docs/PRD.md)。
+
+---
+
+## 使用者指南 (User Guide)
+
+### 快速開始
+1. 啟動 App。它只出現在 macOS 選單列或 Windows 系統匣，沒有主視窗。
+2. 按 `Cmd+Shift+4`（Windows 為 `Ctrl+Shift+4`），或從圖示選單選「範圍截圖」。
+3. 拖曳選取範圍，放開後編輯器開啟並顯示截圖。按 `Esc` 取消。
+4. 關閉編輯器只是隱藏，從圖示選單的「開啟編輯器」可以叫回來；「結束」才會離開 App。
+
+### macOS 首次使用
+- 到「系統設定 > 隱私權與安全性 > 螢幕錄製」允許 Pixels，再重新啟動 App。沒有權限時只截得到桌布。
+- 系統內建的 `Cmd+Shift+4` 會搶走快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵 > 截圖」關閉它。
+
+---
+
+## 開發者指南 (Developer Guide)
+
+### 技術棧 (Tech Stack)
+- **殼層與截圖**：Tauri 2、Rust、xcap（理由見 [ADR 0001](docs/adr/0001-tauri-for-capture-and-ui.md)）
+- **介面**：React 19、TypeScript、Vite
+- **測試**：Vitest、Testing Library（jsdom）、`cargo test`
+
+### 架構概要 (Architecture Overview)
+
+```text
+src/                      網頁端
+  editor/                 編輯器視窗
+  overlay/                覆蓋視窗；selection.ts 換算畫面座標與影像像素
+  annotation/             標註文件（純邏輯，測試切入點 1）
+  ipc/pixels.ts           唯一呼叫 Rust 的模組（測試切入點 3）
+  test/fakePixels.ts      元件測試用的假呼叫層
+src-tauri/src/
+  capture/                截圖服務與 ScreenSource 介面（測試切入點 2）
+  capture/xcap_source.rs  作業系統實作
+  shell/                  選單列圖示、全域快捷鍵、視窗生命週期
+  commands.rs             網頁端可呼叫的指令
+```
+
+兩個視窗在啟動時就建立並隱藏。截圖時 Rust 凍結游標所在螢幕，覆蓋視窗畫好畫面後才顯示；選取結果以影像像素回傳，由 Rust 裁切。像素以二進位傳輸：寬、高各 4 bytes（little-endian），後接原始 RGBA。
+
+### 本機開發與建置 (Getting Started)
+
+需要 Node 22 以上、pnpm 9、Rust stable；Windows 另需 WebView2 與 MSVC Build Tools。以下指令在 `apps/012-Pixels/` 執行。
+
+```bash
+pnpm install
+pnpm dev          # 開發模式
+pnpm test         # Vitest + cargo test
+pnpm test:unit    # 只跑網頁端測試
+pnpm test:rust    # 只跑 Rust 測試（需先 pnpm install）
+pnpm build        # 打包 .app 或 Windows 安裝檔
+```
+
+在 `pnpm dev` 下，macOS 的螢幕錄製權限記在啟動它的終端機上。
+
+### 手動驗收清單
+
+自動測試不涵蓋作業系統行為，以下需在實機確認：
+
+- [ ] 啟動後只有選單列或系統匣圖示，不在 Dock、Cmd+Tab 或工作列
+- [ ] 選單有「範圍截圖」「開啟編輯器」「結束」，且各自有作用
+- [ ] 圖示在淺色與深色選單列都看得清楚
+- [ ] 快捷鍵凍結游標所在螢幕，覆蓋畫面蓋過選單列、Dock（工作列）與全螢幕 App
+- [ ] 編輯器顯示的圖片與選取範圍一致，Retina 與混合縮放的多螢幕皆然
+- [ ] 覆蓋畫面上第一次按下就能拖曳；`Esc` 可取消
+- [ ] 編輯器開啟時出現在 Dock 與 Cmd+Tab（工作列與 Alt+Tab），關閉後消失，再開時圖片還在
+- [ ] Windows：以上全部（尚未在實機驗證）

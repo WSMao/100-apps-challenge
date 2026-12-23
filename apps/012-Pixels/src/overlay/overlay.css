@@ -1,0 +1,25 @@
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.overlay canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* The huge shadow dims everything outside the selection. */
+.selection {
+  position: absolute;
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%);
+}
