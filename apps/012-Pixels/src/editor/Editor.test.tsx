@@ -276,3 +276,73 @@ describe('Editor annotating', () => {
     expect(history()).toEqual([true, true]);
   });
 });
+
+describe('Editor redacting and cropping', () => {
+  // A 200x100 capture shown at half size.
+  async function open() {
+    const { api, inbox } = fakePixels();
+    inbox.push(image(200, 100));
+    await act(async () => void render(<Editor api={api} />));
+    const place = () => {
+      const { width, height } = shown();
+      shown().getBoundingClientRect = () => new DOMRect(0, 0, width / 2, height / 2);
+    };
+    place();
+    shown().setPointerCapture = () => {};
+    return { api, place };
+  }
+  function drag(from: [number, number], to: [number, number]) {
+    const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY, button: 0 });
+    fireEvent.pointerDown(shown(), at(from));
+    fireEvent.pointerMove(shown(), at(to));
+    fireEvent.pointerUp(shown(), at(to));
+  }
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+  const press = (name: string) => fireEvent.click(button(name));
+  const size = () => [shown().width, shown().height];
+
+  it.each(['馬賽克', '模糊'])('covers a region with %s, adjustable until output', async (tool) => {
+    await open();
+    press(tool);
+    drag([10, 10], [60, 40]);
+    expect(button('刪除').disabled).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('強度'), { target: { value: '32' } });
+    press('選取');
+    drag([30, 20], [40, 20]);
+    press('刪除');
+
+    for (let i = 0; i < 4; i++) press('復原');
+    expect(button('復原').disabled).toBe(true);
+  });
+
+  it('crops on release, copies the cropped picture, and undoes it', async () => {
+    const { api, place } = await open();
+    press('裁切');
+    drag([10, 10], [60, 40]);
+    place();
+
+    expect(size()).toEqual([100, 60]);
+    // Back to selecting, so the next drag does not crop again.
+    expect(button('選取').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => press('複製'));
+    expect(api.copyImage.mock.lastCall![0]).toMatchObject({ width: 100, height: 60 });
+
+    press('復原');
+    expect(size()).toEqual([200, 100]);
+  });
+
+  it('places the pointer on the cropped picture where it is in the image', async () => {
+    const { place } = await open();
+    press('直線');
+    drag([20, 20], [50, 20]);
+    press('裁切');
+    drag([10, 10], [60, 40]);
+    place();
+    expect(button('刪除').disabled).toBe(true);
+
+    // Image (60, 40) is now (20, 10) on screen.
+    drag([20, 10], [20, 10]);
+    expect(button('刪除').disabled).toBe(false);
+  });
+});

@@ -13,6 +13,14 @@ export interface Point {
   readonly y: number;
 }
 
+/** A rectangle by its edges. */
+export interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 export interface Style {
   /** `#rrggbb` */
   readonly color: string;
@@ -20,6 +28,8 @@ export interface Style {
   readonly width: number;
   /** In image pixels; used by the annotations that hold text. */
   readonly fontSize: number;
+  /** Block size in image pixels of mosaic and blur; `DEFAULT_STRENGTH` if absent. */
+  readonly strength?: number;
 }
 
 /** The kinds that a drag from one point to another describes. */
@@ -35,6 +45,14 @@ export interface StrokeAnnotation {
   readonly kind: 'pen' | 'highlighter';
   readonly style: Style;
   readonly points: readonly Point[];
+}
+
+/** A region whose pixels are destroyed in the output; until then it can still be edited. */
+export interface RedactionAnnotation {
+  readonly kind: 'mosaic' | 'blur';
+  readonly style: Style;
+  readonly from: Point;
+  readonly to: Point;
 }
 
 /** A numbered step. Its number is its place among the markers, so none is stored. */
@@ -58,6 +76,7 @@ export interface TextAnnotation {
 export type NewAnnotation =
   | TwoPointAnnotation
   | StrokeAnnotation
+  | RedactionAnnotation
   | MarkerAnnotation
   | TextAnnotation;
 
@@ -71,11 +90,18 @@ export type Command =
   | { readonly type: 'restyle'; readonly id: number; readonly style: Partial<Style> }
   /** New content for a text annotation; blank content is ignored. */
   | { readonly type: 'retext'; readonly id: number; readonly text: string }
-  | { readonly type: 'delete'; readonly id: number };
+  | { readonly type: 'delete'; readonly id: number }
+  /**
+   * Keeps the region between two opposite corners, within what is left of the image, and
+   * removes the annotations wholly outside it.
+   */
+  | { readonly type: 'crop'; readonly from: Point; readonly to: Point };
 
 /** What one undo step restores. A new editable property of the document goes here. */
 export interface Content {
   readonly annotations: readonly Annotation[];
+  /** The part of the base that is output, in whole image pixels; all of it if absent. */
+  readonly crop?: Box;
 }
 
 export interface AnnotationDocument extends Content {
@@ -138,11 +164,39 @@ export function isSaved(document: AnnotationDocument): boolean {
   return (Object.keys(content) as (keyof Content)[]).every((k) => content[k] === savedContent[k]);
 }
 
-const contentOf = ({ annotations }: Content): Content => ({ annotations });
+const contentOf = ({ annotations, crop }: Content): Content => ({ annotations, crop });
+
+/** The part of the base that is output. */
+export function frameOf({ base, crop }: AnnotationDocument): Box {
+  return crop ?? { left: 0, top: 0, right: base.width, bottom: base.height };
+}
+
+function cropped(document: AnnotationDocument, from: Point, to: Point): AnnotationDocument {
+  const frame = frameOf(document);
+  const within = (value: number, low: number, high: number) =>
+    Math.round(Math.max(low, Math.min(high, value)));
+  const xs = [from.x, to.x].map((x) => within(x, frame.left, frame.right));
+  const ys = [from.y, to.y].map((y) => within(y, frame.top, frame.bottom));
+  const crop = {
+    left: Math.min(...xs),
+    top: Math.min(...ys),
+    right: Math.max(...xs),
+    bottom: Math.max(...ys),
+  };
+  if (crop.left === crop.right || crop.top === crop.bottom) return document;
+  if ((Object.keys(crop) as (keyof Box)[]).every((k) => crop[k] === frame[k])) return document;
+  const annotations = document.annotations.filter((a) => {
+    const { left, top, right, bottom } = shapeOf(a).bounds(a);
+    return left < crop.right && right > crop.left && top < crop.bottom && bottom > crop.top;
+  });
+  return { ...document, annotations, crop };
+}
 
 function edit(document: AnnotationDocument, command: Command): AnnotationDocument {
   const { annotations, nextId } = document;
   switch (command.type) {
+    case 'crop':
+      return cropped(document, command.from, command.to);
     case 'add': {
       const annotation = { ...command.annotation, id: nextId };
       if (shapeOf(annotation).isEmpty(annotation)) return document;
@@ -190,8 +244,9 @@ function change(
   return unchanged ? document : { ...document, annotations };
 }
 
-/** The base with every annotation drawn on it, in order, as a new bitmap. */
-export function composite({ base, annotations }: AnnotationDocument): PixelImage {
+/** The base with every annotation drawn on it, in order, cut to the crop, as a new bitmap. */
+export function composite(document: AnnotationDocument): PixelImage {
+  const { base, annotations } = document;
   const { width, height } = base;
   const context = createContext(width, height);
   const pixels = context.createImageData(width, height);
@@ -210,7 +265,10 @@ export function composite({ base, annotations }: AnnotationDocument): PixelImage
     shapeOf(annotation).draw(context, annotation, markerNumber({ annotations }, annotation.id));
     context.restore();
   }
-  return { width, height, data: context.getImageData(0, 0, width, height).data };
+  // Cut last, so that everything drawn, whatever its kind, is clipped alike.
+  const { left, top, right, bottom } = frameOf(document);
+  const size = { width: right - left, height: bottom - top };
+  return { ...size, data: context.getImageData(left, top, size.width, size.height).data };
 }
 
 /** The number shown on the marker `id`: 1 for the first marker in the list. */
