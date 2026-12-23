@@ -44,3 +44,17 @@ body {
   object-fit: contain;
   touch-action: none;
 }
+
+/* Matches the font and line height the text is composited with. */
+.editor .text-box {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed Highlight;
+  background: transparent;
+  overflow: hidden;
+  resize: none;
+  font-family: system-ui, sans-serif;
+  line-height: 1.25;
+}
