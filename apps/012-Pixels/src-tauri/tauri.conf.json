@@ -18,7 +18,8 @@
         "title": "Pixels",
         "width": 900,
         "height": 650,
-        "visible": false
+        "visible": false,
+        "dragDropEnabled": false
       },
       {
         "label": "overlay",

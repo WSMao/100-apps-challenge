@@ -72,13 +72,24 @@ export interface TextAnnotation {
   readonly text: string;
 }
 
+/** An imported picture laid over the base: a layered image. */
+export interface ImageAnnotation {
+  readonly kind: 'image';
+  readonly style: Style;
+  readonly image: PixelImage;
+  /** Top left and bottom right corners; the picture is scaled to them. */
+  readonly from: Point;
+  readonly to: Point;
+}
+
 /** A union, one member per geometry; further kinds join it here. */
 export type NewAnnotation =
   | TwoPointAnnotation
   | StrokeAnnotation
   | RedactionAnnotation
   | MarkerAnnotation
-  | TextAnnotation;
+  | TextAnnotation
+  | ImageAnnotation;
 
 export type Annotation = NewAnnotation & { readonly id: number };
 
@@ -227,6 +238,8 @@ function edit(document: AnnotationDocument, command: Command): AnnotationDocumen
       });
     case 'restyle':
       return change(document, command.id, (a) => {
+        // Nothing of a picture is drawn in a style.
+        if (a.kind === 'image') return a;
         const style = { ...a.style, ...command.style };
         const same = (Object.keys(style) as (keyof Style)[]).every((k) => style[k] === a.style[k]);
         return same ? a : { ...a, style };
@@ -242,6 +255,26 @@ function change(
   const annotations = document.annotations.map((a) => (a.id === id ? update(a) : a));
   const unchanged = annotations.every((a, i) => a === document.annotations[i]);
   return unchanged ? document : { ...document, annotations };
+}
+
+/**
+ * `image` as a layer for `document`, to be added with the `add` command: centred on
+ * `centre`, or on what is in view, and shrunk if need be to fit there.
+ */
+export function imageLayer(
+  document: AnnotationDocument,
+  image: PixelImage,
+  style: Style,
+  centre?: Point,
+): ImageAnnotation {
+  const { left, top, right, bottom } = frameOf(document);
+  const scale = Math.min(1, (right - left) / image.width, (bottom - top) / image.height);
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const middle = centre ?? { x: (left + right) / 2, y: (top + bottom) / 2 };
+  const from = { x: Math.round(middle.x - width / 2), y: Math.round(middle.y - height / 2) };
+  const to = { x: from.x + width, y: from.y + height };
+  return { kind: 'image', style, image, from, to };
 }
 
 /** The base with every annotation drawn on it, in order, cut to the crop, as a new bitmap. */

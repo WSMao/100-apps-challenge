@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { apply, createDocument, markSaved, redo, undo } from '../annotation/document';
 import { image } from '../test/fakePixels';
-import { activeTab, closeTab, NO_TABS, openTab, selectTab, unsavedCount, updateTab } from './tabs';
+import {
+  activeTab,
+  closeTab,
+  importImages,
+  NO_TABS,
+  openBlankTab,
+  openTab, selectTab,
+  unsavedCount,
+  updateTab,
+} from './tabs';
 
 const style = { color: '#000000', width: 2, fontSize: 24 };
 const line = {
@@ -17,8 +26,8 @@ describe('tabs', () => {
     const tabs = two();
 
     expect(ids(tabs)).toEqual([1, 2]);
-    expect(activeTab(tabs)!.document.base.width).toBe(20);
-    expect(activeTab(selectTab(tabs, 1))!.document.base.width).toBe(10);
+    expect(activeTab(tabs)!.document!.base.width).toBe(20);
+    expect(activeTab(selectTab(tabs, 1))!.document!.base.width).toBe(10);
   });
 
   it('keeps undo and redo to the tab that was edited', () => {
@@ -28,10 +37,10 @@ describe('tabs', () => {
 
     tabs = updateTab(tabs, 1, undo);
 
-    expect(tabs.tabs.map((t) => t.document.annotations.length)).toEqual([0, 1]);
+    expect(tabs.tabs.map((t) => t.document!.annotations.length)).toEqual([0, 1]);
     tabs = updateTab(tabs, 2, redo);
-    expect(tabs.tabs[0].document.future).toHaveLength(1);
-    expect(tabs.tabs[1].document.future).toHaveLength(0);
+    expect(tabs.tabs[0].document!.future).toHaveLength(1);
+    expect(tabs.tabs[1].document!.future).toHaveLength(0);
   });
 
   it('shows a neighbour after closing the tab in view', () => {
@@ -53,5 +62,33 @@ describe('tabs', () => {
     tabs = updateTab(tabs, 1, (d) => markSaved(d, d));
 
     expect(unsavedCount(tabs)).toBe(1);
+  });
+});
+
+describe('blank tabs and imports', () => {
+  it('opens a blank tab that has nothing to lose', () => {
+    const state = openBlankTab(NO_TABS);
+
+    expect(activeTab(state)).toEqual({ id: 1, document: null });
+    expect(unsavedCount(state)).toBe(0);
+  });
+
+  it('makes a pasted image the base of a blank tab, and a layer after that', () => {
+    const base = image(40, 40);
+    const blank = openBlankTab(NO_TABS);
+
+    const state = importImages(blank, 1, [base, image(10, 10)], style);
+
+    expect(state.tabs).toHaveLength(1);
+    expect(activeTab(state)!.document!.base).toBe(base);
+    expect(activeTab(state)!.document!.annotations.map((a) => a.kind)).toEqual(['image']);
+    expect(unsavedCount(state)).toBe(1);
+  });
+
+  it('opens a tab for the image when there is none, and ignores a tab since closed', () => {
+    const state = importImages(NO_TABS, null, [image(10, 10)], style);
+    expect(activeTab(state)!.document!.annotations).toEqual([]);
+
+    expect(importImages(state, 99, [image(10, 10)], style)).toBe(state);
   });
 });
