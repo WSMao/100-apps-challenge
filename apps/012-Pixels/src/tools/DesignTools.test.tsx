@@ -131,26 +131,68 @@ describe('color picker', () => {
     fireEvent.pointerMove(surface(), { clientX: 100, clientY: 50 });
 
     expect(screen.getByText('200, 100')).toBeTruthy();
-    expect(reading()).toBe('#FF8000');
+    expect(screen.getByText('#FF8000')).toBeTruthy();
   });
 
-  it('picks the color of the clicked pixel and closes', async () => {
-    const { api } = await openOnOrange();
+  const click = (x = 100, y = 50, button = 0) =>
+    fireEvent.pointerUp(surface(), { button, clientX: x, clientY: y });
+  const press = (name: string) =>
+    act(async () => void fireEvent.click(screen.getByRole('button', { name })));
 
-    fireEvent.pointerUp(surface(), { button: 0, clientX: 100, clientY: 50 });
+  it('shows the color under the cursor as HEX, RGB and HSL', async () => {
+    await openOnOrange();
+
+    fireEvent.pointerMove(surface(), { clientX: 100, clientY: 50 });
+
+    expect(screen.getByText('rgb(255, 128, 0)')).toBeTruthy();
+    expect(screen.getByText('hsl(30, 100%, 50%)')).toBeTruthy();
+  });
+
+  it('holds the clicked color so that each format is one click to copy', async () => {
+    const { api } = await openOnOrange();
+    click();
+    // Moving on no longer changes it.
+    fireEvent.pointerMove(surface(), { clientX: 0, clientY: 0 });
+
+    await press('複製 hsl(30, 100%, 50%)');
+    await press('複製 #FF8000');
+
+    expect(api.copyText.mock.calls).toEqual([['hsl(30, 100%, 50%)'], ['#FF8000']]);
+    expect(screen.getByText('已複製 #FF8000')).toBeTruthy();
+    expect(api.pickColor).not.toHaveBeenCalled();
+  });
+
+  it('says why copying failed', async () => {
+    const { api } = await openOnOrange();
+    api.copyText.mockRejectedValue('busy');
+    click();
+
+    await press('複製 #FF8000');
+
+    expect(screen.getByRole('alert').textContent).toContain('busy');
+  });
+
+  it.each(['完成', 'Escape'])('hands the held color to the palette on %s', async (how) => {
+    const { api } = await openOnOrange();
+    click();
+    expect(api.pickColor).not.toHaveBeenCalled();
+
+    if (how === 'Escape') fireEvent.keyDown(window, { key: 'Escape' });
+    else await press(how);
 
     expect(api.pickColor).toHaveBeenCalledExactlyOnceWith('#FF8000');
+    expect(api.cancelCapture).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('設計小工具')).toBeNull();
   });
 
-  it('picks the last pixel at the very edge, and ignores other buttons', async () => {
-    const { api } = await openOnOrange();
+  it('holds the last pixel at the very edge, and ignores other buttons', async () => {
+    await openOnOrange();
 
-    fireEvent.pointerUp(surface(), { button: 2, clientX: 100, clientY: 50 });
-    expect(api.pickColor).not.toHaveBeenCalled();
+    click(100, 50, 2);
+    expect(screen.queryByRole('button', { name: '完成' })).toBeNull();
 
-    fireEvent.pointerUp(surface(), { button: 0, clientX: 400, clientY: 300 });
-    expect(api.pickColor).toHaveBeenCalledExactlyOnceWith('#000000');
+    click(400, 300);
+    expect(screen.getByRole('button', { name: '複製 #000000' })).toBeTruthy();
   });
 });
 

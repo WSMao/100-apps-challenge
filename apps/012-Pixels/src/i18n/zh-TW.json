@@ -117,6 +117,7 @@
   "confirm.closeMessage": "「{title}」尚未存檔，關閉後就會消失。",
   "menu.quit": "結束 Pixels",
   "palette.title": "調色盤",
+  "picker.done": "完成",
   "palette.done": "完成",
   "palette.copied": "已複製 {value}",
   "palette.copyFailed": "無法複製：{reason}",
