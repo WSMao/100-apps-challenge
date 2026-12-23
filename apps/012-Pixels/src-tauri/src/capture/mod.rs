@@ -45,7 +45,33 @@ pub struct PixelRect {
     pub height: u32,
 }
 
+/// A position in image pixels of the frozen frame.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct PixelPoint {
+    pub x: u32,
+    pub y: u32,
+}
+
+/// Why a screen could not be frozen.
+#[derive(Debug, PartialEq)]
+pub enum CaptureError {
+    /// The user has not allowed screen recording (macOS only).
+    PermissionDenied,
+    Failed(String),
+}
+
+impl From<String> for CaptureError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
 pub trait ScreenSource {
+    /// Whether the OS lets this app read the screen. Without it macOS does not fail a
+    /// capture, it returns the wallpaper, so this is the only reliable check.
+    fn has_permission(&self) -> bool {
+        true
+    }
     fn screens(&self) -> Result<Vec<ScreenInfo>, String>;
     /// The visible windows, frontmost first.
     fn windows(&self) -> Result<Vec<WindowBounds>, String>;
@@ -58,6 +84,7 @@ pub struct CaptureService<S> {
     frozen: Option<RgbaImage>,
     /// The windows of the frozen frame, frontmost first, in its image pixels.
     windows: Vec<PixelRect>,
+    cursor: Option<PixelPoint>,
     result: Option<RgbaImage>,
 }
 
@@ -67,39 +94,50 @@ impl<S: ScreenSource> CaptureService<S> {
             source,
             frozen: None,
             windows: Vec::new(),
+            cursor: None,
             result: None,
         }
     }
 
     /// Freezes the screen containing `point` (desktop coordinates).
-    pub fn capture_at(&mut self, point: (i32, i32)) -> Result<ScreenInfo, String> {
+    pub fn capture_at(&mut self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
         let screen = self.screen_at(point)?;
-        let frozen = self.source.capture(screen.id)?;
+        let frame = self.source.capture(screen.id)?;
+        let to_pixel = |offset: i32, points: u32, pixels: u32| {
+            (i64::from(offset) * i64::from(pixels) / i64::from(points)) as u32
+        };
+        self.cursor = Some(PixelPoint {
+            x: to_pixel(point.0 - screen.x, screen.width, frame.width()),
+            y: to_pixel(point.1 - screen.y, screen.height, frame.height()),
+        });
         // Without a window list region capture still works, so a failure is not fatal.
         self.windows = self
             .source
             .windows()
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|window| on_frame(window, screen, &frozen))
+            .filter_map(|window| on_frame(window, screen, &frame))
             .collect();
-        self.frozen = Some(frozen);
+        self.frozen = Some(frame);
         Ok(screen)
     }
 
     /// Takes the whole screen containing `point` as the capture result, with no selection.
-    pub fn capture_screen(&mut self, point: (i32, i32)) -> Result<(), String> {
+    pub fn capture_screen(&mut self, point: (i32, i32)) -> Result<(), CaptureError> {
         let screen = self.screen_at(point)?;
         self.result = Some(self.source.capture(screen.id)?);
         Ok(())
     }
 
-    fn screen_at(&self, point: (i32, i32)) -> Result<ScreenInfo, String> {
+    fn screen_at(&self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
+        if !self.source.has_permission() {
+            return Err(CaptureError::PermissionDenied);
+        }
         self.source
             .screens()?
             .into_iter()
             .find(|screen| screen.contains(point))
-            .ok_or_else(|| format!("no screen at {point:?}"))
+            .ok_or_else(|| format!("no screen at {point:?}").into())
     }
 
     /// The frontmost window of the frozen frame containing the image pixel `(x, y)`.
@@ -109,6 +147,11 @@ impl<S: ScreenSource> CaptureService<S> {
             .iter()
             .copied()
             .find(|window| window.contains(x, y))
+    }
+
+    /// Where the cursor was on the last frozen frame.
+    pub fn cursor(&self) -> Option<PixelPoint> {
+        self.cursor
     }
 
     /// Crops the frozen frame into the capture result and ends the selection.

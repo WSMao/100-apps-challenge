@@ -50,6 +50,11 @@ pub fn captured_image(capture: State<Capture>) -> Result<Response, String> {
     Ok(response(capture.lock().map_err(text)?.result()))
 }
 
+#[tauri::command]
+pub fn open_screen_recording_settings() -> Result<(), String> {
+    shell::permission::open_settings()
+}
+
 fn response(image: Option<&RgbaImage>) -> Response {
     Response::new(image.map(to_wire).unwrap_or_default())
 }

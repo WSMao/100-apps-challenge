@@ -1,22 +1,42 @@
 //! Runs a capture: freeze the screen under the cursor, hand over to the overlay,
 //! and tell the editor how it ended.
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::windows::{self, EDITOR, OVERLAY};
-use crate::Capture;
+use crate::{
+    capture::{CaptureError, PixelPoint},
+    Capture,
+};
+
+/// A design tool that runs on the overlay; mirrors `Tool` in `src/ipc/pixels.ts`.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tool {
+    Ruler,
+    Protractor,
+    Crosshair,
+}
 
 /// What a click or drag on the overlay selects; the overlay can switch with Space.
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Region,
     Window,
 }
 
+/// What the overlay needs to start selecting.
+#[derive(Clone, Serialize)]
+struct Frozen {
+    cursor: Option<PixelPoint>,
+    mode: Mode,
+}
+
 /// Region or window capture: both select on the overlay.
 pub fn start(app: &AppHandle, mode: Mode) {
-    report(app, freeze(app, mode));
+    freeze(app, "capture-frozen", |cursor| Frozen { cursor, mode });
 }
 
 /// The screen under the cursor, straight to the editor.
@@ -24,15 +44,11 @@ pub fn start_full_screen(app: &AppHandle) {
     report(app, full_screen(app));
 }
 
-fn report(app: &AppHandle, outcome: Result<(), String>) {
-    if let Err(error) = outcome {
-        eprintln!("capture failed: {error}");
-        windows::show_editor(app);
-        let _ = app.emit_to(EDITOR, "capture-failed", error);
-    }
+pub fn start_tool(app: &AppHandle, tool: Tool) {
+    freeze(app, "tool-opened", |_| tool);
 }
 
-fn full_screen(app: &AppHandle) -> Result<(), String> {
+fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
@@ -41,7 +57,7 @@ fn full_screen(app: &AppHandle) -> Result<(), String> {
         .lock()
         .map_err(|e| e.to_string())?
         .capture_screen(point)?;
-    completed(app)
+    Ok(completed(app)?)
 }
 
 pub fn completed(app: &AppHandle) -> Result<(), String> {
@@ -50,19 +66,50 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn freeze(app: &AppHandle, mode: Mode) -> Result<(), String> {
+/// Freezes the screen under the cursor and tells the overlay what to do with it.
+/// Does nothing while the overlay is up.
+fn freeze<T: Serialize + Clone>(
+    app: &AppHandle,
+    event: &str,
+    payload: impl FnOnce(Option<PixelPoint>) -> T,
+) {
+    report(app, try_freeze(app, event, payload));
+}
+
+fn report(app: &AppHandle, outcome: Result<(), CaptureError>) {
+    match outcome {
+        Ok(()) => {}
+        // No overlay: the editor explains how to grant the permission instead.
+        Err(CaptureError::PermissionDenied) => {
+            windows::show_editor(app);
+            let _ = app.emit_to(EDITOR, "screen-permission-required", ());
+        }
+        Err(CaptureError::Failed(error)) => {
+            eprintln!("capture failed: {error}");
+            windows::show_editor(app);
+            let _ = app.emit_to(EDITOR, "capture-failed", error);
+        }
+    }
+}
+
+fn try_freeze<T: Serialize + Clone>(
+    app: &AppHandle,
+    event: &str,
+    payload: impl FnOnce(Option<PixelPoint>) -> T,
+) -> Result<(), CaptureError> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
     let point = cursor_on_desktop(app)?;
-    let screen = app
-        .state::<Capture>()
-        .lock()
-        .map_err(|e| e.to_string())?
-        .capture_at(point)?;
+    let (screen, cursor) = {
+        let capture = app.state::<Capture>();
+        let mut capture = capture.lock().map_err(|e| e.to_string())?;
+        (capture.capture_at(point)?, capture.cursor())
+    };
     windows::place_overlay(app, screen)?;
-    app.emit_to(OVERLAY, "capture-frozen", mode)
-        .map_err(|e| e.to_string())
+    app.emit_to(OVERLAY, event, payload(cursor))
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The cursor in the coordinate space of `ScreenInfo`. Tauri reports physical pixels;

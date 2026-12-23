@@ -12,11 +12,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function frozenOverlay(mode: 'region' | 'window' = 'region') {
+async function frozenOverlay(cursor = { x: 400, y: 300 }, mode: 'region' | 'window' = 'region') {
   const { api, listeners } = fakePixels();
   render(<Overlay api={api} />);
   api.frozenFrame.mockResolvedValue(image(800, 600));
-  await act(async () => listeners.frozen(mode));
+  await act(async () => listeners.frozen(cursor, mode));
   return { api, listeners, surface: screen.getByLabelText('截圖選取畫面') };
 }
 
@@ -56,10 +56,72 @@ describe('Overlay', () => {
 
     expect(api.cancelCapture).toHaveBeenCalledTimes(1);
   });
+
+  it('shows guides across the screen and the magnifier at the cursor as soon as it freezes', async () => {
+    await frozenOverlay({ x: 200, y: 150 });
+
+    expect(screen.getByTestId('guide-vertical').style.left).toBe('25%');
+    expect(screen.getByTestId('guide-horizontal').style.top).toBe('25%');
+    expect(screen.getByText('200, 150')).toBeDefined();
+  });
+
+  it('follows the pointer, in image pixels', async () => {
+    const { surface } = await frozenOverlay();
+
+    fireEvent.pointerMove(surface, { clientX: 100, clientY: 30 });
+
+    expect(screen.getByText('200, 60')).toBeDefined();
+    expect(screen.getByTestId('guide-vertical').style.left).toBe('25%');
+  });
+
+  it('shows the size of the selection while dragging', async () => {
+    const { surface } = await frozenOverlay();
+
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { clientX: 60, clientY: 50 });
+
+    expect(screen.getByText('100 × 60')).toBeDefined();
+  });
+
+  it('nudges the dragged corner by one image pixel per arrow key, and keeps it on release', async () => {
+    const { api, surface } = await frozenOverlay();
+
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { clientX: 60, clientY: 50 });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+
+    expect(screen.getByText('101 × 58')).toBeDefined();
+    fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 101, height: 58 });
+  });
+
+  it('nudges the cursor before a drag, so the selection can start on any pixel', async () => {
+    const { api, surface } = await frozenOverlay();
+
+    fireEvent.pointerMove(surface, { clientX: 10, clientY: 20 });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
+
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 19, y: 41, width: 100, height: 60 });
+  });
+
+  it('does not bank arrow presses against the edge of the screen', async () => {
+    const { surface } = await frozenOverlay();
+
+    fireEvent.pointerMove(surface, { clientX: 0, clientY: 20 });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+
+    expect(screen.getByText('1, 40')).toBeDefined();
+  });
 });
 
 /** Frontmost first is Rust's job; the fake just answers for one window, in image pixels. */
-const WINDOW = { x: 100, y: 80, width: 200, height: 120 };
+const WINDOW = { x: 100, y: 90, width: 200, height: 120 };
 
 async function hover(surface: HTMLElement, x: number, y: number) {
   await act(async () => {
@@ -88,15 +150,28 @@ describe('Overlay window capture', () => {
 
     expect(api.windowAt).toHaveBeenLastCalledWith({ x: 120, y: 100 });
     expect(highlight()?.style).toMatchObject({
-      left: '50px',
-      top: '40px',
-      width: '100px',
-      height: '60px',
+      left: '12.5%',
+      top: '15%',
+      width: '25%',
+      height: '20%',
     });
   });
 
+  it('frames the window under the cursor as soon as it opens, without crosshair or loupe', async () => {
+    const { api, listeners } = fakePixels();
+    render(<Overlay api={api} />);
+    api.frozenFrame.mockResolvedValue(image(800, 600));
+    api.windowAt.mockResolvedValue(WINDOW);
+
+    await act(async () => listeners.frozen({ x: 150, y: 90 }, 'window'));
+
+    expect(api.windowAt).toHaveBeenCalledWith({ x: 150, y: 90 });
+    expect(highlight()).not.toBeNull();
+    expect(screen.queryByTestId('guide-vertical')).toBeNull();
+  });
+
   it('captures the whole window on a click', async () => {
-    const { api, surface } = await frozenOverlay('window');
+    const { api, surface } = await frozenOverlay({ x: 0, y: 0 }, 'window');
     api.windowAt.mockResolvedValue(WINDOW);
 
     await click(surface, 60, 50);
@@ -105,7 +180,7 @@ describe('Overlay window capture', () => {
   });
 
   it('keeps waiting after a click where there is no window', async () => {
-    const { api, surface } = await frozenOverlay('window');
+    const { api, surface } = await frozenOverlay({ x: 0, y: 0 }, 'window');
 
     await click(surface, 60, 50);
 
@@ -127,11 +202,11 @@ describe('Overlay window capture', () => {
   });
 
   it('starts the next capture in the mode it was asked for', async () => {
-    const { api, listeners, surface } = await frozenOverlay('window');
+    const { api, listeners, surface } = await frozenOverlay({ x: 0, y: 0 }, 'window');
     api.windowAt.mockResolvedValue(WINDOW);
     await hover(surface, 60, 50);
 
-    await act(async () => listeners.frozen('region'));
+    await act(async () => listeners.frozen({ x: 0, y: 0 }, 'region'));
 
     expect(highlight()).toBeNull();
   });

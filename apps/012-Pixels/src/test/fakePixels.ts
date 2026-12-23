@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
-import type { CaptureMode, PixelImage, PixelsApi } from '../ipc/pixels';
+import type { CaptureMode, PixelImage, PixelsApi, Tool } from '../ipc/pixels';
+import type { Point } from '../overlay/selection';
 
 export function image(width: number, height: number): PixelImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
@@ -7,14 +8,22 @@ export function image(width: number, height: number): PixelImage {
 
 /** A fake call layer whose events the test fires by hand. */
 export function fakePixels() {
+  const frozen: Array<(cursor: Point, mode: CaptureMode) => void> = [];
   const listeners = {
-    frozen: (_mode: CaptureMode) => {},
+    frozen: (cursor: Point = { x: 0, y: 0 }, mode: CaptureMode = 'region') =>
+      frozen.forEach((listener) => listener(cursor, mode)),
+    tool: (_tool: Tool) => {},
     completed: () => {},
     failed: (_message: string) => {},
+    permissionRequired: () => {},
   };
   const api = {
     onCaptureFrozen: vi.fn<PixelsApi['onCaptureFrozen']>(async (listener) => {
-      listeners.frozen = listener;
+      frozen.push(listener);
+      return () => void frozen.splice(frozen.indexOf(listener), 1);
+    }),
+    onToolOpened: vi.fn<PixelsApi['onToolOpened']>(async (listener) => {
+      listeners.tool = listener;
       return () => {};
     }),
     frozenFrame: vi.fn<PixelsApi['frozenFrame']>(async () => null),
@@ -30,6 +39,13 @@ export function fakePixels() {
       listeners.failed = listener;
       return () => {};
     }),
+    onScreenPermissionRequired: vi.fn<PixelsApi['onScreenPermissionRequired']>(
+      async (listener) => {
+        listeners.permissionRequired = listener;
+        return () => {};
+      },
+    ),
+    openScreenRecordingSettings: vi.fn<PixelsApi['openScreenRecordingSettings']>(async () => {}),
     capturedImage: vi.fn<PixelsApi['capturedImage']>(async () => null),
   } satisfies PixelsApi;
   return { api, listeners };

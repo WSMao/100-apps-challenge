@@ -16,9 +16,17 @@ export type CaptureMode = 'region' | 'window';
 
 export type Unsubscribe = () => void;
 
+/** A design tool that runs on the overlay; the names mirror the Rust `Tool` enum. */
+export type Tool = 'ruler' | 'protractor' | 'crosshair';
+
 export interface PixelsApi {
-  /** Overlay: a screen has just been frozen. */
-  onCaptureFrozen(listener: (mode: CaptureMode) => void): Promise<Unsubscribe>;
+  /**
+   * Overlay: a screen has just been frozen, with the cursor at this image pixel, to
+   * select in this mode.
+   */
+  onCaptureFrozen(listener: (cursor: Point, mode: CaptureMode) => void): Promise<Unsubscribe>;
+  /** Overlay: a screen has been frozen for a design tool. */
+  onToolOpened(listener: (tool: Tool) => void): Promise<Unsubscribe>;
   frozenFrame(): Promise<PixelImage | null>;
   /** Overlay: the frontmost window under an image pixel of the frozen frame. */
   windowAt(point: Point): Promise<PixelRect | null>;
@@ -31,6 +39,9 @@ export interface PixelsApi {
   onCaptureCompleted(listener: () => void): Promise<Unsubscribe>;
   onCaptureFailed(listener: (message: string) => void): Promise<Unsubscribe>;
   capturedImage(): Promise<PixelImage | null>;
+  /** Editor: a capture was refused for lack of the macOS screen recording permission. */
+  onScreenPermissionRequired(listener: () => void): Promise<Unsubscribe>;
+  openScreenRecordingSettings(): Promise<void>;
 }
 
 async function image(command: string): Promise<PixelImage | null> {
@@ -49,7 +60,11 @@ function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscri
 }
 
 export const tauriPixels: PixelsApi = {
-  onCaptureFrozen: (listener) => on('capture-frozen', listener),
+  onCaptureFrozen: (listener) =>
+    on<{ cursor: Point; mode: CaptureMode }>('capture-frozen', ({ cursor, mode }) =>
+      listener(cursor, mode),
+    ),
+  onToolOpened: (listener) => on('tool-opened', listener),
   frozenFrame: () => image('frozen_frame'),
   windowAt: ({ x, y }) => invoke('window_at', { x, y }),
   revealOverlay: () => invoke('reveal_overlay'),
@@ -58,4 +73,6 @@ export const tauriPixels: PixelsApi = {
   onCaptureCompleted: (listener) => on('capture-completed', listener),
   onCaptureFailed: (listener) => on('capture-failed', listener),
   capturedImage: () => image('captured_image'),
+  onScreenPermissionRequired: (listener) => on('screen-permission-required', listener),
+  openScreenRecordingSettings: () => invoke('open_screen_recording_settings'),
 };

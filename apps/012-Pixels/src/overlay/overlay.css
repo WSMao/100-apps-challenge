@@ -15,7 +15,7 @@ body {
   cursor: default;
 }
 
-.overlay canvas {
+.overlay > canvas {
   display: block;
   width: 100vw;
   height: 100vh;
@@ -26,4 +26,40 @@ body {
   position: absolute;
   outline: 1px solid #fff;
   box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%);
+}
+
+.guide {
+  position: absolute;
+  pointer-events: none;
+  background: #fff;
+  /* Stays visible on light and dark frames alike. */
+  mix-blend-mode: difference;
+}
+
+.guide-vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.guide-horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.loupe {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.selection-size {
+  padding: 0 6px;
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+  font: 12px/1.6 ui-monospace, monospace;
+  white-space: nowrap;
 }
