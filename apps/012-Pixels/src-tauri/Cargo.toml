@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 name = "pixels_lib"
 
+[features]
+# Test builds only: a synthetic screen and a capture trigger for the WebDriver test.
+e2e = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

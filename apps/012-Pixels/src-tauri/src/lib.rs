@@ -9,13 +9,18 @@ mod shell;
 
 use std::sync::Mutex;
 
-use capture::{xcap_source::XcapScreens, CaptureService};
+use capture::CaptureService;
 
-type Capture = Mutex<CaptureService<XcapScreens>>;
+#[cfg(feature = "e2e")]
+use capture::synthetic::SyntheticScreens as Screens;
+#[cfg(not(feature = "e2e"))]
+use capture::xcap_source::XcapScreens as Screens;
+
+type Capture = Mutex<CaptureService<Screens>>;
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(Capture::new(CaptureService::new(XcapScreens)))
+        .manage(Capture::new(CaptureService::new(Screens)))
         .plugin(shell::shortcuts::plugin())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -38,6 +43,8 @@ pub fn run() {
             commands::saved_file_names,
             commands::save_image,
             commands::save_image_as,
+            #[cfg(feature = "e2e")]
+            commands::e2e_start_region_capture,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Pixels");
