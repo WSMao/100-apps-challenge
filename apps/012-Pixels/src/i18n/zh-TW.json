@@ -121,5 +121,9 @@
   "palette.empty": "尚無顏色，請用取色器取色。",
   "palette.copy": "複製 {value}",
   "palette.delete": "刪除 {color}",
-  "palette.deleteButton": "刪除"
+  "palette.deleteButton": "刪除",
+  "editor.blankTab": "按 {keys} 貼上圖片，或把圖片檔拖到這裡",
+  "tabs.new": "新分頁",
+  "import.noImage": "剪貼簿裡沒有圖片",
+  "import.unreadable": "無法讀取「{name}」，不是可用的圖片"
 }
