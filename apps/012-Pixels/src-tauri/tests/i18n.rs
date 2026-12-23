@@ -9,6 +9,12 @@ fn the_tray_menu_reads_the_web_side_tables() {
 }
 
 #[test]
+fn the_tray_menu_offers_the_whiteboard() {
+    assert!(TRAY_ITEMS.contains(&("whiteboard", "action.whiteboard")));
+    assert_eq!(text(Language::ZhTw, "action.whiteboard"), "螢幕白板");
+}
+
+#[test]
 fn every_tray_item_has_a_text_in_both_languages() {
     for (id, key) in TRAY_ITEMS {
         for language in [Language::ZhTw, Language::En] {

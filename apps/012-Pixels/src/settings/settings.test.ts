@@ -12,6 +12,7 @@ describe('parseSettings', () => {
         protractor: null,
         crosshair: null,
         colorPicker: null,
+        whiteboard: null,
       },
       destinationModifiers: { clipboard: 'ctrl', toolbar: 'alt' },
       saveFolder: null,

@@ -53,7 +53,7 @@ pub fn start_tool(app: &AppHandle, tool: Tool) {
 }
 
 fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
-    if windows::overlay_is_visible(app)? {
+    if windows::surface_is_up(app)? {
         return Ok(());
     }
     let point = cursor_on_desktop(app)?;
@@ -77,7 +77,7 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Freezes the screen under the cursor and tells the overlay what to do with it.
-/// Does nothing while the overlay is up.
+/// Does nothing while the overlay or whiteboard is up.
 fn freeze<T: Serialize + Clone>(
     app: &AppHandle,
     event: &str,
@@ -86,7 +86,7 @@ fn freeze<T: Serialize + Clone>(
     report(app, try_freeze(app, event, payload));
 }
 
-fn report(app: &AppHandle, outcome: Result<(), CaptureError>) {
+pub(super) fn report(app: &AppHandle, outcome: Result<(), CaptureError>) {
     match outcome {
         Ok(()) => {}
         // No overlay: the editor explains how to grant the permission instead.
@@ -107,7 +107,7 @@ fn try_freeze<T: Serialize + Clone>(
     event: &str,
     payload: impl FnOnce(Option<PixelPoint>) -> T,
 ) -> Result<(), CaptureError> {
-    if windows::overlay_is_visible(app)? {
+    if windows::surface_is_up(app)? {
         return Ok(());
     }
     let point = cursor_on_desktop(app)?;
@@ -116,7 +116,7 @@ fn try_freeze<T: Serialize + Clone>(
         let mut capture = capture.lock().map_err(|e| e.to_string())?;
         (capture.capture_at(point)?, capture.cursor())
     };
-    windows::place_overlay(app, screen)?;
+    windows::place(app, OVERLAY, screen)?;
     app.emit_to(OVERLAY, event, payload(cursor))
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -124,7 +124,7 @@ fn try_freeze<T: Serialize + Clone>(
 
 /// The cursor in the coordinate space of `ScreenInfo`. Tauri reports physical pixels;
 /// on macOS screens are laid out in points, scaled by the primary screen's factor.
-fn cursor_on_desktop(app: &AppHandle) -> Result<(i32, i32), String> {
+pub(super) fn cursor_on_desktop(app: &AppHandle) -> Result<(i32, i32), String> {
     // The synthetic screen has its own cursor, wherever the runner's mouse is.
     #[cfg(feature = "e2e")]
     if true {

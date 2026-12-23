@@ -37,6 +37,8 @@ export const FONT_SIZES = [16, 24, 32, 48, 72, 96];
 export const STRENGTHS = [8, DEFAULT_STRENGTH, 32, 64];
 
 interface Props {
+  /** The tools offered; all of them unless said otherwise. */
+  tools?: readonly Tool[];
   tool: Tool;
   onTool(tool: Tool): void;
   style: Style;
@@ -47,7 +49,7 @@ interface Props {
   onRedo: (() => void) | null;
 }
 
-export function Toolbar({ tool, onTool, style, onStyle, onDelete, onUndo, onRedo }: Props) {
+export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete, onUndo, onRedo }: Props) {
   const t = useT();
   const actions = [
     ['edit.delete', onDelete],
@@ -57,7 +59,7 @@ export function Toolbar({ tool, onTool, style, onStyle, onDelete, onUndo, onRedo
 
   return (
     <div className="toolbar" role="toolbar" aria-label={t('toolbar.annotate')}>
-      {TOOLS.map((value) => (
+      {tools.map((value) => (
         <button key={value} aria-pressed={tool === value} onClick={() => onTool(value)}>
           {t(`tool.${value}`)}
         </button>
@@ -84,12 +86,14 @@ export function Toolbar({ tool, onTool, style, onStyle, onDelete, onUndo, onRedo
         value={style.fontSize}
         onChange={(fontSize) => onStyle({ fontSize })}
       />
-      <NumberSelect
-        label={t('style.strength')}
-        options={STRENGTHS}
-        value={style.strength ?? DEFAULT_STRENGTH}
-        onChange={(strength) => onStyle({ strength })}
-      />
+      {tools.includes('mosaic') && (
+        <NumberSelect
+          label={t('style.strength')}
+          options={STRENGTHS}
+          value={style.strength ?? DEFAULT_STRENGTH}
+          onChange={(strength) => onStyle({ strength })}
+        />
+      )}
       {actions.map(([key, action]) => (
         <button key={key} disabled={!action} onClick={() => action?.()}>
           {t(key)}

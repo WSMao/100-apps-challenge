@@ -318,3 +318,50 @@ fn a_finished_capture_is_handed_over_once() {
     assert!(capture.take_result().is_some());
     assert!(capture.take_result().is_none());
 }
+
+/// The pixel a layer leaves alone.
+const CLEAR: Rgba<u8> = Rgba([0, 0, 0, 0]);
+
+#[test]
+fn a_whiteboard_is_composited_over_the_screen_it_was_opened_on() {
+    let mut service = CaptureService::new(FakeScreens);
+    let (screen, size) = service.open_whiteboard((-1, 3)).unwrap();
+    assert_eq!((screen, size), (LEFT, (10, 5)));
+
+    let mut layer = RgbaImage::from_pixel(10, 5, CLEAR);
+    layer.put_pixel(4, 2, Rgba([200, 100, 50, 255]));
+    layer.put_pixel(5, 2, Rgba([255, 255, 255, 51]));
+    // Another capture in between must not change which screen is read.
+    service.capture_screen((1, 1)).unwrap();
+    let image = service.composite_whiteboard(&layer).unwrap();
+
+    assert_eq!(image.dimensions(), (10, 5));
+    assert_eq!(image.get_pixel(0, 0).0, [0, 0, 2, 255]);
+    assert_eq!(image.get_pixel(4, 2).0, [200, 100, 50, 255]);
+    // A fifth of white over (5, 2, 2), as highlighter ink would be.
+    assert_eq!(image.get_pixel(5, 2).0, [55, 52, 52, 255]);
+}
+
+#[test]
+fn a_whiteboard_layer_is_stretched_to_the_captured_size() {
+    let mut service = CaptureService::new(FakeScreens);
+    let (_, size) = service.open_whiteboard((1, 1)).unwrap();
+    assert_eq!(size, (16, 12));
+
+    let layer = RgbaImage::from_pixel(8, 6, Rgba([9, 8, 7, 255]));
+    let image = service.composite_whiteboard(&layer).unwrap();
+
+    assert_eq!(image.dimensions(), (16, 12));
+    assert_eq!(image.get_pixel(15, 11).0, [9, 8, 7, 255]);
+}
+
+#[test]
+fn a_closed_whiteboard_cannot_be_composited() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.open_whiteboard((1, 1)).unwrap();
+    service.close_whiteboard();
+
+    assert!(service
+        .composite_whiteboard(&RgbaImage::from_pixel(16, 12, CLEAR))
+        .is_err());
+}

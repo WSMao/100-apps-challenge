@@ -16,6 +16,7 @@ export const ACTIONS = [
   'protractor',
   'crosshair',
   'colorPicker',
+  'whiteboard',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -56,6 +57,7 @@ export function defaultSettings(platform: Platform): Settings {
       protractor: null,
       crosshair: null,
       colorPicker: null,
+      whiteboard: null,
     },
     destinationModifiers: { clipboard: 'ctrl', toolbar: 'alt' },
     saveFolder: null,

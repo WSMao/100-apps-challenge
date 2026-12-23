@@ -6,7 +6,10 @@ use std::{collections::HashMap, sync::Mutex};
 use tauri::{plugin::TauriPlugin, AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-use super::capture::{self, Mode, Tool};
+use super::{
+    capture::{self, Mode, Tool},
+    whiteboard,
+};
 use crate::shortcuts::{register_all, Action, Bindings, Failure};
 
 /// The action behind each registered shortcut.
@@ -33,6 +36,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 Some(Action::Protractor) => capture::start_tool(app, Tool::Protractor),
                 Some(Action::Crosshair) => capture::start_tool(app, Tool::Crosshair),
                 Some(Action::ColorPicker) => capture::start_tool(app, Tool::Picker),
+                Some(Action::Whiteboard) => whiteboard::start(app),
                 None => {}
             }
         })

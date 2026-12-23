@@ -8,7 +8,7 @@ use tauri::{
 
 use super::{
     capture::{self, Mode, Tool},
-    editor, windows,
+    editor, whiteboard, windows,
 };
 use crate::i18n::{self, Language, TRAY_ITEMS};
 
@@ -51,6 +51,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "tool-protractor" => capture::start_tool(app, Tool::Protractor),
             "tool-crosshair" => capture::start_tool(app, Tool::Crosshair),
             "tool-picker" => capture::start_tool(app, Tool::Picker),
+            "whiteboard" => whiteboard::start(app),
             "open-editor" => windows::show_editor(app),
             "open-settings" => windows::show_settings(app),
             // Also the app menu's Quit: a menu handler hears every menu.
