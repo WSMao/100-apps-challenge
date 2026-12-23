@@ -1,0 +1,9 @@
+test-results/
+playwright-report/
+# 敏感檔案：環境變數與金鑰不入庫（範例檔除外）。
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key

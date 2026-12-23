@@ -1,0 +1,27 @@
+.home {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  font-family: system-ui, sans-serif;
+}
+.home h1 {
+  text-align: center;
+}
+.home nav {
+  display: grid;
+  gap: 0.75rem;
+}
+.home a {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem;
+  border: 1px solid #cbd5d1;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #14332a;
+  text-decoration: none;
+}
+.home a span {
+  font-size: 0.9rem;
+  color: #52665f;
+}

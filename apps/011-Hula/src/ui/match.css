@@ -1,0 +1,28 @@
+.setup { max-width: 24rem; height: 100%; overflow: auto; margin: 0 auto; padding: 1rem; text-align: center; user-select: none; }
+.setup h1 { margin: 0 0 0.75rem; font-size: 1.5rem; }
+.setup form {
+  display: grid; gap: 0.5rem; margin-bottom: 0.75rem; padding: 1rem;
+  border-radius: 0.75rem; background: #fffdf6; color: #23303a; text-align: left;
+}
+.setup label { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.setup input[type='number'], .setup select { font: inherit; width: 13rem; max-width: 60%; min-height: 2.25rem; }
+.setup input[type='checkbox'] { width: 1.5rem; height: 1.5rem; }
+.setup button {
+  font: inherit; font-weight: 700; min-height: 2.75rem; border: 0; border-radius: 0.5rem;
+  background: #1f5c4a; color: #fff; cursor: pointer;
+}
+.setup a { color: inherit; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .setup { max-width: 40rem; padding: 0.5rem; }
+  .setup h1 { margin-bottom: 0.5rem; font-size: 1.2rem; }
+  .setup form { grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
+  .setup button { grid-column: 1 / -1; }
+}
+
+.standings { margin: 0 auto 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.standings th, .standings td { padding: 3px 18px; text-align: right; }
+.standings tbody tr { border-top: 1px solid #ddd5bd; }
+.standings .mine { background: #ffe9a3; }
+.summary-actions { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.summary-actions a { color: #1f5c4a; font-weight: 700; }
+.countdown { font-weight: 700; font-variant-numeric: tabular-nums; color: #ffd35a; }
