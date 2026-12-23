@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>007-Invox Logo 設計提案 v2（以 Invox 字樣為核心）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Noto Sans TC", "PingFang TC", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .squircle {
+      border-radius: 22.5%;
+    }
+    .option-card {
+      transition: all 0.16s ease;
+    }
+    .option-card:hover {
+      transform: translateY(-1px);
+    }
+    .option-card.selected {
+      border-color: #0f172a;
+      box-shadow: 0 0 0 2px #0f172a;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div id="header-mini-icon" class="w-8 h-8 squircle overflow-hidden shadow-sm"></div>
+        <div>
+          <h1 class="text-sm font-bold tracking-tight text-slate-900">007-Invox — 字標核心 Logo 設計工作台</h1>
+          <p class="text-[11px] text-slate-500">以「Invox」字樣本身為視覺主角，每個維度提供 3 種方案，點擊自由混搭預覽</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="combo-badge" class="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 font-mono text-xs font-semibold text-slate-800"></span>
+        <button onclick="copySelection()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition active:scale-95">
+          複製方案代碼
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-5 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Left Column: 4 Modular Dimensions (3 options each) -->
+    <section class="lg:col-span-7 space-y-6">
+      <!-- Part 1: Invox Wordmark Motif -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <div class="flex items-center justify-between mb-3.5">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Part 1 · Invox 字樣核心創意</span>
+            <h2 class="text-sm font-bold text-slate-900 mt-0.5">選擇字母視覺亮點（Wordmark Motif）</h2>
+          </div>
+          <span class="text-[11px] text-slate-400">3 種方案</span>
+        </div>
+        <div id="motif-options" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Part 2: Casing & Typography Feel -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <div class="flex items-center justify-between mb-3.5">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Part 2 · 字體大小寫與比例</span>
+            <h2 class="text-sm font-bold text-slate-900 mt-0.5">選擇字標風格（Casing &amp; Weight）</h2>
+          </div>
+          <span class="text-[11px] text-slate-400">3 種方案</span>
+        </div>
+        <div id="casing-options" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Part 3: Color Palette -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <div class="flex items-center justify-between mb-3.5">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Part 3 · 品牌配色</span>
+            <h2 class="text-sm font-bold text-slate-900 mt-0.5">選擇色彩系統（Color Palette）</h2>
+          </div>
+          <span class="text-[11px] text-slate-400">3 種方案</span>
+        </div>
+        <div id="palette-options" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Part 4: App Icon Composition -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <div class="flex items-center justify-between mb-3.5">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Part 4 · iOS App Icon 構圖</span>
+            <h2 class="text-sm font-bold text-slate-900 mt-0.5">選擇方形圖示排版（App Icon Layout）</h2>
+          </div>
+          <span class="text-[11px] text-slate-400">3 種方案</span>
+        </div>
+        <div id="iconlayout-options" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Live Previews -->
+    <aside class="lg:col-span-5 space-y-5 lg:sticky lg:top-20 self-start">
+      <!-- Hero Wordmark + App Icon Showcase -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">主視覺字標即時預覽</h3>
+          <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+            <button id="bg-light-btn" onclick="setPreviewBg('light')" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm">淺色背景</button>
+            <button id="bg-dark-btn" onclick="setPreviewBg('dark')" class="px-2.5 py-1 rounded-md text-slate-500">深色背景</button>
+          </div>
+        </div>
+
+        <!-- Primary Full Wordmark Stage -->
+        <div id="hero-wordmark-stage" class="rounded-2xl border border-slate-200 py-8 px-5 flex flex-col items-center justify-center gap-5 transition-colors bg-white">
+          <div id="hero-wordmark-svg" class="w-full max-w-[290px]"></div>
+          <div id="hero-tagline" class="text-[11px] tracking-[0.2em] text-slate-400 font-medium">SMART INVOICE SCANNER</div>
+        </div>
+
+        <!-- App Icon + Multi-size Check -->
+        <div>
+          <div class="text-[11px] font-semibold text-slate-500 mb-2.5">衍生 iOS App Icon 與多尺寸清晰度</div>
+          <div class="flex items-end justify-around rounded-xl bg-slate-50 border border-slate-200 py-4 px-3">
+            <div class="flex flex-col items-center gap-1.5">
+              <div id="size-80" class="w-20 h-20 squircle overflow-hidden shadow-lg"></div>
+              <span class="text-[10px] font-mono text-slate-400">主圖示</span>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <div id="size-56" class="w-14 h-14 squircle overflow-hidden shadow-md"></div>
+              <span class="text-[10px] font-mono text-slate-400">60pt 桌面</span>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <div id="size-40" class="w-10 h-10 squircle overflow-hidden shadow"></div>
+              <span class="text-[10px] font-mono text-slate-400">40pt 搜尋</span>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <div id="size-29" class="w-[29px] h-[29px] squircle overflow-hidden shadow-sm"></div>
+              <span class="text-[10px] font-mono text-slate-400">29pt 設定</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Real-World Contexts -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- iOS Home Screen -->
+        <div class="rounded-2xl border border-slate-200 overflow-hidden bg-gradient-to-br from-slate-800 via-slate-900 to-emerald-950 p-4 text-white">
+          <div class="text-[10px] font-semibold text-white/60 mb-3 flex items-center justify-between">
+            <span>iOS 主畫面實景</span>
+            <span>9:41</span>
+          </div>
+          <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-12 h-12 squircle bg-gradient-to-b from-amber-300 to-amber-400 flex items-center justify-center shadow">
+                <div class="w-7 h-7 rounded bg-white/95"></div>
+              </div>
+              <span class="text-[10px] text-white/80">備忘錄</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-12 h-12 squircle bg-emerald-600 flex items-center justify-center shadow">
+                <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 9v12"/></svg>
+              </div>
+              <span class="text-[10px] text-white/80">試算表</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <div id="ios-home-icon" class="w-12 h-12 squircle overflow-hidden shadow-lg ring-1 ring-white/15"></div>
+              <span class="text-[10px] font-semibold text-white">Invox</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-12 h-12 squircle bg-sky-500 flex items-center justify-center shadow">
+                <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M4 8l8 5 8-5"/></svg>
+              </div>
+              <span class="text-[10px] text-white/80">郵件</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-12 h-12 squircle bg-slate-200 flex items-center justify-center shadow">
+                <svg class="w-6 h-6 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3M4.9 19.1l2.1-2.1m10-10l2.1-2.1"/></svg>
+              </div>
+              <span class="text-[10px] text-white/80">設定</span>
+            </div>
+            <div class="flex flex-col items-center gap-1">
+              <div class="w-12 h-12 squircle bg-white flex flex-col items-center justify-center shadow text-slate-900">
+                <span class="text-[8px] font-bold text-red-500 leading-none">週日</span>
+                <span class="text-base font-bold leading-tight">20</span>
+              </div>
+              <span class="text-[10px] text-white/80">行事曆</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- App Login Screen Preview -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-between">
+          <div class="w-full text-[10px] font-semibold text-slate-400">App 登入頁實景</div>
+          <div class="my-5 flex flex-col items-center gap-3 text-center w-full">
+            <div id="login-wordmark-svg" class="w-36"></div>
+            <div class="text-[10px] text-slate-400">發票掃描・核對・歸檔</div>
+          </div>
+          <div class="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-[10px] font-semibold text-center">
+            使用 Google 帳號登入
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Presets -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4">
+        <div class="text-[11px] font-bold text-slate-700 mb-2.5">推薦字標組合（一鍵切換）</div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="applyPreset('X','title','obsidian','full')" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-900 text-[11px] font-medium text-slate-700">
+            推薦 1：核可勾 X · Invox · 曜石黑
+          </button>
+          <button onclick="applyPreset('O','lower','minimal','ix')" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-900 text-[11px] font-medium text-slate-700">
+            推薦 2：對焦框 o · invox · 極簡白
+          </button>
+          <button onclick="applyPreset('I','upper','emerald','stacked')" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-slate-900 text-[11px] font-medium text-slate-700">
+            推薦 3：掃描線 I · INVOX · 翡翠綠
+          </button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-2xl z-50"></div>
+
+  <script>
+    const state = {
+      motif: 'O',          // 'X' | 'I' | 'O'
+      casing: 'title',     // 'title' (Invox) | 'lower' (invox) | 'upper' (INVOX)
+      palette: 'obsidian', // 'minimal' | 'obsidian' | 'emerald'
+      iconLayout: 'full',  // 'full' | 'stacked' | 'ix'
+      previewBg: 'light'
+    };
+
+    const MOTIFS = [
+      {
+        id: 'X',
+        code: '創意 A',
+        name: 'X 化為「核可掃描勾」',
+        desc: '尾端字母 X 的一筆化為翡翠綠核可折勾，兼具精準交錯與「已核對」意象。'
+      },
+      {
+        id: 'I',
+        code: '創意 B',
+        name: 'I 結合「雷射掃描線」',
+        desc: '首字母 I 化為俐落掃描軸心，橫穿一道翡翠綠光束，極簡科技感最強。'
+      },
+      {
+        id: 'O',
+        code: '創意 C',
+        name: 'O 化為「對焦取景框」',
+        desc: '中央字母 O 改為圓角掃描取景框＋綠點焦心，視覺重心穩重且極具記憶點。'
+      }
+    ];
+
+    const CASINGS = [
+      { id: 'title', code: '字型 1', label: 'Invox', name: '現代標準 Invox', desc: '首字大寫，平衡商務專業與軟體親和力。' },
+      { id: 'lower', code: '字型 2', label: 'invox', name: '極簡小寫 invox', desc: '全小寫現代 SaaS 風格，節奏流暢輕盈。' },
+      { id: 'upper', code: '字型 3', label: 'INVOX', name: '商務全大寫 INVOX', desc: '全大寫寬字距，沉穩財會與企業工具質感。' }
+    ];
+
+    const PALETTES = [
+      {
+        id: 'minimal',
+        code: '配色 1',
+        name: '極簡商務白',
+        desc: '純白底＋墨黑字標＋翡翠綠核心亮點。',
+        bg1: '#FFFFFF', bg2: '#F1F5F9',
+        fg: '#0F172A', accent: '#10B981',
+        isLight: true
+      },
+      {
+        id: 'obsidian',
+        code: '配色 2',
+        name: '深岩曜石黑',
+        desc: '曜石黑漸層底＋純白字標＋亮翡翠綠亮點。',
+        bg1: '#1E293B', bg2: '#0F172A',
+        fg: '#FFFFFF', accent: '#34D399',
+        isLight: false
+      },
+      {
+        id: 'emerald',
+        code: '配色 3',
+        name: '現代翡翠綠',
+        desc: '商務翡翠綠漸層底＋純白字標＋薄荷綠亮點。',
+        bg1: '#10B981', bg2: '#047857',
+        fg: '#FFFFFF', accent: '#A7F3D0',
+        isLight: false
+      }
+    ];
+
+    const ICON_LAYOUTS = [
+      { id: 'full', code: '構圖 1', name: '完整 Invox 單行', desc: '直接呈現完整 Invox 字標，桌面上辨識品牌名最直覺。' },
+      { id: 'stacked', code: '構圖 2', name: '雙行放大 IN / VOX', desc: '上下兩行填滿方形圖示，字體更大、小尺寸依然超清晰。' },
+      { id: 'ix', code: '構圖 3', name: '精簡縮寫 Ix 徽章', desc: '保留 Invox 核心字首字尾與創意筆畫，最俐落耐看。' }
+    ];
+
+    function getPalette(id) {
+      return PALETTES.find(p => p.id === id) || PALETTES[0];
+    }
+
+    // Renders clean geometric vector wordmark "Invox" / "invox" / "INVOX"
+    // with the chosen letter motif integrated directly into the typography!
+    function renderWordmarkSvg(motif, casing, fgColor, accentColor) {
+      const upper = casing === 'upper';
+      const lower = casing === 'lower';
+      const letters = upper
+        ? ['I', 'N', 'V', 'O', 'X']
+        : lower
+          ? ['i', 'n', 'v', 'o', 'x']
+          : ['I', 'n', 'v', 'o', 'x'];
+
+      // Custom SVG for each motif replacing the hero letter with crafted vector geometry
+      if (motif === 'X') {
+        const prefix = letters.slice(0, 4).join('');
+        const xStart = upper ? 240 : (lower ? 206 : 216);
+        const fontSize = upper ? 68 : 74;
+        const letterSpacing = upper ? '6' : '-1.5';
+        return `
+          <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" class="w-full h-auto block">
+            <text x="${xStart - 6}" y="70" text-anchor="end" fill="${fgColor}"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+              font-size="${fontSize}" font-weight="800" letter-spacing="${letterSpacing}">${prefix}</text>
+            <!-- Crafted Scan-Check "X" -->
+            <g transform="translate(${xStart}, ${upper ? 20 : 25})">
+              <!-- Down-right stroke (subtle split for scan feel) -->
+              <path d="M4 6 L22 26" stroke="${fgColor}" stroke-width="11" stroke-linecap="round"/>
+              <path d="M32 37 L46 52" stroke="${fgColor}" stroke-width="11" stroke-linecap="round"/>
+              <!-- Up-right emerald verification checkmark-slash -->
+              <path d="M2 46 L16 55 L52 4" fill="none" stroke="${accentColor}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+          </svg>
+        `;
+      }
+
+      if (motif === 'I') {
+        const suffix = letters.slice(1).join('');
+        const fontSize = upper ? 68 : 74;
+        const letterSpacing = upper ? '6' : '-1.5';
+        const suffixX = upper ? 76 : 68;
+        return `
+          <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" class="w-full h-auto block">
+            <!-- Crafted Viewfinder + Scan-Beam "I" -->
+            <g transform="translate(18, 12)">
+              <!-- Top & bottom scan brackets -->
+              <path d="M4 16 V6 H16" fill="none" stroke="${accentColor}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M36 56 V66 H24" fill="none" stroke="${accentColor}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              <!-- Geometric I stem -->
+              <rect x="14" y="12" width="12" height="48" rx="5" fill="${fgColor}"/>
+              <!-- Horizontal emerald laser scan beam -->
+              <rect x="0" y="32" width="40" height="7" rx="3.5" fill="${accentColor}"/>
+            </g>
+            <text x="${suffixX}" y="70" fill="${fgColor}"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+              font-size="${fontSize}" font-weight="800" letter-spacing="${letterSpacing}">${suffix}</text>
+          </svg>
+        `;
+      }
+
+      // Motif 'O': Aperture Viewfinder "O" with emerald focus dot
+      const leftPart = letters.slice(0, 3).join('');
+      const rightPart = letters[4];
+      const fontSize = upper ? 66 : 74;
+      const letterSpacing = upper ? '5' : '-1.5';
+      const oX = upper ? 180 : (lower ? 156 : 164);
+      const oY = upper ? 22 : 27;
+      const oSize = upper ? 48 : 44;
+      const rightX = oX + oSize + 10;
+      return `
+        <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" class="w-full h-auto block">
+          <text x="${oX - 8}" y="70" text-anchor="end" fill="${fgColor}"
+            font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+            font-size="${fontSize}" font-weight="800" letter-spacing="${letterSpacing}">${leftPart}</text>
+          <!-- Crafted Viewfinder Square-Rounded "O" -->
+          <g transform="translate(${oX}, ${oY})">
+            <path d="M0 14 V6 A6 6 0 0 1 6 0 H15" fill="none" stroke="${fgColor}" stroke-width="8.5" stroke-linecap="round"/>
+            <path d="M${oSize - 15} 0 H${oSize - 6} A6 6 0 0 1 ${oSize} 6 V14" fill="none" stroke="${fgColor}" stroke-width="8.5" stroke-linecap="round"/>
+            <path d="M0 ${oSize - 14} V${oSize - 6} A6 6 0 0 0 6 ${oSize} H15" fill="none" stroke="${fgColor}" stroke-width="8.5" stroke-linecap="round"/>
+            <path d="M${oSize - 15} ${oSize} H${oSize - 6} A6 6 0 0 0 ${oSize} ${oSize - 6} V${oSize - 14}" fill="none" stroke="${fgColor}" stroke-width="8.5" stroke-linecap="round"/>
+            <circle cx="${oSize / 2}" cy="${oSize / 2}" r="7.5" fill="${accentColor}"/>
+          </g>
+          <text x="${rightX}" y="70" fill="${fgColor}"
+            font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+            font-size="${fontSize}" font-weight="800" letter-spacing="${letterSpacing}">${rightPart}</text>
+        </svg>
+      `;
+    }
+
+    // Renders the square iOS App Icon derived directly from the Invox wordmark
+    function renderAppIconSvg(motif, casing, paletteId, iconLayout, uid = 'ic') {
+      const p = getPalette(paletteId);
+      const border = p.isLight
+        ? `<rect x="2" y="2" width="196" height="196" rx="44" fill="none" stroke="#E2E8F0" stroke-width="4"/>`
+        : '';
+
+      let inner = '';
+      if (iconLayout === 'full') {
+        // Full Invox wordmark centered inside the squircle
+        const wm = renderWordmarkSvg(motif, casing, p.fg, p.accent)
+          .replace(/<svg[^>]*>/, '')
+          .replace(/<\/svg>/, '');
+        inner = `
+          <g transform="translate(12, 73) scale(0.55)">
+            ${wm}
+          </g>
+          <rect x="64" y="136" width="72" height="5" rx="2.5" fill="${p.accent}" opacity="0.85"/>
+        `;
+      } else if (iconLayout === 'stacked') {
+        // Bold 2-line typographic lockup: IN / VOX (or inv / ox)
+        const upper = casing === 'upper';
+        const lower = casing === 'lower';
+        const topWord = upper ? 'IN' : (lower ? 'inv' : 'Inv');
+        const botLeft = upper ? 'VO' : 'o';
+        if (motif === 'X') {
+          inner = `
+            <text x="100" y="88" text-anchor="middle" fill="${p.fg}"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+              font-size="${upper ? 58 : 54}" font-weight="800" letter-spacing="${upper ? 6 : -1}">${topWord}</text>
+            <g transform="translate(${upper ? 30 : 54}, 102)">
+              <text x="${upper ? 84 : 38}" y="52" text-anchor="end" fill="${p.fg}"
+                font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+                font-size="${upper ? 58 : 54}" font-weight="800" letter-spacing="${upper ? 4 : -1}">${botLeft}</text>
+              <g transform="translate(${upper ? 90 : 44}, 11)">
+                <path d="M4 4 L18 20" stroke="${p.fg}" stroke-width="9" stroke-linecap="round"/>
+                <path d="M26 30 L38 42" stroke="${p.fg}" stroke-width="9" stroke-linecap="round"/>
+                <path d="M2 37 L14 45 L42 3" fill="none" stroke="${p.accent}" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+            </g>
+          `;
+        } else if (motif === 'I') {
+          const line1Rest = upper ? 'N' : (lower ? 'nv' : 'nv');
+          const line2 = upper ? 'VOX' : 'ox';
+          inner = `
+            <g transform="translate(${upper ? 46 : 36}, 34)">
+              <rect x="10" y="6" width="11" height="44" rx="4.5" fill="${p.fg}"/>
+              <rect x="0" y="24" width="31" height="6.5" rx="3" fill="${p.accent}"/>
+              <text x="42" y="48" fill="${p.fg}"
+                font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+                font-size="${upper ? 56 : 52}" font-weight="800">${line1Rest}</text>
+            </g>
+            <text x="100" y="152" text-anchor="middle" fill="${p.fg}"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+              font-size="${upper ? 56 : 54}" font-weight="800" letter-spacing="${upper ? 6 : 0}">${line2}</text>
+          `;
+        } else {
+          // Stacked with Aperture O
+          const line1 = upper ? 'IN' : (lower ? 'inv' : 'Inv');
+          inner = `
+            <text x="100" y="84" text-anchor="middle" fill="${p.fg}"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+              font-size="${upper ? 56 : 52}" font-weight="800" letter-spacing="${upper ? 6 : -1}">${line1}</text>
+            <g transform="translate(${upper ? 26 : 50}, 102)">
+              ${upper ? `<text x="36" y="46" text-anchor="end" fill="${p.fg}" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="54" font-weight="800">V</text>` : ''}
+              <g transform="translate(${upper ? 46 : 6}, 6)">
+                <path d="M0 12 V5 A5 5 0 0 1 5 0 H13" fill="none" stroke="${p.fg}" stroke-width="7.5" stroke-linecap="round"/>
+                <path d="M27 0 H35 A5 5 0 0 1 40 5 V12" fill="none" stroke="${p.fg}" stroke-width="7.5" stroke-linecap="round"/>
+                <path d="M0 28 V35 A5 5 0 0 0 5 40 H13" fill="none" stroke="${p.fg}" stroke-width="7.5" stroke-linecap="round"/>
+                <path d="M27 40 H35 A5 5 0 0 0 40 35 V28" fill="none" stroke="${p.fg}" stroke-width="7.5" stroke-linecap="round"/>
+                <circle cx="20" cy="20" r="6.5" fill="${p.accent}"/>
+              </g>
+              <text x="${upper ? 96 : 56}" y="46" fill="${p.fg}"
+                font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+                font-size="${upper ? 54 : 52}" font-weight="800">${upper ? 'X' : 'x'}</text>
+            </g>
+          `;
+        }
+      } else {
+        // Monogram 'Ix' badge carrying the exact chosen motif
+        if (motif === 'X') {
+          inner = `
+            <rect x="44" y="54" width="22" height="92" rx="9" fill="${p.fg}"/>
+            <g transform="translate(86, 56)">
+              <path d="M6 10 L32 38" stroke="${p.fg}" stroke-width="16" stroke-linecap="round"/>
+              <path d="M46 54 L66 78" stroke="${p.fg}" stroke-width="16" stroke-linecap="round"/>
+              <path d="M4 68 L26 82 L74 8" fill="none" stroke="${p.accent}" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+          `;
+        } else if (motif === 'I') {
+          inner = `
+            <g transform="translate(36, 44)">
+              <path d="M6 22 V6 H24" fill="none" stroke="${p.accent}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M52 90 V106 H34" fill="none" stroke="${p.accent}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="20" y="16" width="18" height="80" rx="7" fill="${p.fg}"/>
+              <rect x="0" y="50" width="58" height="11" rx="5.5" fill="${p.accent}"/>
+            </g>
+            <text x="106" y="138" fill="${p.fg}"
+              font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif"
+              font-size="88" font-weight="800">${casing === 'upper' ? 'X' : 'x'}</text>
+          `;
+        } else {
+          // Monogram "Io" / Aperture O
+          inner = `
+            <rect x="38" y="56" width="20" height="88" rx="8" fill="${p.fg}"/>
+            <g transform="translate(76, 58)">
+              <path d="M0 24 V10 A10 10 0 0 1 10 0 H26" fill="none" stroke="${p.fg}" stroke-width="13" stroke-linecap="round"/>
+              <path d="M58 0 H74 A10 10 0 0 1 84 10 V24" fill="none" stroke="${p.fg}" stroke-width="13" stroke-linecap="round"/>
+              <path d="M0 60 V74 A10 10 0 0 0 10 84 H26" fill="none" stroke="${p.fg}" stroke-width="13" stroke-linecap="round"/>
+              <path d="M58 84 H74 A10 10 0 0 0 84 74 V60" fill="none" stroke="${p.fg}" stroke-width="13" stroke-linecap="round"/>
+              <circle cx="42" cy="42" r="13" fill="${p.accent}"/>
+            </g>
+          `;
+        }
+      }
+
+      return `
+        <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" class="w-full h-full block">
+          <defs>
+            <linearGradient id="bg-${uid}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="${p.bg1}"/>
+              <stop offset="100%" stop-color="${p.bg2}"/>
+            </linearGradient>
+            <linearGradient id="gloss-${uid}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="${p.isLight ? '0.4' : '0.14'}"/>
+              <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="200" height="200" fill="url(#bg-${uid})"/>
+          <rect x="0" y="0" width="200" height="200" fill="url(#gloss-${uid})"/>
+          ${inner}
+          ${border}
+        </svg>
+      `;
+    }
+
+    function renderOptions() {
+      const p = getPalette(state.palette);
+      const optFg = '#0F172A';
+      const optAccent = '#10B981';
+
+      // Part 1: Motifs
+      document.getElementById('motif-options').innerHTML = MOTIFS.map(m => `
+        <button onclick="selectOption('motif','${m.id}')" class="option-card text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col gap-2.5 ${state.motif === m.id ? 'selected' : ''}">
+          <div class="flex items-center justify-between w-full">
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${state.motif === m.id ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-600'}">${m.code}</span>
+          </div>
+          <div class="w-full py-2 px-1 rounded-lg bg-white border border-slate-100">
+            ${renderWordmarkSvg(m.id, state.casing, optFg, optAccent)}
+          </div>
+          <div>
+            <div class="text-xs font-bold text-slate-900">${m.name}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">${m.desc}</div>
+          </div>
+        </button>
+      `).join('');
+
+      // Part 2: Casing
+      document.getElementById('casing-options').innerHTML = CASINGS.map(c => `
+        <button onclick="selectOption('casing','${c.id}')" class="option-card text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col gap-2.5 ${state.casing === c.id ? 'selected' : ''}">
+          <div class="flex items-center justify-between w-full">
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${state.casing === c.id ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-600'}">${c.code}</span>
+          </div>
+          <div class="w-full py-2 px-1 rounded-lg bg-white border border-slate-100">
+            ${renderWordmarkSvg(state.motif, c.id, optFg, optAccent)}
+          </div>
+          <div>
+            <div class="text-xs font-bold text-slate-900">${c.name}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">${c.desc}</div>
+          </div>
+        </button>
+      `).join('');
+
+      // Part 3: Palettes
+      document.getElementById('palette-options').innerHTML = PALETTES.map(pal => `
+        <button onclick="selectOption('palette','${pal.id}')" class="option-card text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col gap-2.5 ${state.palette === pal.id ? 'selected' : ''}">
+          <div class="flex items-center justify-between w-full">
+            <div class="w-12 h-12 squircle overflow-hidden shadow-sm">${renderAppIconSvg(state.motif, state.casing, pal.id, state.iconLayout, 'p-' + pal.id)}</div>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${state.palette === pal.id ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-600'}">${pal.code}</span>
+          </div>
+          <div>
+            <div class="text-xs font-bold text-slate-900">${pal.name}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">${pal.desc}</div>
+          </div>
+        </button>
+      `).join('');
+
+      // Part 4: Icon Layouts
+      document.getElementById('iconlayout-options').innerHTML = ICON_LAYOUTS.map(l => `
+        <button onclick="selectOption('iconLayout','${l.id}')" class="option-card text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col gap-2.5 ${state.iconLayout === l.id ? 'selected' : ''}">
+          <div class="flex items-center justify-between w-full">
+            <div class="w-12 h-12 squircle overflow-hidden shadow-sm">${renderAppIconSvg(state.motif, state.casing, state.palette, l.id, 'l-' + l.id)}</div>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${state.iconLayout === l.id ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-600'}">${l.code}</span>
+          </div>
+          <div>
+            <div class="text-xs font-bold text-slate-900">${l.name}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">${l.desc}</div>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function renderPreviews() {
+      const m = MOTIFS.find(x => x.id === state.motif);
+      const c = CASINGS.find(x => x.id === state.casing);
+      const p = getPalette(state.palette);
+      const l = ICON_LAYOUTS.find(x => x.id === state.iconLayout);
+
+      document.getElementById('combo-badge').textContent = `${m.code} · ${c.code} · ${p.code} · ${l.code}`;
+      document.getElementById('header-mini-icon').innerHTML = renderAppIconSvg(state.motif, state.casing, state.palette, state.iconLayout, 'hdr');
+
+      const darkBg = state.previewBg === 'dark';
+      const stage = document.getElementById('hero-wordmark-stage');
+      stage.className = `rounded-2xl border py-8 px-5 flex flex-col items-center justify-center gap-4 transition-colors ${darkBg ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`;
+      document.getElementById('hero-wordmark-svg').innerHTML = renderWordmarkSvg(
+        state.motif,
+        state.casing,
+        darkBg ? '#FFFFFF' : '#0F172A',
+        darkBg ? '#34D399' : '#10B981'
+      );
+
+      document.getElementById('size-80').innerHTML = renderAppIconSvg(state.motif, state.casing, state.palette, state.iconLayout, 's80');
+      document.getElementById('size-56').innerHTML = renderAppIconSvg(state.motif, state.casing, state.palette, state.iconLayout, 's56');
+      document.getElementById('size-40').innerHTML = renderAppIconSvg(state.motif, state.casing, state.palette, state.iconLayout, 's40');
+      document.getElementById('size-29').innerHTML = renderAppIconSvg(state.motif, state.casing, state.palette, state.iconLayout, 's29');
+
+      document.getElementById('ios-home-icon').innerHTML = renderAppIconSvg(state.motif, state.casing, state.palette, state.iconLayout, 'home');
+      document.getElementById('login-wordmark-svg').innerHTML = renderWordmarkSvg(state.motif, state.casing, '#0F172A', '#10B981');
+    }
+
+    function selectOption(key, value) {
+      state[key] = value;
+      renderAll();
+    }
+
+    function applyPreset(motif, casing, palette, iconLayout) {
+      state.motif = motif;
+      state.casing = casing;
+      state.palette = palette;
+      state.iconLayout = iconLayout;
+      renderAll();
+    }
+
+    function setPreviewBg(mode) {
+      state.previewBg = mode;
+      document.getElementById('bg-light-btn').className = mode === 'light'
+        ? 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm'
+        : 'px-2.5 py-1 rounded-md text-slate-500';
+      document.getElementById('bg-dark-btn').className = mode === 'dark'
+        ? 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm'
+        : 'px-2.5 py-1 rounded-md text-slate-500';
+      renderPreviews();
+    }
+
+    function copySelection() {
+      const code = document.getElementById('combo-badge').textContent;
+      navigator.clipboard?.writeText(code).catch(() => {});
+      const toast = document.getElementById('toast');
+      toast.textContent = `已複製方案：${code}`;
+      toast.classList.remove('hidden');
+      clearTimeout(window._t);
+      window._t = setTimeout(() => toast.classList.add('hidden'), 1800);
+    }
+
+    function renderAll() {
+      renderOptions();
+      renderPreviews();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
