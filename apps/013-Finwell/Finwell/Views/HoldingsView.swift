@@ -15,6 +15,10 @@ struct HoldingsView: View {
                 Section {
                     LabeledContent("持股成本", value: held.reduce(0) { $0 + $1.cost }.money)
                     LabeledContent("已實現損益") { ProfitText(value: holdings.reduce(0) { $0 + $1.realizedProfit }) }
+                    let dividends = holdings.reduce(0) { $0 + $1.dividendIncome }
+                    if dividends != 0 {
+                        LabeledContent("股利收入") { ProfitText(value: dividends) }
+                    }
                 }
                 .listRowBackground(Theme.card)
             }
@@ -69,22 +73,33 @@ struct HoldingDetailView: View {
     @Environment(AppModel.self) private var model
     let holdingID: Holding.ID
     @State private var adding = false
+    @State private var addingAction = false
 
     var body: some View {
         let holding = model.ledger.holdings().first { $0.id == holdingID }
         let trades = model.ledger.trades
             .filter { trade in trade.symbol == holding?.symbol && trade.market == holding?.market }
             .sorted { $0.date > $1.date }
+        let actions = model.ledger.stockActions
+            .filter { action in action.symbol == holding?.symbol && action.market == holding?.market }
+            .sorted { $0.date > $1.date }
         List {
             if let holding {
                 Section {
-                    LabeledContent("股數", value: holding.shares.money)
-                    LabeledContent("平均成本", value: holding.averageCost.money)
+                    LabeledContent("股數") { Text(holding.shares.money).accessibilityIdentifier("holdingShares") }
+                    LabeledContent("平均成本") { Text(holding.averageCost.money).accessibilityIdentifier("holdingAverageCost") }
                     LabeledContent("持股成本", value: holding.cost.money)
                     HStack {
                         Text("已實現損益")
                         Spacer()
                         ProfitText(value: holding.realizedProfit).accessibilityIdentifier("realizedProfit")
+                    }
+                    if holding.dividendIncome != 0 {
+                        HStack {
+                            Text("股利收入")
+                            Spacer()
+                            ProfitText(value: holding.dividendIncome).accessibilityIdentifier("dividendIncome")
+                        }
                     }
                     if holding.oversoldShares > 0 { OversoldWarning(shares: holding.oversoldShares) }
                 }
@@ -94,13 +109,26 @@ struct HoldingDetailView: View {
                     ForEach(trades) { TradeRow(trade: $0) }
                 }
                 .listRowBackground(Theme.card)
+
+                if !actions.isEmpty {
+                    Section("股利與分割") {
+                        ForEach(actions) { StockActionRow(action: $0) }
+                    }
+                    .listRowBackground(Theme.card)
+                }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle(holding?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("新增買賣", systemImage: "plus") { adding = true } }
+        .toolbar {
+            Button("新增股利或分割", systemImage: "gift") { addingAction = true }
+            Button("新增買賣", systemImage: "plus") { adding = true }
+        }
+        .sheet(isPresented: $addingAction) {
+            if let holding { StockActionForm(market: holding.market, symbol: holding.symbol) }
+        }
         .sheet(isPresented: $adding) { TradeForm(symbol: holding?.symbol ?? "", name: holding?.name ?? "") }
     }
 }
@@ -227,15 +255,8 @@ struct TradeForm: View {
 
     /// 欄位都讀得懂時的買賣內容；手續費與稅留空是 0。
     private var trade: StockTrade? {
-        func number(_ text: String) -> Decimal? {
-            let plain = text.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
-            if plain.isEmpty { return 0 }
-            // `Decimal(string:)` 會接受後面帶雜字的字串，先用 `Double` 擋掉。
-            guard Double(plain) != nil else { return nil }
-            return Decimal(string: plain, locale: Locale(identifier: "en_US_POSIX"))
-        }
-        guard let accountID = selectedAccountID, let shares = number(shares), let price = number(price),
-              let fee = number(fee), let tax = number(tax) else { return nil }
+        guard let accountID = selectedAccountID, let shares = Decimal(formText: shares), let price = Decimal(formText: price),
+              let fee = Decimal(formText: fee), let tax = Decimal(formText: tax) else { return nil }
         var trade = StockTrade(side: side, market: editing?.market ?? .taiwan, symbol: symbol, shares: shares,
                                price: price, fee: fee, tax: tax, date: date, accountID: accountID)
         trade.name = name.trimmingCharacters(in: .whitespaces)
@@ -261,7 +282,7 @@ struct TradeForm: View {
     }
 }
 
-private struct ProfitText: View {
+struct ProfitText: View {
     let value: Decimal
 
     var body: some View {
@@ -294,6 +315,15 @@ extension TradeSide {
     }
 }
 
-private extension Decimal {
+extension Decimal {
+    /// 表單欄位的數字；留空是 0，看不懂是 nil。
+    init?(formText text: String) {
+        let plain = text.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
+        // `Decimal(string:)` 會接受後面帶雜字的字串，先用 `Double` 擋掉。
+        guard plain.isEmpty || Double(plain) != nil,
+              let value = Decimal(string: plain.isEmpty ? "0" : plain, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        self = value
+    }
+
     var signedMoney: String { (self > 0 ? "+" : "") + money }
 }
