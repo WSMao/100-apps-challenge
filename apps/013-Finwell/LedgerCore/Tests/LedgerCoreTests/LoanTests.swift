@@ -140,4 +140,12 @@ final class LoanTests: XCTestCase {
         XCTAssertEqual(rows.map(\.categoryName), ["借入"])
         XCTAssertEqual(rows.map(\.title), ["借入：阿華"])
     }
+
+    /// 表單讓使用者挑已用過的對象，避免打錯字分成兩個人。
+    func testKnownCounterpartiesAreListedOnceMostRecentFirst() {
+        var old = loan(.advance, 1, "老王")
+        old.date = date.addingTimeInterval(-86400)
+        let ledger = Ledger(records: [old, loan(.borrow, 1, "阿華"), loan(.repay, 1, "阿華")])
+        XCTAssertEqual(ledger.counterparties, ["阿華", "老王"])
+    }
 }

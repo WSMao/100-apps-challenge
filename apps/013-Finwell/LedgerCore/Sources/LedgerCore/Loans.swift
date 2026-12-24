@@ -115,3 +115,11 @@ extension Ledger {
         return record
     }
 }
+
+extension Ledger {
+    /// 用過的對象，最近記過的在前。
+    public var counterparties: [String] {
+        var seen = Set<String>()
+        return records.sorted { $0.date > $1.date }.compactMap(\.loan?.counterparty).filter { seen.insert($0).inserted }
+    }
+}

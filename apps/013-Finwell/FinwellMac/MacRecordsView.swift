@@ -45,7 +45,7 @@ struct MacRecordsView: View {
             TableColumn("金額", value: \.amount) { row in
                 Text(row.amount.money)
                     .monospacedDigit()
-                    .foregroundStyle(Theme.color(for: row.record.kind))
+                    .foregroundStyle(Theme.color(for: row.record))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .accessibilityIdentifier("recordAmount")
             }
