@@ -99,3 +99,27 @@ public struct AmountKeypad: Equatable, Sendable {
         return NSDecimalNumber(decimal: rounded).stringValue
     }
 }
+
+extension AmountKeypad {
+    /// 用實體鍵盤打出的算式。畫面鍵盤會默默忽略的輸入（多餘的小數點、超過位數等）在這裡視為打錯，回傳 nil。
+    public init?(typing text: String) {
+        self.init()
+        for character in text where !character.isWhitespace && character != "," {
+            if character.isASCII, let digit = character.wholeNumberValue {
+                guard currentNumber.filter(\.isNumber).count < Self.maxDigits else { return nil }
+                press(.digit(digit))
+                continue
+            }
+            switch character {
+            case ".":
+                guard !currentNumber.contains(".") else { return nil }
+                press(.decimalPoint)
+            case "+", "-", "−", "*", "×", "/", "÷":
+                guard !expression.isEmpty, !endsWithOperator else { return nil }
+                press(.operation(character == "+" ? .add : "-−".contains(character) ? .subtract : "*×".contains(character) ? .multiply : .divide))
+            default:
+                return nil
+            }
+        }
+    }
+}

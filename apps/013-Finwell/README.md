@@ -22,15 +22,20 @@
 | 全螢幕月曆（每日收支） | 首頁右上角展開鈕 |
 | 查看、複製、編輯、刪除紀錄 | 點紀錄開明細卡片（左滑也可刪除） |
 
+## Mac 版
+
+側邊欄切換紀錄、帳戶、專案、報表。按 ⌘N 記一筆：游標在金額 (可輸入算式)，Tab 換欄位，方向鍵換選項，Return 儲存，Esc 取消。
+
 ## 開發者指南
 
 ### 技術棧
-- SwiftUI、Swift Charts、Observation（iOS 17+）
+- SwiftUI、Swift Charts、Observation（iOS 17+、macOS 14+）
 - `LedgerCore`：不依賴 UI 的 Swift package（金額鍵盤、帳務計算、信用卡帳期、JSON 存檔）
 
 ### 架構概要
 ```text
-Finwell/Views      SwiftUI 畫面
+Finwell/Views      iPhone 畫面
+FinwellMac         Mac 畫面
       ▲
 Finwell/AppModel   狀態與存檔時機
       ▲
@@ -43,9 +48,10 @@ LedgerCore       純邏輯與本機 JSON 存檔（iOS / macOS / Linux 皆可測�
 ```bash
 open apps/013-Finwell/Finwell.xcodeproj                 # 選 iPhone 模擬器後執行
 swift test --package-path apps/013-Finwell/LedgerCore # 核心單元測試
+# Mac 版：在 Xcode 選 FinwellMac scheme，目的地選 My Mac
 ```
 
 安裝到實機時，在 Signing & Capabilities 選擇自己的 Team。
 
 ### 尚未支援
-iPad 與 macOS 版面、iCloud 同步、多幣別、分期與週期性收支、發票載具、匯入匯出。
+iPad 版面、iCloud 同步、多幣別、分期與週期性收支、發票載具、匯入匯出。
