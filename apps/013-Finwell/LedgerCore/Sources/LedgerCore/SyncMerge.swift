@@ -32,7 +32,7 @@ extension LedgerItem {
         return (try? encoder.encode(self)) ?? Data()
     }
 
-    /// 「仍有紀錄或股票買賣的帳戶不可刪除」跨裝置也成立：一台刪帳戶、另一台同時在上面記帳時，帳戶復原。
+    /// 「仍有紀錄、股票買賣或排程的帳戶不可刪除」跨裝置也成立：一台刪帳戶、另一台同時在上面記帳時，帳戶復原。
     /// 復原時間只由刪除標記決定，各裝置各自復原也會得到同一個版本。
     private static func keepingAccountsInUse(_ items: [LedgerItem]) -> [LedgerItem] {
         var inUse: Set<UUID> = []
@@ -43,6 +43,8 @@ extension LedgerItem {
                 if let target = record.toAccountID { inUse.insert(target) }
             case .trade(let trade)?:
                 inUse.insert(trade.accountID)
+            case .schedule(let schedule)?:
+                inUse.insert(schedule.record.accountID)
             default:
                 break
             }
