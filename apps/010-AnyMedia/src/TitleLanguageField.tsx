@@ -37,7 +37,7 @@ export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void
           ))}
         </select>
       </label>
-      <p className="text-slate-400">傾向使用這個語言的標題，沒有就用原標題。</p>
+      <p className="text-slate-400">來源網站有這個語言的標題時會套用，否則使用原始標題。</p>
     </div>
   );
 }
