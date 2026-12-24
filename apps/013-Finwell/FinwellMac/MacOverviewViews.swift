@@ -3,19 +3,32 @@ import SwiftUI
 
 struct MacAccountsView: View {
     @Environment(AppModel.self) private var model
+    @State private var updatingRate: String?
+    @State private var newRate = ""
 
     var body: some View {
         List {
             let net = model.netWorth
             LabeledContent("淨資產", value: net.total.money)
                 .font(.title2.weight(.semibold))
-            ForEach(net.rates, id: \.currency) { LabeledContent("匯率", value: $0.title) }
+            // 有外幣帳戶或款項的幣別都可以手動更新匯率。
+            ForEach(net.rates.map(\.currency) + net.missing, id: \.self) { currency in
+                let latest = net.rates.first { $0.currency == currency }
+                LabeledContent("匯率") {
+                    if let latest { Text(latest.title) }
+                    Button(latest == nil ? "輸入 \(currency) 匯率" : "更新") {
+                        newRate = latest.map { "\($0.rate)" } ?? ""
+                        updatingRate = currency
+                    }
+                    .accessibilityIdentifier("rate-\(currency)")
+                }
+            }
             if let warning = net.missingWarning {
                 Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.expense)
             }
             let holdings = model.ledger.holdings()
             if holdings.contains(where: { $0.shares > 0 }) {
-                LabeledContent("股票持股（以成本計）", value: holdings.reduce(0) { $0 + $1.cost }.money)
+                LabeledContent("股票持股（以成本計）", value: model.ledger.holdingsCost.money)
             }
             MacLoansSection()
             ForEach(AccountKind.allCases, id: \.self) { kind in
@@ -35,6 +48,14 @@ struct MacAccountsView: View {
                         }
                     }
                 }
+            }
+        }
+        .alert("更新 \(updatingRate ?? "") 匯率", isPresented: Binding(get: { updatingRate != nil }, set: { if !$0 { updatingRate = nil } }),
+               presenting: updatingRate) { currency in
+            TextField("1 \(currency) 等於多少台幣", text: $newRate)
+            Button("取消", role: .cancel) {}
+            Button("更新") {
+                if let rate = AmountKeypad(typing: newRate)?.value, rate > 0 { model.updateRate(currency, to: rate) }
             }
         }
     }

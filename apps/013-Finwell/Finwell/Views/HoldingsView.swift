@@ -13,7 +13,7 @@ struct HoldingsView: View {
         List {
             if !holdings.isEmpty {
                 Section {
-                    LabeledContent("持股成本", value: held.reduce(0) { $0 + $1.cost }.money)
+                    LabeledContent("持股成本", value: model.ledger.holdingsCost.money)
                     LabeledContent("已實現損益") { ProfitText(value: holdings.reduce(0) { $0 + $1.realizedProfit }) }
                     let dividends = holdings.reduce(0) { $0 + $1.dividendIncome }
                     if dividends != 0 {
@@ -257,8 +257,9 @@ struct TradeForm: View {
 
     /// 欄位都讀得懂時的買賣內容；手續費與稅留空是 0。
     private var trade: StockTrade? {
-        guard let accountID = selectedAccountID, let shares = Decimal(formText: shares), let price = Decimal(formText: price),
-              let fee = Decimal(formText: fee), let tax = Decimal(formText: tax) else { return nil }
+        guard let accountID = selectedAccountID, let shares = AmountKeypad(typing: shares)?.value,
+              let price = AmountKeypad(typing: price)?.value, let fee = AmountKeypad(typing: fee)?.value,
+              let tax = AmountKeypad(typing: tax)?.value else { return nil }
         var trade = StockTrade(side: side, market: editing?.market ?? .taiwan, symbol: symbol, shares: shares,
                                price: price, fee: fee, tax: tax, date: date, accountID: accountID)
         trade.name = name.trimmingCharacters(in: .whitespaces)
@@ -318,14 +319,5 @@ extension TradeSide {
 }
 
 extension Decimal {
-    /// 表單欄位的數字；留空是 0，看不懂是 nil。
-    init?(formText text: String) {
-        let plain = text.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
-        // `Decimal(string:)` 會接受後面帶雜字的字串，先用 `Double` 擋掉。
-        guard plain.isEmpty || Double(plain) != nil,
-              let value = Decimal(string: plain.isEmpty ? "0" : plain, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
-        self = value
-    }
-
     var signedMoney: String { (self > 0 ? "+" : "") + money }
 }

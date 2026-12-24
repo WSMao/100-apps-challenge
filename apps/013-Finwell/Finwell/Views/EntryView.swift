@@ -105,7 +105,7 @@ struct EntryView: View {
 
     private var topBar: some View {
         ZStack {
-            Text(existing == nil ? "新增記錄" : "編輯記錄").font(.headline)
+            Text(existing == nil ? "新增紀錄" : "編輯紀錄").font(.headline)
             HStack {
                 Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                     .accessibilityLabel("關閉")

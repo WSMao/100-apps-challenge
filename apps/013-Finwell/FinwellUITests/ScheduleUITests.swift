@@ -91,4 +91,21 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, 2)
     }
+
+    func testAScheduleAmountTypedWithAThousandsSeparatorKeepsItsValue() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-emptyData"]
+        app.launch()
+
+        tapWhenItExists(app.buttons["設定"])
+        tapWhenItExists(app.buttons["週期與分期"])
+        tapWhenItExists(app.buttons["新增排程"])
+        tapWhenItExists(app.textFields["scheduleAmount"])
+        app.textFields["scheduleAmount"].typeText("1,200")
+        app.buttons["儲存"].tap()
+
+        let listed = app.buttons["scheduleRow"]
+        XCTAssertTrue(listed.waitForExistence(timeout: 5))
+        XCTAssertTrue(listed.label.contains("1,200"), listed.label)
+    }
 }

@@ -3,7 +3,7 @@ import Foundation
 /// 本機 JSON 存檔，逐項目保存。
 public struct LedgerStore: Sendable {
     /// 目前的存檔格式版本。改動資料結構時，舊檔需要轉換、或舊版 App 重存會丟資料，才加一，並在 `items()` 補上轉換。
-    public static let formatVersion = 7
+    public static let formatVersion = 8
 
     public struct NewerFormatError: LocalizedError {
         public let version: Int
@@ -60,17 +60,28 @@ public struct LedgerStore: Sendable {
         // 原封不動的預設項目不算任何人的修改，不可蓋掉別台裝置改過或刪掉的版本。
         let defaults = Dictionary(uniqueKeysWithValues: Ledger.starter().itemValues.map { ($0.id, $0.value) })
         var counts: [LedgerItem.Kind: Int] = [:]
-        var items = ledger.itemValues.map { id, value in
+        // 排程排在紀錄前面，入帳紀錄處理到時它的排程時間已經知道了。
+        var scheduleTimes: [UUID: Date] = [:]
+        var items = ledger.itemValues.map { id, value -> LedgerItem in
             let position = counts[id.kind, default: 0]
             counts[id.kind] = position + 1
             let old = unmatched.removeValue(forKey: id)
-            if let old, old.value == value { return old }
+            if let old, old.value == value {
+                if id.kind == .schedule { scheduleTimes[id.uuid] = old.modifiedAt }
+                return old
+            }
             // 原封不動的預設項目，以及第一次出現的自動入帳紀錄，視為最舊：
             // 別台裝置的修改與刪除才不會被它蓋掉。
             var autoPosted: Record?
             if old == nil, case .record(let record) = value, record.isAutoPosted { autoPosted = record }
-            let pristine = old == nil && (defaults[id] == value || autoPosted != nil)
-            let modifiedAt = pristine ? .distantPast : Self.stamp(now, after: old)
+            let modifiedAt = if let scheduleID = autoPosted?.scheduleID {
+                Self.postingStamp(scheduleModifiedAt: scheduleTimes[scheduleID])
+            } else if old == nil && defaults[id] == value {
+                Date.distantPast
+            } else {
+                Self.stamp(now, after: old)
+            }
+            if id.kind == .schedule { scheduleTimes[id.uuid] = modifiedAt }
             // 改過的項目留在原位；新的（含刪掉又加回來的）排在建立的時間點。
             let kept = old?.isDeleted == false ? old : nil
             return LedgerItem(id: id, modifiedAt: modifiedAt, value: value,
@@ -86,6 +97,12 @@ public struct LedgerStore: Sendable {
                                   createdAt: $0.createdAt, order: $0.order)
             }
         try write(items)
+    }
+
+    /// 自動入帳紀錄的時間：遠早於任何實際時間，使用者的修改與刪除一定勝出；
+    /// 同一期的兩個版本之間，用較新排程條件入帳的勝出。
+    private static func postingStamp(scheduleModifiedAt: Date?) -> Date {
+        Date.distantPast.addingTimeInterval(max(0, scheduleModifiedAt?.timeIntervalSinceReferenceDate ?? 0))
     }
 
     /// 看著舊版本改出來的版本一定比它新，即使舊版本來自時鐘較快的裝置。

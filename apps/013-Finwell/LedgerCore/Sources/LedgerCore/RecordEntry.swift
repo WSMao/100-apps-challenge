@@ -41,6 +41,21 @@ extension Ledger {
         return record
     }
 
+    /// 拿舊紀錄或範本記新的一筆（明細卡片的複製、範本直接新增），規則和記帳表單相同。
+    /// 複製出來的是使用者自己的紀錄，不屬於任何排程期別。
+    public func copy(of source: Record, on date: Date, quotes: [ExchangeRate] = []) throws -> Record {
+        var record = source
+        record.id = UUID()
+        record.scheduleID = nil
+        record.period = nil
+        // 沿用原紀錄的匯率時，日期也要是原來的；`repriced` 找到更新的匯率才換掉。
+        if record.rate != nil { record.rateDate = source.rateDate ?? source.date }
+        if record.toAmount != nil { record.receiptRateDate = source.receiptRateDate ?? source.date }
+        record.date = date
+        record = repriced(record, quotes: quotes)
+        return try validated(record, amount: record.amount)
+    }
+
     /// 整理成可存檔的紀錄；資料不完整時丟出 `RecordProblem`。
     public func validated(_ record: Record, amount: Decimal?) throws -> Record {
         guard let amount, amount > 0 else { throw RecordProblem.amount }

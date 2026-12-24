@@ -28,7 +28,7 @@ struct MacEntryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("新增記錄").font(.headline)
+            Text("新增紀錄").font(.headline)
             Form {
                 ChoiceField(label: "類型", selection: type,
                             options: RecordKind.allCases.map { (RecordKind?.some($0), $0.title) } + [(nil, "借還")])

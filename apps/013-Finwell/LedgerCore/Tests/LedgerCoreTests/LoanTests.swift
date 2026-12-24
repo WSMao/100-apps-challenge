@@ -52,6 +52,23 @@ final class LoanTests: XCTestCase {
         XCTAssertEqual(ledger.netWorth, 1000)
     }
 
+    /// 明細卡片的「複製」和範本直接新增，套用和記帳表單一樣的規則。
+    func testACopyCannotCollectMoreThanIsOutstanding() throws {
+        var ledger = Ledger(accounts: [cash])
+        ledger.save(loan(.advance, 300))
+        let collection = loan(.collect, 200)
+        ledger.save(collection)
+        XCTAssertThrowsError(try ledger.copy(of: collection, on: date)) {
+            XCTAssertEqual($0 as? RecordProblem, .exceedsOutstanding(100))
+        }
+
+        ledger.save(loan(.advance, 100))
+        let copy = try ledger.copy(of: collection, on: date.addingTimeInterval(60))
+        XCTAssertNotEqual(copy.id, collection.id)
+        XCTAssertEqual(copy.date, date.addingTimeInterval(60))
+        XCTAssertEqual(copy.amount, 200)
+    }
+
     private func assertProblem(_ expected: RecordProblem, _ ledger: Ledger, _ record: Record,
                                file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertThrowsError(try ledger.validated(record, amount: record.amount), file: file, line: line) {
@@ -115,7 +132,7 @@ final class LoanTests: XCTestCase {
         XCTAssertEqual(try store.load(), ledger)
         // 舊版不認得 `loan`，重存會把代墊變回支出，所以要讓它拒絕開檔。
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 7)
+        XCTAssertEqual(json?["version"] as? Int, 8)
     }
 
     func testAnAccountUsedOnlyByALoanCannotBeDeleted() {

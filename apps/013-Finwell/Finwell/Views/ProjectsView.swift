@@ -42,7 +42,7 @@ struct ProjectsView: View {
                 TextField("每月預算（可留白）", text: $budget).keyboardType(.numberPad)
                 Button("取消", role: .cancel) { reset() }
                 Button("新增") {
-                    let project = Project(name: name, monthlyBudget: Decimal(string: budget))
+                    let project = Project(name: name, monthlyBudget: AmountKeypad(typing: budget)?.value.flatMap { $0 > 0 ? $0 : nil })
                     if !name.isEmpty { model.update { $0.projects.append(project) } }
                     reset()
                 }

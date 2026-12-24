@@ -47,7 +47,7 @@ struct AccountsView: View {
                         IconCircle(symbol: "chart.line.uptrend.xyaxis", color: Theme.accent)
                         Text("股票持股")
                         Spacer()
-                        Text(model.ledger.holdings().reduce(0) { $0 + $1.cost }.money)
+                        Text(model.ledger.holdingsCost.money)
                             .font(.system(.body, design: .rounded, weight: .semibold))
                     }
                 }
@@ -128,7 +128,7 @@ struct AccountForm: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var kind = AccountKind.cash
-    @State private var balance: Decimal?
+    @State private var balanceText = ""
     @State private var currency = Ledger.homeCurrency
     /// nil 代表沒改過，帶入已知匯率。
     @State private var typedRate: String?
@@ -148,7 +148,7 @@ struct AccountForm: View {
                 .accessibilityIdentifier("accountCurrency")
                 .onChange(of: currency) { typedRate = nil }
                 LabeledContent("初始餘額") {
-                    TextField("0", value: $balance, format: .number)
+                    TextField("0", text: $balanceText)
                         .keyboardType(.numbersAndPunctuation)
                         .multilineTextAlignment(.trailing)
                         .accessibilityIdentifier("openingBalance")
@@ -179,16 +179,22 @@ struct AccountForm: View {
                         let isCard = kind == .creditCard
                         let account = Account(name: name.trimmingCharacters(in: .whitespaces), kind: kind, initialBalance: balance ?? 0,
                                               statementDay: isCard ? statementDay : nil, dueDay: isCard ? dueDay : nil,
-                                              currencyCode: currency, openingRate: rate, openingRateDate: .now)
+                                              currencyCode: currency, openingRate: rate,
+                                              // 帶入的匯率沿用它原本的日期。
+                                              openingRateDate: typedRate == nil ? suggestion?.date ?? .now : .now)
                         model.update { $0.accounts.append(account) }
                         dismiss()
                     }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (isForeign && rate == nil))
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || balance == nil || (isForeign && rate == nil))
                 }
             }
         }
     }
 
+    /// 可以是負的；留空是 0。
+    private var balance: Decimal? {
+        balanceText.isEmpty ? 0 : Reconciliation.statementAmount(typing: balanceText)
+    }
     private var isForeign: Bool { currency != Ledger.homeCurrency }
     private var suggestion: ExchangeRate? { model.ledger.latestRate(of: currency, quotes: model.quotes) }
     private var rateText: String { typedRate ?? suggestion.map { "\($0.rate)" } ?? "" }

@@ -245,7 +245,7 @@ struct ScheduleEditor: View {
     }
 
     private func settle() {
-        guard let value = Decimal(string: settleAmount, locale: .current), value > 0 else {
+        guard let value = AmountKeypad(typing: settleAmount)?.value, value > 0 else {
             warning = "請輸入大於 0 的金額"
             return
         }
@@ -256,7 +256,7 @@ struct ScheduleEditor: View {
 
     /// 表單目前內容組成的排程。
     private func edited() -> Result<Schedule, Problem> {
-        guard let value = Decimal(string: amount, locale: .current), value > 0 else {
+        guard let value = AmountKeypad(typing: amount)?.value, value > 0 else {
             return .failure(Problem(message: "請輸入大於 0 的金額"))
         }
         var schedule = draft
@@ -267,7 +267,7 @@ struct ScheduleEditor: View {
             return .failure(Problem(message: "結束日不能早於開始日"))
         }
         if let installment = schedule.installment {
-            guard let cost = fee.isEmpty ? 0 : Decimal(string: fee, locale: .current), cost >= 0 else {
+            guard let cost = AmountKeypad(typing: fee)?.value, cost >= 0 else {
                 return .failure(Problem(message: "利息或手續費請輸入 0 以上的金額"))
             }
             schedule.installment?.fee = cost

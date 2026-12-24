@@ -1,6 +1,16 @@
 import LedgerCore
 import SwiftUI
 
+extension View {
+    /// 存不進去時告訴使用者原因。
+    func refusalAlert(_ reason: Binding<String?>) -> some View {
+        alert(reason.wrappedValue ?? "", isPresented: Binding(get: { reason.wrappedValue != nil },
+                                                              set: { if !$0 { reason.wrappedValue = nil } })) {
+            Button("好", role: .cancel) {}
+        }
+    }
+}
+
 struct CategoryIcon: View {
     var category: LedgerCore.Category?
     var size: CGFloat = 40
@@ -115,10 +125,13 @@ struct RecordDetailView: View {
     let recordID: UUID
     @State private var editing = false
     @State private var confirmsDelete = false
+    /// 複製被拒絕的原因。
+    @State private var refusal: String?
 
     var body: some View {
         if let record = model.ledger.records.first(where: { $0.id == recordID }) {
             content(record)
+                .refusalAlert($refusal)
                 .fullScreenCover(isPresented: $editing) { EntryView(editing: record) }
         }
     }
@@ -133,12 +146,13 @@ struct RecordDetailView: View {
                     Spacer()
                     tool("trash", "刪除紀錄") { confirmsDelete = true }
                     tool("doc.on.doc", "複製") {
-                        var copy = record
-                        copy.id = UUID()
-                        copy.date = .now
-                        copy = model.ledger.repriced(copy, quotes: model.quotes)
-                        model.update { $0.save(copy) }
-                        dismiss()
+                        do {
+                            let copy = try model.ledger.copy(of: record, on: .now, quotes: model.quotes)
+                            model.update { $0.save(copy) }
+                            dismiss()
+                        } catch {
+                            refusal = error.localizedDescription
+                        }
                     }
                     tool("square.and.pencil", "編輯") { editing = true }
                 }

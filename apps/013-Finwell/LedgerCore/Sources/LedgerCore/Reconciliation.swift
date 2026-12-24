@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// 「這一筆在這個帳戶的帳單上核對過了」。
@@ -17,10 +16,7 @@ public struct ReconciliationMark: Codable, Identifiable, Hashable, Sendable {
 
     /// 由內容決定，各裝置各自打勾也只會是同一個項目。
     public var id: UUID {
-        var bytes = Array(SHA256.hash(data: Data("\(entryID.uuidString)/\(accountID.uuidString)".utf8)).prefix(16))
-        bytes[6] = bytes[6] & 0x0F | 0x80  // UUID 版本 8
-        bytes[8] = bytes[8] & 0x3F | 0x80
-        return bytes.withUnsafeBytes { UUID(uuid: $0.load(as: uuid_t.self)) }
+        UUID(derivedFrom: "\(entryID.uuidString)/\(accountID.uuidString)")
     }
 }
 
@@ -58,30 +54,24 @@ extension Ledger {
         let isCard = account?.kind == .creditCard
         let categoryByID = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        /// 這個帳戶所有的進出，存入為正。
-        var movements: [(id: UUID, date: Date, title: String, amount: Decimal)] = []
-        for record in records {
-            var flow: Decimal?
-            if record.accountID == accountID { flow = record.kind == .income ? record.amount : -record.amount }
-            if record.kind == .transfer, record.toAccountID == accountID { flow = (flow ?? 0) + (record.toAmount ?? record.amount) }
-            guard let flow else { continue }
-            movements.append((record.id, record.date, record.title(category: record.categoryID.flatMap { categoryByID[$0] }), flow))
-        }
-        for trade in trades where trade.accountID == accountID {
-            let title = "\(trade.side == .buy ? "買入" : "賣出") \(trade.symbol) \(trade.name)"
-            movements.append((trade.id, trade.date, title.trimmingCharacters(in: .whitespaces), trade.cashFlow))
-        }
-        for action in stockActions where action.accountID == accountID {
-            movements.append((action.id, action.date, "股利 \(action.symbol)", action.cashFlow))
+        func title(of source: AccountMovement.Source) -> String {
+            switch source {
+            case .record(let record):
+                record.title(category: record.categoryID.flatMap { categoryByID[$0] })
+            case .trade(let trade):
+                "\(trade.side == .buy ? "買入" : "賣出") \(trade.symbol) \(trade.name)".trimmingCharacters(in: .whitespaces)
+            case .dividend(let action):
+                "股利 \(action.symbol)"
+            }
         }
 
         let marked = Set(reconciliations.filter { $0.accountID == accountID }.map(\.entryID))
         var opening = isCard ? 0 : account?.initialBalance ?? 0
         var entries: [StatementEntry] = []
-        for movement in movements.sorted(by: { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }) {
+        for movement in movements(of: accountID).sorted(by: { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }) {
             let day = Day(movement.date, calendar: calendar)
             if period.contains(day) {
-                entries.append(StatementEntry(id: movement.id, date: movement.date, title: movement.title,
+                entries.append(StatementEntry(id: movement.id, date: movement.date, title: title(of: movement.source),
                                               amount: isCard ? -movement.amount : movement.amount,
                                               isReconciled: marked.contains(movement.id)))
             } else if !isCard, day < period.lowerBound {

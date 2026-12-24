@@ -119,6 +119,7 @@ struct QuickTemplatesView: View {
     @State private var query = ""
     @State private var editing: Template?
     @State private var added: String?
+    @State private var refusal: String?
 
     var body: some View {
         NavigationStack {
@@ -144,6 +145,7 @@ struct QuickTemplatesView: View {
                 }
             }
             .fullScreenCover(item: $editing) { EntryView(template: $0, date: date) }
+            .refusalAlert($refusal)
             .alert(added.map { "已新增「\($0)」" } ?? "", isPresented: Binding(get: { added != nil }, set: { if !$0 { added = nil } })) {
                 Button("好", role: .cancel) {}
             }
@@ -170,12 +172,13 @@ struct QuickTemplatesView: View {
             HStack {
                 Spacer()
                 Button {
-                    var record = template.record
-                    record.id = UUID()
-                    record.date = .onDay(date)
-                    record = model.ledger.repriced(record, quotes: model.quotes)
-                    model.update { $0.save(record) }
-                    added = template.title
+                    do {
+                        let record = try model.ledger.copy(of: template.record, on: .onDay(date), quotes: model.quotes)
+                        model.update { $0.save(record) }
+                        added = template.title
+                    } catch {
+                        refusal = error.localizedDescription
+                    }
                 } label: {
                     Image(systemName: "checkmark.circle.fill").font(.title2)
                 }

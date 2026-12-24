@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// 不含時間與時區的日期。排程用它計算期別，各裝置在任何時區都得到同一組。
@@ -83,10 +82,7 @@ public struct Schedule: Codable, Identifiable, Hashable, Sendable {
 
     /// 由「排程＋期別」決定的紀錄識別碼，各裝置各自產生也是同一個。
     public static func recordID(scheduleID: UUID, period: String) -> UUID {
-        var bytes = Array(SHA256.hash(data: Data("\(scheduleID.uuidString)/\(period)".utf8)).prefix(16))
-        bytes[6] = bytes[6] & 0x0F | 0x80  // UUID 版本 8
-        bytes[8] = bytes[8] & 0x3F | 0x80
-        return bytes.withUnsafeBytes { UUID(uuid: $0.load(as: uuid_t.self)) }
+        UUID(derivedFrom: "\(scheduleID.uuidString)/\(period)")
     }
 
     public var isPaused: Bool { pauses.last.map { $0.to == nil } ?? false }
@@ -177,7 +173,12 @@ extension Ledger {
                 let currency = currency(of: record.accountID)
                 if currency != Self.homeCurrency {
                     record.currency = currency
-                    record.rate = latestRate(of: currency, quotes: quotes, on: record.date, calendar: calendar)?.rate ?? record.rate
+                    if let known = latestRate(of: currency, quotes: quotes, on: record.date, calendar: calendar) {
+                        record.rate = known.rate
+                        record.rateDate = known.date
+                    } else if record.rate != nil {
+                        record.rateDate = schedule.record.rateDate ?? schedule.record.date
+                    }
                 }
                 records.append(record)
             }

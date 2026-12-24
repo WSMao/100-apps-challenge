@@ -40,12 +40,13 @@ extension Ledger {
         }
         for record in records {
             if record.currency == currency, let rate = record.rate {
-                known.append(.init(currency: currency, rate: rate, date: record.date))
+                known.append(.init(currency: currency, rate: rate, date: record.rateDate ?? record.date))
             }
             // 轉入外幣帳戶時，成交匯率要用兩邊金額回推。
             if record.kind == .transfer, let received = record.toAmount, received > 0,
                self.currency(of: record.toAccountID) == currency, let paid = record.homeAmount {
-                known.append(.init(currency: currency, rate: paid / received, date: record.date))
+                let observed = [record.rateDate, record.receiptRateDate].compactMap { $0 }.min()
+                known.append(.init(currency: currency, rate: paid / received, date: observed ?? record.date))
             }
         }
         known += quotes.filter { $0.currency == currency }
@@ -55,12 +56,15 @@ extension Ledger {
         return newestLast.last { $0.date < end } ?? newestLast.first
     }
 
+    /// 手上股票的總成本（台幣）。
+    public var holdingsCost: Decimal { holdings().reduce(0) { $0 + $1.cost } }
+
     /// 帳戶餘額、持股、應收減應付，外幣用最新匯率換成台幣。還沒有行情，持股以成本計。
     public func netWorthSummary(quotes: [ExchangeRate] = []) -> NetWorth {
         var amounts: [String: Decimal] = [:]
         for account in accounts { amounts[account.currency, default: 0] += balance(of: account.id) }
         // 持股的買賣只能用台幣帳戶，成本就是台幣。
-        amounts[Self.homeCurrency, default: 0] += holdings().reduce(0) { $0 + $1.cost }
+        amounts[Self.homeCurrency, default: 0] += holdingsCost
         for loan in outstandingLoans() { amounts[loan.currency, default: 0] += loan.receivable - loan.payable }
         return converted(amounts, quotes: quotes)
     }

@@ -174,16 +174,16 @@ struct StockActionForm: View {
         let detail: StockActionDetail
         switch kind {
         case .cashDividend:
-            guard let accountID = selectedAccountID, let amount = Decimal(formText: amount),
-                  let withheld = Decimal(formText: tax) else { return nil }
+            guard let accountID = selectedAccountID, let amount = AmountKeypad(typing: amount)?.value,
+                  let withheld = AmountKeypad(typing: tax)?.value else { return nil }
             detail = .cashDividend(amount: amount,
                                    withholdingTax: tax.trimmingCharacters(in: .whitespaces).isEmpty ? nil : withheld,
                                    accountID: accountID)
         case .stockDividend:
-            guard let shares = Decimal(formText: shares) else { return nil }
+            guard let shares = AmountKeypad(typing: shares)?.value else { return nil }
             detail = .stockDividend(shares: shares)
         case .split:
-            guard let from = Decimal(formText: from), let to = Decimal(formText: to) else { return nil }
+            guard let from = AmountKeypad(typing: from)?.value, let to = AmountKeypad(typing: to)?.value else { return nil }
             detail = .split(from: from, to: to)
         }
         // 只記日期：同一天的買賣一律算在生效之後。

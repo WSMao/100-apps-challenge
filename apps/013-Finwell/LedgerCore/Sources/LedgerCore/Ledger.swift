@@ -53,22 +53,7 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
 
     public func balance(of accountID: UUID) -> Decimal {
-        var balance = accounts.first { $0.id == accountID }?.initialBalance ?? 0
-        for record in records {
-            if record.accountID == accountID {
-                balance += record.kind == .income ? record.amount : -record.amount
-            }
-            if record.kind == .transfer && record.toAccountID == accountID {
-                balance += record.toAmount ?? record.amount
-            }
-        }
-        for trade in trades where trade.accountID == accountID {
-            balance += trade.cashFlow
-        }
-        for action in stockActions where action.accountID == accountID {
-            balance += action.cashFlow
-        }
-        return balance
+        movements(of: accountID).reduce(accounts.first { $0.id == accountID }?.initialBalance ?? 0) { $0 + $1.amount }
     }
 
     /// 見 `netWorthSummary`；缺匯率的幣別不在裡面，要顯示給使用者時用它。
@@ -152,10 +137,7 @@ public struct Ledger: Codable, Equatable, Sendable {
     /// 仍有紀錄、股票買賣、現金股利或排程使用的帳戶不可刪除。
     @discardableResult
     public mutating func removeAccount(_ id: UUID) -> Bool {
-        guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }),
-              !trades.contains(where: { $0.accountID == id }),
-              !stockActions.contains(where: { $0.accountID == id }),
-              !schedules.contains(where: { $0.record.accountID == id }) else { return false }
+        guard !itemValues.contains(where: { $0.value.referencedAccountIDs.contains(id) }) else { return false }
         accounts.removeAll { $0.id == id }
         templates.removeAll { $0.record.accountID == id || $0.record.toAccountID == id }
         return true
