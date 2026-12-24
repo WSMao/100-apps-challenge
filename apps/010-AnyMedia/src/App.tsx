@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
 import { fetchVideoInfo } from './api.ts';
 import { DownloadsMenu } from './DownloadsMenu.tsx';
@@ -16,22 +16,39 @@ type Lookup =
   | { state: 'found'; video: VideoInfo }
   | { state: 'failed'; reason: string };
 
+const isWebAddress = (text: string) => /^https?:\/\/\S+$/i.test(text);
+
 export function App() {
   const [url, setUrl] = useState('');
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
+
+  const latest = useRef(0);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     void lookUp(url);
   }
 
+  /** A pasted address takes the place of the one before it and is read at once. */
+  function paste(event: ClipboardEvent) {
+    const text = event.clipboardData.getData('text').trim();
+    if (!isWebAddress(text)) return;
+    event.preventDefault();
+    setUrl(text);
+    void lookUp(text);
+  }
+
   async function lookUp(url: string) {
+    const asked = ++latest.current;
     setLookup({ state: 'loading' });
+    let answer: Lookup;
     try {
-      setLookup({ state: 'found', video: await fetchVideoInfo(url) });
+      answer = { state: 'found', video: await fetchVideoInfo(url) };
     } catch (error) {
-      setLookup({ state: 'failed', reason: (error as Error).message });
+      answer = { state: 'failed', reason: (error as Error).message };
     }
+    // Another address may have been pasted meanwhile; only the last one counts.
+    if (asked === latest.current) setLookup(answer);
   }
 
   return (
@@ -59,6 +76,7 @@ export function App() {
             placeholder="貼上影片網址"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
+            onPaste={paste}
             className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
           />
           <button
@@ -69,7 +87,12 @@ export function App() {
             讀取影片
           </button>
         </form>
-        {lookup.state === 'loading' && <p role="status">讀取中…</p>}
+        {lookup.state === 'loading' && (
+          <p role="status" className="flex items-center gap-2">
+            <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
+            讀取中…
+          </p>
+        )}
         {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
         {lookup.state === 'found' && <VideoCard video={lookup.video} />}
         <ToolStatus />

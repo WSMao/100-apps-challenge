@@ -60,3 +60,43 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
   await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeHidden();
   expect(consoleErrors.filter((line) => !line.includes('status of 422'))).toEqual([]);
 });
+
+test('a pasted address is read at once, in place of the one before; other text is not', async ({ page }) => {
+  const asked: string[] = [];
+  let answerFirst = () => {};
+  const firstHeld = new Promise<void>((resolve) => (answerFirst = resolve));
+  await page.route('**/api/video-info', async (route) => {
+    const { url } = route.request().postDataJSON() as { url: string };
+    asked.push(url);
+    const name = url.split('/').at(-1)!;
+    if (name === 'first') await firstHeld;
+    const video = { url, title: name, thumbnailUrl: null, durationSeconds: null, qualities: [], preview: { youtubeId: null, relayPath: null } };
+    await route.fulfill({ json: { video } });
+  });
+  const field = page.getByLabel('影片網址');
+  // Dispatched rather than typed, so the clipboard of whoever runs the tests is left alone.
+  const paste = (text: string) =>
+    field.evaluate((element, pasted) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', pasted);
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+  await page.goto(service.url);
+
+  await paste('just some words');
+  await paste(' https://videos.test/first\n');
+  await expect(field).toHaveValue('https://videos.test/first');
+  await expect(page.getByRole('status')).toHaveText('讀取中…');
+
+  await paste('https://videos.test/second');
+  await expect(field).toHaveValue('https://videos.test/second');
+  await expect(page.getByRole('heading', { name: 'second' })).toBeVisible();
+
+  // The answer to the first comes last, and is no longer wanted.
+  const late = page.waitForResponse('**/api/video-info');
+  answerFirst();
+  await (await late).finished();
+  await expect(page.getByRole('heading', { name: 'second' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'first' })).toHaveCount(0);
+  expect(asked).toEqual(['https://videos.test/first', 'https://videos.test/second']);
+});
