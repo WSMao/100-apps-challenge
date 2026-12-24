@@ -16,12 +16,6 @@ interface Opened {
 /** The design tools, drawn over a frozen frame on the overlay window. */
 export function DesignTools({ api }: { api: PixelsApi }) {
   const [opened, setOpened] = useState<Opened | null>(null);
-  /** The color the picker is holding; closing it then keeps the color. */
-  const held = useRef<string | null>(null);
-  useEffect(() => {
-    held.current = null;
-  }, [opened]);
-
   useEffect(() => {
     const opening = api.onToolOpened(async (tool) => {
       const frame = await api.frozenFrame();
@@ -44,33 +38,23 @@ export function DesignTools({ api }: { api: PixelsApi }) {
       if (event.key !== 'Escape') return;
       event.stopImmediatePropagation();
       setOpened(null);
-      void (held.current ? api.pickColor(held.current) : api.cancelCapture());
+      void api.cancelCapture();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [api, opened]);
 
   if (!opened) return null;
-  const picker: PickerActions = {
-    onHold: (color) => {
-      held.current = color;
-    },
-    onDone: (color) => {
-      setOpened(null);
-      void api.pickColor(color);
-    },
+  const onPick = (color: string) => {
+    setOpened(null);
+    void api.pickColor(color);
   };
-  return <Surface api={api} picker={picker} {...opened} />;
+  return <Surface api={api} onPick={onPick} {...opened} />;
 }
 
-interface PickerActions {
-  onHold(color: string): void;
-  onDone(color: string): void;
-}
+type SurfaceProps = Opened & { api: PixelsApi; onPick(color: string): void };
 
-type SurfaceProps = Opened & { api: PixelsApi; picker: PickerActions };
-
-function Surface({ api, tool, frame, picker }: SurfaceProps) {
+function Surface({ api, tool, frame, onPick }: SurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useViewport();
 
@@ -86,7 +70,7 @@ function Surface({ api, tool, frame, picker }: SurfaceProps) {
       {tool === 'ruler' && <Ruler viewport={viewport} image={frame} />}
       {tool === 'protractor' && <Protractor viewport={viewport} />}
       {tool === 'crosshair' && <Crosshair viewport={viewport} image={frame} />}
-      {tool === 'picker' && <Picker api={api} viewport={viewport} image={frame} {...picker} />}
+      {tool === 'picker' && <Picker viewport={viewport} image={frame} onPick={onPick} />}
     </div>
   );
 }
@@ -232,15 +216,12 @@ function Crosshair({ viewport, image }: Measure) {
   );
 }
 
-type PickerProps = PickerActions & { api: PixelsApi; viewport: Size; image: PixelImage };
+type PickerProps = { viewport: Size; image: PixelImage; onPick(color: string): void };
 
-/** A click holds the color under the cursor, ready to be copied in any format. */
-function Picker({ api, viewport, image, onHold, onDone }: PickerProps) {
+/** A click takes the color under the cursor straight to the palette. */
+function Picker({ viewport, image, onPick }: PickerProps) {
   const t = useT();
   const [cursor, setCursor] = useState<Point | null>(null);
-  const [held, setHeld] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
   // The pixel the point is inside, not the nearest boundary as a selection uses.
   const pixelAt = ({ x, y }: Point) =>
     clampToImage(
@@ -253,34 +234,19 @@ function Picker({ api, viewport, image, onHold, onDone }: PickerProps) {
   const pixel = cursor && pixelAt(cursor);
   const color = pixel && pixelColor(image, pixel);
 
-  async function copy(value: string) {
-    setCopied(null);
-    setFailure(null);
-    try {
-      await api.copyText(value);
-      setCopied(value);
-    } catch (reason) {
-      setFailure(t('palette.copyFailed', { reason: String(reason) }));
-    }
-  }
-
   return (
     <div
       className="tool picker"
       aria-label={t('design.tools')}
-      onPointerMove={(event) => {
-        if (!held) setCursor(at(event));
-      }}
+      onPointerMove={(event) => setCursor(at(event))}
       onPointerUp={(event) => {
-        if (held || event.button !== 0) return;
-        setCursor(at(event));
-        setHeld(true);
-        onHold(pixelColor(image, pixelAt(at(event))));
+        if (event.button !== 0) return;
+        onPick(pixelColor(image, pixelAt(at(event))));
       }}
     >
       {cursor && pixel && color && (
         <div
-          className={held ? 'loupe held' : 'loupe'}
+          className="loupe"
           style={{
             left: cursor.x,
             top: cursor.y,
@@ -291,24 +257,11 @@ function Picker({ api, viewport, image, onHold, onDone }: PickerProps) {
           <output className="picked">
             <span className="swatch" style={{ background: color }} />
             <span className="formats">
-              {Object.entries(colorFormats(color)).map(([format, value]) =>
-                held ? (
-                  <button key={format} type="button" aria-label={t('palette.copy', { value })} onClick={() => void copy(value)}>
-                    {value}
-                  </button>
-                ) : (
-                  <span key={format}>{value}</span>
-                ),
-              )}
+              {Object.values(colorFormats(color)).map((value) => (
+                <span key={value}>{value}</span>
+              ))}
             </span>
           </output>
-          {held && (
-            <button type="button" className="primary" onClick={() => onDone(color)}>
-              {t('picker.done')}
-            </button>
-          )}
-          {copied && <span role="status">{t('palette.copied', { value: copied })}</span>}
-          {failure && <span role="alert">{failure}</span>}
         </div>
       )}
     </div>

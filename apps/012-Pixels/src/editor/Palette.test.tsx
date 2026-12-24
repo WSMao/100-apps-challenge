@@ -23,10 +23,18 @@ describe('palette', () => {
     const { api } = await open();
     press('調色盤');
 
-    await act(async () => press('取色器'));
+    await act(async () => void fireEvent.click(within(panel()!).getByRole('button', { name: '取色器' })));
 
     expect(api.startColorPicker).toHaveBeenCalledOnce();
     expect(panel()).toBeNull();
+  });
+
+  it('opens the color picker from the toolbar too', async () => {
+    const { api } = await open();
+
+    await act(async () => press('取色器'));
+
+    expect(api.startColorPicker).toHaveBeenCalledOnce();
   });
 
   it('saves a picked color first and shows it in all three formats', async () => {

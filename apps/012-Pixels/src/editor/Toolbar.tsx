@@ -124,21 +124,28 @@ export function Toolbar({
         </button>
       ))}
       <span className="divider" />
-      {tools.map((value) => [
-        <button
-          key={value}
-          className="icon-button"
-          aria-label={t(`tool.${value}`)}
-          title={`${t(`tool.${value}`)} (${TOOL_KEYS[value].toUpperCase()})`}
-          aria-pressed={tool === value}
-          onClick={() => onTool(value)}
-        >
-          <Icon name={value} />
-        </button>,
-        value === 'select' && selectable && onSelectable && (
-          <SelectFilter key="filter" kinds={selectable} onChange={onSelectable} />
-        ),
-      ])}
+      {tools.map((value) => {
+        const button = (
+          <button
+            key={value}
+            className="icon-button"
+            aria-label={t(`tool.${value}`)}
+            title={`${t(`tool.${value}`)} (${TOOL_KEYS[value].toUpperCase()})`}
+            aria-pressed={tool === value}
+            onClick={() => onTool(value)}
+          >
+            <Icon name={value} />
+          </button>
+        );
+        if (value !== 'select' || !selectable || !onSelectable) return button;
+        // The filter's arrow sits in the tool's own corner, one control to the eye.
+        return (
+          <span key={value} className="tool-with-menu">
+            {button}
+            <SelectFilter kinds={selectable} onChange={onSelectable} />
+          </span>
+        );
+      })}
       <span className="divider" />
       {COLORS.map(([name, color]) => (
         <button
@@ -245,6 +252,18 @@ function SelectFilter({ kinds, onChange }: SelectFilterProps) {
       {open && (
         <div className="filter-menu" role="group" aria-label={t('select.filter')}>
           <p>{t('select.filterTitle')}</p>
+          {/* One box for all: ticked is all, clear is none, a dash is some. */}
+          <label className="filter-all">
+            <input
+              type="checkbox"
+              checked={kinds.length === ALL_KINDS.length}
+              ref={(box) => {
+                if (box) box.indeterminate = kinds.length > 0 && kinds.length < ALL_KINDS.length;
+              }}
+              onChange={() => onChange(kinds.length === ALL_KINDS.length ? [] : ALL_KINDS)}
+            />
+            {t('select.all')}
+          </label>
           {ALL_KINDS.map((kind) => (
             <label key={kind}>
               <input
@@ -255,14 +274,6 @@ function SelectFilter({ kinds, onChange }: SelectFilterProps) {
               {label(kind)}
             </label>
           ))}
-          <div className="filter-actions">
-            <button type="button" onClick={() => onChange(ALL_KINDS)}>
-              {t('select.all')}
-            </button>
-            <button type="button" onClick={() => onChange([])}>
-              {t('select.none')}
-            </button>
-          </div>
         </div>
       )}
     </span>

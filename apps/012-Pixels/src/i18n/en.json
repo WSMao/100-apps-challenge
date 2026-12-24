@@ -116,7 +116,6 @@
   "confirm.closeMessage": "{title} is not saved. Closing it discards it.",
   "menu.quit": "Quit Pixels",
   "palette.title": "Palette",
-  "picker.done": "Done",
   "palette.done": "Done",
   "palette.copied": "Copied {value}",
   "palette.copyFailed": "Could not copy: {reason}",
@@ -169,6 +168,5 @@
   "select.filterTitle": "Select only these",
   "select.image": "Layered images",
   "select.all": "All",
-  "select.none": "None",
   "output.saveMenu": "More ways to save"
 }

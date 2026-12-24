@@ -261,6 +261,14 @@ export function useAnnotating({
       const key = event.key.toLowerCase();
       const letterTool = tools.find((t) => TOOL_KEYS[t] === key);
       const nudge = NUDGES[event.key];
+      // Esc mid-drag drops just that drag, keeping the tool; another Esc then selects.
+      if (key === 'escape' && drag) {
+        setDrag(null);
+        setPreview(null);
+        setMarquee(null);
+        event.preventDefault();
+        return;
+      }
       if (command && key === 'z') step(event.shiftKey ? redo : undo);
       else if (event.ctrlKey && key === 'y') step(redo);
       else if (command && key === 'd') duplicate();

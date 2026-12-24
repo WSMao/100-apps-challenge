@@ -518,9 +518,32 @@ describe('Editor shortcuts and modifier keys', () => {
     expect(hitAt([30, 10])).toBe(false);
     // The menu closed with the press on the picture.
     press('可選取的物件');
-    fireEvent.click(screen.getByRole('button', { name: '全選' }));
+    const all = screen.getByRole<HTMLInputElement>('checkbox', { name: '全部' });
+    expect([all.checked, all.indeterminate]).toEqual([false, true]);
+    fireEvent.click(all);
     expect(hitAt([30, 10])).toBe(true);
     expect(hitAt([95, 25])).toBe(false);
+    // Ticked again, it clears every kind.
+    press('可選取的物件');
+    fireEvent.click(screen.getByRole('checkbox', { name: '全部' }));
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '直線' }).checked).toBe(false);
+  });
+
+  it.each(['箭頭', '矩形', '裁切'])('drops a %s half drawn on Esc, keeping the tool; a second Esc selects', async (name) => {
+    await open();
+    press(name);
+    const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY, button: 0 });
+    fireEvent.pointerDown(shown(), at([20, 10]));
+    fireEvent.pointerMove(shown(), at([80, 40]));
+
+    key({ key: 'Escape' });
+    fireEvent.pointerUp(shown(), at([80, 40]));
+
+    expect(button('復原').disabled).toBe(true);
+    expect([shown().width, shown().height]).toEqual([200, 100]);
+    expect(button(name).getAttribute('aria-pressed')).toBe('true');
+    key({ key: 'Escape' });
+    expect(button('選取').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('shows the shortcut in the tooltips of undo and redo', async () => {

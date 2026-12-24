@@ -217,6 +217,15 @@ export function Editor({ api, decode = decodeImage }: Props) {
             {t('palette.title')}
           </button>
         )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t('action.colorPicker')}
+          title={t('action.colorPicker')}
+          onClick={() => void api.startColorPicker()}
+        >
+          <Icon name="picker" />
+        </button>
       </div>
       {confirming === 'quit' && unsaved > 0 && (
         <ConfirmDialog

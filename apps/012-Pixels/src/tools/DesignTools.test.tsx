@@ -136,8 +136,6 @@ describe('color picker', () => {
 
   const click = (x = 100, y = 50, button = 0) =>
     fireEvent.pointerUp(surface(), { button, clientX: x, clientY: y });
-  const press = (name: string) =>
-    act(async () => void fireEvent.click(screen.getByRole('button', { name })));
 
   it('shows the color under the cursor as HEX, RGB and HSL', async () => {
     await openOnOrange();
@@ -148,51 +146,24 @@ describe('color picker', () => {
     expect(screen.getByText('hsl(30, 100%, 50%)')).toBeTruthy();
   });
 
-  it('holds the clicked color so that each format is one click to copy', async () => {
+  it('takes the clicked color straight to the palette and closes', async () => {
     const { api } = await openOnOrange();
+
     click();
-    // Moving on no longer changes it.
-    fireEvent.pointerMove(surface(), { clientX: 0, clientY: 0 });
-
-    await press('複製 hsl(30, 100%, 50%)');
-    await press('複製 #FF8000');
-
-    expect(api.copyText.mock.calls).toEqual([['hsl(30, 100%, 50%)'], ['#FF8000']]);
-    expect(screen.getByText('已複製 #FF8000')).toBeTruthy();
-    expect(api.pickColor).not.toHaveBeenCalled();
-  });
-
-  it('says why copying failed', async () => {
-    const { api } = await openOnOrange();
-    api.copyText.mockRejectedValue('busy');
-    click();
-
-    await press('複製 #FF8000');
-
-    expect(screen.getByRole('alert').textContent).toContain('busy');
-  });
-
-  it.each(['完成', 'Escape'])('hands the held color to the palette on %s', async (how) => {
-    const { api } = await openOnOrange();
-    click();
-    expect(api.pickColor).not.toHaveBeenCalled();
-
-    if (how === 'Escape') fireEvent.keyDown(window, { key: 'Escape' });
-    else await press(how);
 
     expect(api.pickColor).toHaveBeenCalledExactlyOnceWith('#FF8000');
     expect(api.cancelCapture).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('設計小工具')).toBeNull();
   });
 
-  it('holds the last pixel at the very edge, and ignores other buttons', async () => {
-    await openOnOrange();
+  it('takes the last pixel at the very edge, and ignores other buttons', async () => {
+    const { api } = await openOnOrange();
 
     click(100, 50, 2);
-    expect(screen.queryByRole('button', { name: '完成' })).toBeNull();
+    expect(api.pickColor).not.toHaveBeenCalled();
 
     click(400, 300);
-    expect(screen.getByRole('button', { name: '複製 #000000' })).toBeTruthy();
+    expect(api.pickColor).toHaveBeenCalledExactlyOnceWith('#000000');
   });
 });
 
