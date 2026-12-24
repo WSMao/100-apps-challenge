@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { parseTime, segmentProblem, typedSegments } from '../../shared/clip.ts';
+import { formatTime } from '../../src/formatDuration.ts';
+
+describe('typing a time', () => {
+  it.each([
+    ['90', 90],
+    ['1:15', 75],
+    ['1:02:05', 3725],
+    ['0:12.5', 12.5],
+    ['75.25', 75.25],
+    [' 1：05 ', 65],
+  ])('reads "%s" as %d seconds', (text, seconds) => {
+    expect(parseTime(text)).toBe(seconds);
+  });
+
+  it.each(['', 'abc', '-5', '1:60', '1:60:00', '1:5', '1::05', '1:02:03:04', '12.', 'Infinity', '1e3'])(
+    'does not accept "%s"',
+    (text) => {
+      expect(parseTime(text)).toBeNull();
+    },
+  );
+});
+
+describe('showing a marked time', () => {
+  it.each([
+    [0, '0:00'],
+    [75, '1:15'],
+    [3725, '1:02:05'],
+    [12.3456, '0:12.346'],
+    [59.9999, '1:00'],
+    [9.5, '0:09.5'],
+  ])('writes %d as %s, which reads back the same', (seconds, text) => {
+    expect(formatTime(seconds)).toBe(text);
+    expect(parseTime(text)).toBeCloseTo(seconds, 3);
+  });
+});
+
+describe('what a segment may not do', () => {
+  it('accepts one inside the video, up to its very end', () => {
+    expect(segmentProblem({ start: 0, end: 30 }, 30)).toBeNull();
+  });
+
+  it('accepts the shown length when the site gives a fraction of a second', () => {
+    expect(segmentProblem({ start: 0, end: 31 }, 30.6)).toBeNull();
+  });
+
+  it.each([
+    [{ start: 10, end: 5 }, 30, '終點必須晚於起點'],
+    [{ start: 10, end: 10 }, 30, '終點必須晚於起點'],
+    [{ start: -1, end: 5 }, 30, '起點不可小於 0'],
+    [{ start: 5, end: 31 }, 30, '超出影片長度'],
+    [{ start: 30, end: 30.5 }, 30.6, null],
+    [{ start: 30, end: 31 }, 30, '超出影片長度'],
+    [{ start: Number.NaN, end: 5 }, 30, '請輸入'],
+  ])('%j of a %d second video: %s', (segment, duration, problem) => {
+    if (problem === null) expect(segmentProblem(segment, duration)).toBeNull();
+    else expect(segmentProblem(segment, duration)).toContain(problem);
+  });
+
+  it('only checks the order when the length is unknown', () => {
+    expect(segmentProblem({ start: 500, end: 900 }, null)).toBeNull();
+    expect(segmentProblem({ start: 9, end: 3 }, null)).toContain('終點必須晚於起點');
+  });
+});
+
+describe('turning the two typed fields into what to download', () => {
+  it('means the whole video when both are empty', () => {
+    expect(typedSegments('', ' ', 30)).toEqual({ segments: [] });
+  });
+
+  it('gives one segment in a list', () => {
+    expect(typedSegments('0:05', '0:12.5', 30)).toEqual({ segments: [{ start: 5, end: 12.5 }] });
+  });
+
+  it.each([
+    ['0:05', '', '請輸入起點與終點'],
+    ['', '0:05', '請輸入起點與終點'],
+    ['5 sec', '0:12', '時間格式'],
+    ['0:12', '0:05', '終點必須晚於起點'],
+    ['0:05', '0:31', '超出影片長度'],
+  ])('says why "%s" to "%s" cannot be downloaded', (start, end, problem) => {
+    expect(typedSegments(start, end, 30)).toEqual({ problem: expect.stringContaining(problem) });
+  });
+});
