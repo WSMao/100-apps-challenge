@@ -10,9 +10,10 @@ extension Ledger {
 
         let export = CSVExport(ledger: self, calendar: calendar)
         var rows: [LedgerItem.Kind: [[Cell]]] = [:]
+        let ticks = export.tickRows()
         // 逐一處理每種項目：帳本新增一種集合時，這裡沒補上就編譯不過，備份不會默默漏掉。
         for (id, value) in sorted.itemValues {
-            let row = switch value {
+            let row: [Cell]? = switch value {
             case .record(let record): export.row(record)
             case .account(let account): export.row(account)
             case .category(let category): export.row(category)
@@ -21,8 +22,9 @@ extension Ledger {
             case .schedule(let schedule): export.row(schedule)
             case .trade(let trade): export.row(trade)
             case .stockAction(let action): export.row(action)
+            case .reconciliation(let mark): ticks[mark.id]
             }
-            rows[id.kind, default: []].append(row)
+            if let row { rows[id.kind, default: []].append(row) }
         }
 
         // 沒有資料的段落也保留標題，看得出是空的而不是漏掉。
@@ -75,6 +77,7 @@ private struct CSVExport {
         case .schedule: 5
         case .trade: 6
         case .stockAction: 7
+        case .reconciliation: 8
         }
     }
 
@@ -88,6 +91,7 @@ private struct CSVExport {
         case .schedule: (title: "排程", header: contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"])
         case .trade: (title: "股票買賣", header: ["日期", "買賣", "市場", "幣別", "股票代號", "股票名稱", "股數", "成交價", "手續費", "稅", "帳戶"])
         case .stockAction: (title: "股利與分割", header: ["日期", "種類", "市場", "幣別", "股票代號", "股利總額", "預扣稅", "入帳帳戶", "配股股數", "分割前股數", "分割後股數"])
+        case .reconciliation: (title: "對帳勾選", header: ["帳戶", "日期", "名稱", "金額"])
         }
     }
 
@@ -95,6 +99,19 @@ private struct CSVExport {
         ([[.text(title)], header.map(Cell.text)] + rows)
             .map { $0.map(\.encoded).joined(separator: ",") + "\r\n" }
             .joined()
+    }
+
+    /// 打勾的那一筆已經不在（或改到別的帳戶）的不列出。
+    func tickRows() -> [UUID: [Cell]] {
+        var rows: [UUID: [Cell]] = [:]
+        let everything = Day(1, 1, 1)...Day(9999, 12, 31)
+        for account in ledger.accounts {
+            for entry in ledger.reconciliation(of: account.id, over: everything, calendar: calendar).entries where entry.isReconciled {
+                rows[ReconciliationMark(entryID: entry.id, accountID: account.id).id] =
+                    [.text(account.name), time(entry.date), .text(entry.title), number(entry.amount)]
+            }
+        }
+        return rows
     }
 
     func row(_ record: Record) -> [Cell] {

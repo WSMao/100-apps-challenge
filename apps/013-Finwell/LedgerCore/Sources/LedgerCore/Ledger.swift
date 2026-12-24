@@ -22,8 +22,9 @@ public struct Ledger: Codable, Equatable, Sendable {
     public var trades: [StockTrade]
     public var stockActions: [StockAction]
     public var schedules: [Schedule]
+    public var reconciliations: [ReconciliationMark]
 
-    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], trades: [StockTrade] = [], stockActions: [StockAction] = [], schedules: [Schedule] = []) {
+    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], trades: [StockTrade] = [], stockActions: [StockAction] = [], schedules: [Schedule] = [], reconciliations: [ReconciliationMark] = []) {
         self.accounts = accounts
         self.categories = categories
         self.projects = projects
@@ -32,6 +33,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         self.trades = trades
         self.stockActions = stockActions
         self.schedules = schedules
+        self.reconciliations = reconciliations
     }
 
     /// 第 1 版存檔沒有後來加入的集合。
@@ -45,6 +47,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         trades = try box.decodeIfPresent([StockTrade].self, forKey: .trades) ?? []
         stockActions = try box.decodeIfPresent([StockAction].self, forKey: .stockActions) ?? []
         schedules = try box.decodeIfPresent([Schedule].self, forKey: .schedules) ?? []
+        reconciliations = try box.decodeIfPresent([ReconciliationMark].self, forKey: .reconciliations) ?? []
     }
 
     public func balance(of accountID: UUID) -> Decimal {
