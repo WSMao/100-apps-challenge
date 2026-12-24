@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { titleLanguages, type TitleLanguage } from '../shared/titleLanguage.ts';
 import { fetchSettings, saveSettings } from './api.ts';
+import { HelpNote } from './HelpNote.tsx';
 
 /** Which language to ask sites for titles in. A site without it gives the title it has. */
 export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void; onProblem(reason: string): void }) {
@@ -22,7 +23,7 @@ export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void
 
   if (!language) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <label className="flex items-center gap-2 font-semibold">
         標題語言
         <select
@@ -37,7 +38,7 @@ export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void
           ))}
         </select>
       </label>
-      <p className="text-slate-400">來源網站有這個語言的標題時會套用，否則使用原始標題。</p>
+      <HelpNote about="標題語言">來源網站有這個語言的標題時會套用，否則使用原始標題。</HelpNote>
     </div>
   );
 }

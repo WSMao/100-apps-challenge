@@ -84,7 +84,7 @@ test('download before the video is read, in the default quality', async ({ page 
   await ytDlp.respond({ stdout: JSON.stringify(video), delayMs: 3000, download: { files: { 'Early.mp4': 'x' } } });
   await page.goto(service.url);
   const settings = page.getByRole('banner').getByRole('button', { name: '設定' });
-  const standard = page.getByLabel('預設畫質');
+  const standard = page.getByRole('combobox', { name: '預設畫質' });
   await settings.click();
   await expect(standard.locator('option:checked')).toHaveText('1080p');
   await standard.selectOption({ label: '720p' });

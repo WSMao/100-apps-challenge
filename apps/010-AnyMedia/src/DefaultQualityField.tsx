@@ -1,9 +1,10 @@
 import { defaultHeights, qualityName, type DefaultHeight } from '../shared/quality.ts';
+import { HelpNote } from './HelpNote.tsx';
 
 /** The quality used unless another is picked for a video. */
 export function DefaultQualityField({ value, onChange }: { value: DefaultHeight; onChange(height: DefaultHeight): void }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <label className="flex items-center gap-2 font-semibold">
         預設畫質
         <select
@@ -18,7 +19,7 @@ export function DefaultQualityField({ value, onChange }: { value: DefaultHeight;
           ))}
         </select>
       </label>
-      <p className="text-slate-400">影片沒有這個畫質時，改用較低畫質中最高的。</p>
+      <HelpNote about="預設畫質">影片沒有這個畫質時，改用較低畫質中最高的。</HelpNote>
     </div>
   );
 }

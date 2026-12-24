@@ -17,7 +17,7 @@ test.afterAll(async () => {
 
 test('choosing another title language reads the shown video again, and is remembered', async ({ page }) => {
   const settings = page.getByRole('banner').getByRole('button', { name: '設定' });
-  const language = page.getByRole('banner').getByLabel('標題語言');
+  const language = page.getByRole('banner').getByRole('combobox', { name: '標題語言' });
   await ytDlp.respond({ stdout: JSON.stringify({ title: '大雄兔' }) });
   await page.goto(service.url);
   await settings.click();
@@ -36,4 +36,30 @@ test('choosing another title language reads the shown video again, and is rememb
   await page.reload();
   await settings.click();
   await expect(language.locator('option:checked')).toHaveText('日本語');
+});
+
+test('a question mark tells what a setting does while it is pointed at or clicked', async ({ page }) => {
+  await page.goto(service.url);
+  await page.getByRole('banner').getByRole('button', { name: '設定' }).click();
+
+  for (const [name, text] of [
+    ['預設畫質說明', '改用較低畫質中最高的'],
+    ['標題語言說明', '否則使用原始標題'],
+  ] as const) {
+    const mark = page.getByRole('button', { name });
+    const elsewhere = page.getByText('儲存的檔名');
+    const note = page.getByText(text);
+    await expect(note).toBeHidden();
+    await mark.hover();
+    await expect(note).toBeVisible();
+    await elsewhere.hover();
+    await expect(note).toBeHidden();
+
+    // Clicked, it stays until something else is clicked.
+    await mark.click();
+    await elsewhere.hover();
+    await expect(note).toBeVisible();
+    await elsewhere.click();
+    await expect(note).toBeHidden();
+  }
 });
