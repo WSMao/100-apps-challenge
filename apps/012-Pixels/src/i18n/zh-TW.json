@@ -189,5 +189,14 @@
   "whiteboard.captureRegion": "範圍",
   "whiteboard.pickRegion": "拖出要截的範圍，Esc 取消",
   "whiteboard.captured": "已送到編輯器",
-  "whiteboard.captureFailed": "截圖失敗：{reason}"
+  "whiteboard.captureFailed": "截圖失敗：{reason}",
+  "align.title": "對齊",
+  "align.left": "靠左對齊",
+  "align.centre": "水平置中",
+  "align.right": "靠右對齊",
+  "align.top": "靠上對齊",
+  "align.middle": "垂直置中",
+  "align.bottom": "靠下對齊",
+  "align.spaceAcross": "水平均分",
+  "align.spaceDown": "垂直均分"
 }

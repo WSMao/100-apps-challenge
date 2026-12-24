@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Annotation, Style } from '../annotation/document';
+import { ALIGNMENTS, fewestFor, type Alignment } from '../annotation/align';
 import { DEFAULT_STRENGTH } from '../annotation/shapes';
 import { useT, type Key } from '../i18n';
 import { Icon } from '../ui/icons';
@@ -89,6 +90,9 @@ interface Props {
   /** The kinds the select tool picks up; the filter is left out without these. */
   selectable?: readonly Annotation['kind'][];
   onSelectable?(kinds: readonly Annotation['kind'][]): void;
+  /** How many annotations are selected: two or more bring up the ways to align them. */
+  selected?: number;
+  onAlign?(how: Alignment): void;
 }
 
 export function Toolbar({
@@ -101,6 +105,8 @@ export function Toolbar({
   onRedo,
   selectable,
   onSelectable,
+  selected = 0,
+  onAlign,
 }: Props) {
   const t = useT();
   // Delete is the Delete key: a button for it only took room.
@@ -146,6 +152,23 @@ export function Toolbar({
           </span>
         );
       })}
+      {onAlign && selected >= 2 && (
+        <span className="align-group" role="group" aria-label={t('align.title')}>
+          <span className="divider" />
+          {ALIGNMENTS.map((how) => (
+            <button
+              key={how}
+              className="icon-button"
+              aria-label={t(`align.${how}`)}
+              title={t(`align.${how}`)}
+              disabled={selected < fewestFor(how)}
+              onClick={() => onAlign(how)}
+            >
+              <Icon name={`align.${how}`} />
+            </button>
+          ))}
+        </span>
+      )}
       <span className="divider" />
       {COLORS.map(([name, color]) => (
         <button

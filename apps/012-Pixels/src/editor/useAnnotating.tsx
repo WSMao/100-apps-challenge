@@ -2,6 +2,7 @@
  * Drawing on an annotation document: the tools, selection, text entry, undo and redo, on
  * a canvas the caller places. Shared by the editor and the whiteboard.
  */
+import { alignMoves, type Alignment } from '../annotation/align';
 import { keyOf } from '../ui/keys';
 import {
   useEffect,
@@ -612,6 +613,12 @@ export function useAnnotating({
           const a = current?.annotations.find((x) => x.id === id);
           return a && kinds.includes(a.kind);
         }));
+      },
+      selected: selection.length,
+      onAlign: (how: Alignment) => {
+        // One undo step for them all; nothing to undo when all were in line already.
+        const moves = alignMoves(selection, how);
+        if (current && !drag && moves.length > 0) write(apply(current, batch(moves)));
       },
       onUndo: current && current.past.length > 0 ? () => step(undo) : null,
       onRedo: current && current.future.length > 0 ? () => step(redo) : null,

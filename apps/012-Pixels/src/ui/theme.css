@@ -459,3 +459,8 @@ kbd {
 .split-menu kbd {
   color: var(--text-muted);
 }
+
+/* The ways to align, shown in the toolbar while two or more are selected. */
+.align-group {
+  display: contents;
+}

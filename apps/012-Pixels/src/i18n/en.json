@@ -189,5 +189,14 @@
   "whiteboard.captureRegion": "Region",
   "whiteboard.pickRegion": "Drag over the area to capture; Esc cancels",
   "whiteboard.captured": "Sent to the editor",
-  "whiteboard.captureFailed": "Could not capture: {reason}"
+  "whiteboard.captureFailed": "Could not capture: {reason}",
+  "align.title": "Align",
+  "align.left": "Align left",
+  "align.centre": "Align centres",
+  "align.right": "Align right",
+  "align.top": "Align top",
+  "align.middle": "Align middles",
+  "align.bottom": "Align bottom",
+  "align.spaceAcross": "Distribute horizontally",
+  "align.spaceDown": "Distribute vertically"
 }

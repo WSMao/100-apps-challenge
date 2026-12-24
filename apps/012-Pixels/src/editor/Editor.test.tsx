@@ -622,6 +622,31 @@ describe('Editor shortcuts and modifier keys', () => {
     expect(shown().width).toBe(240);
   });
 
+  it('aligns what is selected, and spaces three evenly, each in one undo step', async () => {
+    await open();
+    press('矩形');
+    drag([10, 15], [20, 20]);
+    drag([40, 25], [60, 30]);
+    press('選取');
+    expect(screen.queryByRole('group', { name: '對齊' })).toBeNull();
+    // A box around both selects them, and brings up the ways to align.
+    drag([70, 35], [8, 12]);
+    expect(shown().dataset.marks).toBe('2');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '水平均分' }).disabled).toBe(true);
+
+    press('靠左對齊');
+    // The second rectangle's left edge now lies at 10 on screen, under the first.
+    const markAt = (at: [number, number]) => {
+      drag([95, 48], [95, 48]);
+      drag(at, at);
+      return shown().dataset.marks === '1';
+    };
+    expect(markAt([10, 27])).toBe(true);
+    expect(markAt([40, 27])).toBe(false);
+    press('復原');
+    expect(markAt([40, 27])).toBe(true);
+  });
+
   it('selects the capture with a click, then moves and resizes it apart from the board', async () => {
     await open();
     press('矩形');

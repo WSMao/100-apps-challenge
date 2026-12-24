@@ -26,6 +26,14 @@ const PATHS = {
   capture: 'M4 8h3l1.5-2h7L17 8h3v11H4zM12 16.5a3 3 0 100-6 3 3 0 000 6z',
   picker: 'M14 4l6 6M17 7l-9 9-4 1 1-4 9-9M12 6l6 6',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',
+  'align.left': 'M4 3v18M8 6h12v4H8zM8 14h7v4H8z',
+  'align.centre': 'M12 3v18M6 6h12v4H6zM8.5 14h7v4h-7z',
+  'align.right': 'M20 3v18M4 6h12v4H4zM9 14h7v4H9z',
+  'align.top': 'M3 4h18M6 8h4v12H6zM14 8h4v7h-4z',
+  'align.middle': 'M3 12h18M6 6h4v12H6zM14 8.5h4v7h-4z',
+  'align.bottom': 'M3 20h18M6 4h4v12H6zM14 9h4v7h-4z',
+  'align.spaceAcross': 'M3 4v16M21 4v16M9 7h6v10H9z',
+  'align.spaceDown': 'M4 3h16M4 21h16M7 9h10v6H7z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
