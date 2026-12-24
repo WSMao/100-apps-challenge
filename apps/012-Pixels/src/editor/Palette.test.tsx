@@ -19,6 +19,16 @@ const rows = () => within(panel()!).queryAllByRole('listitem');
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('palette', () => {
+  it('opens the color picker from the palette and steps aside for it', async () => {
+    const { api } = await open();
+    press('調色盤');
+
+    await act(async () => press('取色器'));
+
+    expect(api.startColorPicker).toHaveBeenCalledOnce();
+    expect(panel()).toBeNull();
+  });
+
   it('saves a picked color first and shows it in all three formats', async () => {
     const { listeners, saved } = await open(['#000000']);
 

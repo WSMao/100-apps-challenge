@@ -44,6 +44,8 @@ export function Whiteboard({ api }: { api: PixelsApi }) {
     documentOf: (id) => (session?.id === id ? session.document : undefined),
     write: (id, document) => setSession((now) => (now?.id === id ? { id, document } : now)),
     initialTool: 'pen',
+    tools: TOOLS,
+    escapeSelects: false,
   });
 
   useEffect(() => {

@@ -80,6 +80,12 @@ pub async fn save_whiteboard(app: AppHandle, request: Request<'_>) -> Result<(),
     shell::whiteboard::save(&app, &output::from_wire(layer)?)
 }
 
+/// Opens the color picker from the editor, e.g. from an empty palette.
+#[tauri::command]
+pub fn start_color_picker(app: AppHandle) {
+    shell::shortcuts::run(&app, crate::shortcuts::Action::ColorPicker, Vec::new(), Vec::new());
+}
+
 /// The color picker is done: the editor keeps and shows the color.
 #[tauri::command]
 pub fn pick_color(app: AppHandle, capture: State<Capture>, color: String) -> Result<(), String> {

@@ -121,7 +121,7 @@
   "palette.done": "Done",
   "palette.copied": "Copied {value}",
   "palette.copyFailed": "Could not copy: {reason}",
-  "palette.empty": "No colors yet. Pick one with the color picker.",
+  "palette.empty": "No colors yet. Click Color picker above, or choose it from the menu bar icon, then click anywhere on screen.",
   "palette.copy": "Copy {value}",
   "palette.delete": "Delete {color}",
   "palette.deleteButton": "Delete",

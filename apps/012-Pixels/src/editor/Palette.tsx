@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useT, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import { colorFormats } from '../tools/color';
+import { Icon } from '../ui/icons';
 import '../settings/settings.css';
 
 interface Props {
@@ -41,9 +42,21 @@ export function Palette({ api, colors, onDelete, onClose }: Props) {
       <div className="settings" role="dialog" aria-modal="true" aria-label={t('palette.title')}>
         <header>
           <h2>{t('palette.title')}</h2>
-          <button type="button" className="primary" onClick={onClose}>
-            {t('palette.done')}
-          </button>
+          <span className="row-actions">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                void api.startColorPicker();
+              }}
+            >
+              <Icon name="picker" />
+              {t('action.colorPicker')}
+            </button>
+            <button type="button" className="primary" onClick={onClose}>
+              {t('palette.done')}
+            </button>
+          </span>
         </header>
         {copied && <p role="status">{t('palette.copied', { value: copied })}</p>}
         {error && <p role="alert">{t(...error)}</p>}

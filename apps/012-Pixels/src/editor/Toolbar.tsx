@@ -20,6 +20,21 @@ const TOOLS: Tool[] = [
   'crop',
 ];
 
+/** The letter that takes up each tool. */
+export const TOOL_KEYS: Record<Tool, string> = {
+  select: 'v',
+  arrow: 'a',
+  line: 'l',
+  rectangle: 'r',
+  pen: 'p',
+  highlighter: 'h',
+  text: 't',
+  marker: 'n',
+  mosaic: 'm',
+  blur: 'b',
+  crop: 'c',
+};
+
 export const COLORS = [
   ['color.red', '#e5484d'],
   ['color.yellow', '#ffc53d'],
@@ -66,7 +81,7 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
           key={value}
           className="icon-button"
           aria-label={t(`tool.${value}`)}
-          title={t(`tool.${value}`)}
+          title={`${t(`tool.${value}`)} (${TOOL_KEYS[value].toUpperCase()})`}
           aria-pressed={tool === value}
           onClick={() => onTool(value)}
         >

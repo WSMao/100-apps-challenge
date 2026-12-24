@@ -65,6 +65,7 @@ pub fn run() {
             commands::close_whiteboard,
             commands::save_whiteboard,
             commands::pick_color,
+            commands::start_color_picker,
             commands::copy_text,
             commands::open_screen_recording_settings,
             commands::copy_image,

@@ -94,6 +94,7 @@ export function fakePixels() {
     closeWhiteboard: vi.fn<PixelsApi['closeWhiteboard']>(async () => {}),
     saveWhiteboard: vi.fn<PixelsApi['saveWhiteboard']>(async () => {}),
     pickColor: vi.fn<PixelsApi['pickColor']>(async () => {}),
+    startColorPicker: vi.fn<PixelsApi['startColorPicker']>(async () => {}),
     onColorPicked: vi.fn<PixelsApi['onColorPicked']>(async (listener) => {
       listeners.colorPicked = listener;
       return () => {};

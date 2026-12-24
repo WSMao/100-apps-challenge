@@ -12,6 +12,8 @@ interface Props {
   /** `written` is the value of the document that is now in a file. */
   onSaved(written: AnnotationDocument): void;
   settings: Pick<Settings, 'saveFolder' | 'filenamePattern' | 'format'>;
+  /** Whether Cmd+C, Cmd+S and Cmd+Shift+S are ours; not while a dialog is up. */
+  keys?: boolean;
 }
 
 /** What happened to the document as it was at the time; hidden once it is edited. */
@@ -22,7 +24,7 @@ interface Outcome {
 }
 
 /** Copy, save and save as for the document in the editor. */
-export function OutputBar({ api, document, onSaved, settings }: Props) {
+export function OutputBar({ api, document, onSaved, settings, keys = true }: Props) {
   const t = useT();
   // The format for this window; changing the default in the settings replaces it.
   const [format, setFormat] = useState(settings.format);
@@ -63,6 +65,23 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
       onSaved(document);
       return ['output.savedTo', { path }];
     });
+
+  useEffect(() => {
+    if (!keys) return;
+    function onKey(event: KeyboardEvent) {
+      // Text being typed keeps its own copy.
+      const target = event.target;
+      if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || busy) return;
+      const key = event.key.toLowerCase();
+      if (key === 'c' && !event.shiftKey) void copy();
+      else if (key === 's') void save(event.shiftKey ? api.saveImageAs : api.saveImage);
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const share = (button: Element) =>
     run('share.failed', async () => {

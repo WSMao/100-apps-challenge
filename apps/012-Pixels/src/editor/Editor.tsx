@@ -197,6 +197,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
             api={api}
             document={current}
             settings={settings}
+            keys={!(confirming || showSettings || showPalette)}
             // Another tab may be in view by the time the file is written.
             onSaved={(written) => setTabs((now) => markTabSaved(now, written))}
           />

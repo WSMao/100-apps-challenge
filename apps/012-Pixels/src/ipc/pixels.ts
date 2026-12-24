@@ -123,6 +123,8 @@ export interface PixelsApi {
   saveWhiteboard(layer: PixelImage): Promise<void>;
   /** Overlay: close the color picker and hand the color (`#RRGGBB`) to the editor. */
   pickColor(color: string): Promise<void>;
+  /** Editor: opens the color picker. */
+  startColorPicker(): Promise<void>;
   /** Editor: the color picker picked this color. */
   onColorPicked(listener: (color: string) => void): Promise<Unsubscribe>;
   copyText(text: string): Promise<void>;
@@ -215,6 +217,7 @@ export const tauriPixels: PixelsApi = {
   closeWhiteboard: () => invoke('close_whiteboard'),
   saveWhiteboard: (layer) => invoke('save_whiteboard', imageBody(layer, null)),
   pickColor: (color) => invoke('pick_color', { color }),
+  startColorPicker: () => invoke('start_color_picker'),
   onColorPicked: (listener) => on('color-picked', listener),
   copyText: (text) => invoke('copy_text', { text }),
   onCaptureFailed: (listener) => on('capture-failed', listener),

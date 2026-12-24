@@ -277,6 +277,195 @@ describe('Editor annotating', () => {
   });
 });
 
+describe('Editor shortcuts and modifier keys', () => {
+  // A 200x100 capture shown at half size.
+  async function open() {
+    const { api, inbox } = fakePixels();
+    inbox.push(image(200, 100));
+    await act(async () => void render(<Editor api={api} />));
+    const place = () => {
+      const { width, height } = shown();
+      shown().getBoundingClientRect = () => new DOMRect(0, 0, width / 2, height / 2);
+    };
+    place();
+    shown().setPointerCapture = () => {};
+    return { api, place };
+  }
+  type Init = { shiftKey?: boolean; altKey?: boolean };
+  function drag(from: [number, number], to: [number, number], init: Init = {}) {
+    const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY, button: 0, ...init });
+    fireEvent.pointerDown(shown(), at(from));
+    fireEvent.pointerMove(shown(), at(to));
+    fireEvent.pointerUp(shown(), at(to));
+  }
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+  const press = (name: string) => fireEvent.click(button(name));
+  const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
+  const pressed = (name: string) => button(name).getAttribute('aria-pressed') === 'true';
+  const selected = () => !button('刪除').disabled;
+  /** Clicks at a screen point with the select tool and says whether something is there. */
+  const hitAt = (at: [number, number]) => {
+    press('選取');
+    drag(at, at);
+    return selected();
+  };
+
+  it.each([
+    ['a', '箭頭'],
+    ['l', '直線'],
+    ['r', '矩形'],
+    ['p', '畫筆'],
+    ['h', '螢光筆'],
+    ['t', '文字'],
+    ['n', '編號'],
+    ['m', '馬賽克'],
+    ['b', '模糊'],
+    ['c', '裁切'],
+    ['v', '選取'],
+  ])('takes up a tool with its letter: %s', async (letter, tool) => {
+    await open();
+    press('直線');
+    if (letter === 'l') press('選取');
+
+    key({ key: letter });
+
+    expect(pressed(tool)).toBe(true);
+  });
+
+  it('names the letter in the tooltip', async () => {
+    await open();
+    expect(button('箭頭').title).toBe('箭頭 (A)');
+  });
+
+  it('goes back to selecting with Esc', async () => {
+    await open();
+    key({ key: 'r' });
+    key({ key: 'Escape' });
+    expect(pressed('選取')).toBe(true);
+  });
+
+  it('leaves letters alone while a modifier is held', async () => {
+    await open();
+    key({ key: 'r', metaKey: true });
+    expect(pressed('選取')).toBe(true);
+  });
+
+  it('crops by dragging an edge, and both edges at a corner', async () => {
+    const { place } = await open();
+    press('裁切');
+    // The right edge (screen 100 = image 200) dragged in to image 160.
+    drag([99, 25], [80, 25]);
+    place();
+    expect([shown().width, shown().height]).toEqual([160, 100]);
+
+    press('裁切');
+    // The top left corner of what is left dragged to image (40, 20).
+    drag([1, 1], [20, 10]);
+    place();
+    expect([shown().width, shown().height]).toEqual([120, 80]);
+  });
+
+  it('still crops to a dragged rectangle from inside the picture', async () => {
+    const { place } = await open();
+    press('裁切');
+    drag([10, 10], [60, 40]);
+    place();
+    expect([shown().width, shown().height]).toEqual([100, 60]);
+  });
+
+  it('draws a level line with Shift held', async () => {
+    await open();
+    press('直線');
+    // Image (10, 20) to (190, 28): about 2.5 degrees, snapped level.
+    drag([5, 10], [95, 14], { shiftKey: true });
+    key({ key: 'Escape' });
+    expect(hitAt([94, 10])).toBe(true);
+    expect(hitAt([95, 22])).toBe(false);
+  });
+
+  it('draws a square with Shift held', async () => {
+    await open();
+    press('矩形');
+    drag([10, 10], [40, 20], { shiftKey: true });
+    // The bottom edge is at image y 80, screen 40, not at the dragged 20.
+    expect(hitAt([25, 40])).toBe(true);
+  });
+
+  it('moves along one axis with Shift held', async () => {
+    await open();
+    press('直線');
+    drag([10, 10], [60, 10]);
+    press('選取');
+    // 80 across and 30 down in the image: only across.
+    drag([30, 10], [70, 25], { shiftKey: true });
+    expect(hitAt([90, 10])).toBe(true);
+    expect(hitAt([90, 25])).toBe(false);
+  });
+
+  it('copies an annotation by dragging it with Option held, in one step', async () => {
+    await open();
+    press('直線');
+    drag([10, 10], [60, 10]);
+    press('選取');
+    drag([30, 10], [30, 30], { altKey: true });
+
+    expect(hitAt([30, 10])).toBe(true);
+    expect(hitAt([30, 30])).toBe(true);
+    press('復原');
+    expect(hitAt([30, 30])).toBe(false);
+    expect(hitAt([30, 10])).toBe(true);
+  });
+
+  it('duplicates the selection with Cmd+D', async () => {
+    await open();
+    press('直線');
+    drag([10, 10], [60, 10]);
+    press('選取');
+    drag([30, 10], [30, 10]);
+    key({ key: 'd', metaKey: true });
+    // The copy is the one selected: deleting it leaves the original.
+    expect(selected()).toBe(true);
+    key({ key: 'Backspace' });
+    expect(hitAt([30, 10])).toBe(true);
+    key({ key: 'Backspace' });
+    expect(hitAt([30, 10])).toBe(false);
+  });
+
+  it('nudges the selection with the arrow keys, by 10 with Shift', async () => {
+    await open();
+    press('直線');
+    drag([10, 10], [60, 10]);
+    press('選取');
+    drag([30, 10], [30, 10]);
+    key({ key: 'ArrowDown', shiftKey: true });
+    key({ key: 'ArrowDown', shiftKey: true });
+    // 20 image pixels down is 10 on screen.
+    expect(hitAt([30, 20])).toBe(true);
+    expect(hitAt([30, 10])).toBe(false);
+  });
+
+  it('steps the width with [ and ]', async () => {
+    await open();
+    const width = () => (screen.getByLabelText('粗細') as HTMLSelectElement).value;
+    const before = width();
+    key({ key: ']' });
+    expect(Number(width())).toBeGreaterThan(Number(before));
+    key({ key: '[' });
+    key({ key: '[' });
+    expect(Number(width())).toBeLessThan(Number(before));
+  });
+
+  it('copies with Cmd+C and saves with Cmd+S', async () => {
+    const { api } = await open();
+    await act(async () => key({ key: 'c', metaKey: true }));
+    expect(api.copyImage).toHaveBeenCalledOnce();
+    await act(async () => key({ key: 's', metaKey: true }));
+    expect(api.saveImage).toHaveBeenCalledOnce();
+    await act(async () => key({ key: 's', metaKey: true, shiftKey: true }));
+    expect(api.saveImageAs).toHaveBeenCalledOnce();
+  });
+});
+
 describe('Editor redacting and cropping', () => {
   // A 200x100 capture shown at half size.
   async function open() {
