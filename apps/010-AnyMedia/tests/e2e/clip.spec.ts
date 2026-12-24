@@ -5,6 +5,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { startService, type RunningService } from '../../server/service.ts';
 import { makeClip, probe } from '../support/clips.ts';
 import { createFakeMediaSite, type FakeMediaSite } from '../support/fakeMediaSite.ts';
+import { downloadsList, openDownloads } from '../support/downloadsMenu.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 
 let ytDlp: FakeYtDlp;
@@ -64,7 +65,7 @@ async function lookUp(page: Page, title: string, formats: object[], duration: nu
 
 /** The path the page says it saved to. */
 async function savedFile(page: Page, title: string): Promise<string> {
-  const item = page.getByRole('region', { name: '下載佇列' }).getByRole('listitem').filter({ hasText: title });
+  const item = (await openDownloads(page)).getByRole('listitem').filter({ hasText: title });
   const saved = item.getByText('已儲存：');
   await expect(saved).toBeVisible({ timeout: 15_000 });
   return (await saved.innerText()).replace('已儲存：', '');
@@ -151,7 +152,7 @@ test('add, edit, reorder and delete segments, then download them merged', async 
 
   // 0:10–0:12 then 0:20–0:23.
   expect((await probe(await savedFile(page, 'Merged'))).duration).toBeCloseTo(5, 1);
-  await expect(page.getByRole('region', { name: '下載佇列' })).toContainText('片段 0:10–0:12片段 0:20–0:23');
+  await expect(downloadsList(page)).toContainText('片段 0:10–0:12片段 0:20–0:23');
   expect(errors).toEqual([]);
 });
 
@@ -179,7 +180,7 @@ test('mark several segments while watching and save one file for each', async ({
   await page.getByRole('radio', { name: '每段一檔' }).check();
   await page.getByRole('button', { name: '下載片段' }).click();
 
-  const item = page.getByRole('region', { name: '下載佇列' }).getByRole('listitem').filter({ hasText: 'Separate' });
+  const item = (await openDownloads(page)).getByRole('listitem').filter({ hasText: 'Separate' });
   await expect(item.getByText('已儲存：')).toHaveCount(2, { timeout: 15_000 });
   const [first, second] = (await item.getByText('已儲存：').allInnerTexts()).map((text) => text.replace('已儲存：', ''));
   expect((await probe(first!)).duration).toBeCloseTo(1, 1);

@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
 import { fetchVideoInfo } from './api.ts';
-import { DownloadQueue } from './DownloadQueue.tsx';
+import { DownloadsMenu } from './DownloadsMenu.tsx';
 import { ErrorAlert } from './ErrorAlert.tsx';
 import { HeaderMenu } from './HeaderMenu.tsx';
-import { HistoryPanel } from './HistoryPanel.tsx';
 import { SupportedSites } from './SupportedSites.tsx';
 import { TitleLanguageField } from './TitleLanguageField.tsx';
 import { ToolStatus } from './ToolStatus.tsx';
@@ -45,9 +44,7 @@ export function App() {
         <HeaderMenu label="支援網站">
           <SupportedSites />
         </HeaderMenu>
-        <HeaderMenu label="下載紀錄">
-          <HistoryPanel />
-        </HeaderMenu>
+        <DownloadsMenu />
       </header>
       <main className="flex flex-1 flex-col gap-6">
         <form onSubmit={submit} className="flex gap-2">
@@ -71,7 +68,6 @@ export function App() {
         {lookup.state === 'loading' && <p role="status">讀取中…</p>}
         {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
         {lookup.state === 'found' && <VideoCard video={lookup.video} />}
-        <DownloadQueue />
         <ToolStatus />
       </main>
     </div>

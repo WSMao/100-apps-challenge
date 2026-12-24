@@ -5,12 +5,16 @@ import { cancelDownload, fetchDownloads, retryDownload, startDownload } from './
 // The queue lives in the service; this keeps the page's copy of it, whichever video is shown.
 
 interface Queue {
-  downloads: Download[];
+  /** Null until the service has answered. */
+  downloads: Download[] | null;
   /** Why the queue could not be read or changed. */
   problem: string | null;
 }
 
-let queue: Queue = { downloads: [], problem: null };
+/** Waiting its turn, or being fetched. */
+export const isActive = ({ status }: Download) => status === 'queued' || status === 'downloading';
+
+let queue: Queue = { downloads: null, problem: null };
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let latest = 0;
@@ -32,7 +36,7 @@ async function refresh(): Promise<void> {
   // A later question has been asked meanwhile, and its answer is the newer one.
   if (asked !== latest) return;
   show(next);
-  const unfinished = next.downloads.some(({ status }) => status === 'queued' || status === 'downloading');
+  const unfinished = next.downloads?.some(isActive);
   if (unfinished || next.problem) timer = setTimeout(refresh, 500);
 }
 

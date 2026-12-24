@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startService, type RunningService } from '../../server/service.ts';
+import { downloadsButton, downloadsList, openDownloads } from '../support/downloadsMenu.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 
 let ytDlp: FakeYtDlp;
@@ -31,7 +32,7 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
     await page.getByRole('button', { name: '讀取影片' }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   };
-  const queue = page.getByRole('region', { name: '下載佇列' });
+  const queue = downloadsList(page);
   const first = queue.getByRole('listitem').filter({ hasText: 'First' });
   const second = queue.getByRole('listitem').filter({ hasText: 'videos.test/Second' });
   const download = page.getByRole('button', { name: '下載影片' });
@@ -40,12 +41,18 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
   await page.goto(service.url);
   await lookUp('First');
   await download.click();
+  await openDownloads(page);
   await expect(first.getByRole('progressbar', { name: '下載進度' })).toHaveJSProperty('value', 40);
 
   await site('Second', { progress: [['18', 400, 1000]], files: { 'Second.mp4': 'x' }, hold: true });
   await lookUp('Second');
   await download.click();
+  await openDownloads(page);
+  await expect(downloadsButton(page)).toHaveAccessibleName('下載項目：2 個進行中，目前 40%');
   await expect(second).toContainText('等待中');
+  // Each has a bar of its own, the running one on top.
+  await expect(second.getByRole('progressbar')).toHaveJSProperty('value', 0);
+  await expect(queue.getByRole('listitem').first()).toContainText('First');
   await expect(first).toContainText('下載中 40%');
 
   await first.getByRole('button', { name: '取消' }).click();
@@ -59,6 +66,7 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
   await site('Third', { stderr: 'ERROR: unable to write data\n', exitCode: 1 });
   await lookUp('Third');
   await download.click();
+  await openDownloads(page);
   const third = queue.getByRole('listitem').filter({ hasText: 'Third' });
   await expect(third.getByRole('alert')).toContainText('下載失敗');
 
@@ -67,7 +75,11 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
   await expect(third).toContainText(`已儲存：${path.join(outputDir, 'Third.mp4')}`);
   await expect(third.getByRole('alert')).toHaveCount(0);
 
+  // Finished ones: newest first.
+  await expect(queue.getByRole('listitem').first()).toContainText('Third');
+
   await page.reload();
+  await openDownloads(page);
   await expect(queue.getByRole('listitem')).toHaveCount(3);
   expect(consoleErrors).toEqual([]);
 });

@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+interface Props {
+  label: string;
+  /** Shown on the button in place of the label. */
+  icon?: ReactNode;
+  /** What the icon tells at a glance, in words. */
+  status?: string | null;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+}
+
 /** A button in the header that drops a panel down over the page. Its content exists only while open. */
-export function HeaderMenu({ label, children }: { label: string; children: ReactNode }) {
+export function HeaderMenu({ label, icon, status, onOpenChange, children }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
 
   useEffect(() => {
     if (!open) return;
@@ -26,14 +38,21 @@ export function HeaderMenu({ label, children }: { label: string; children: React
   }, [open]);
 
   return (
-    <div ref={root}>
+    // On a narrow window the header wraps; the last button still ends at the right edge.
+    <div ref={root} className="max-sm:last:ml-auto">
       <button
         type="button"
         aria-expanded={open}
+        aria-label={status ? `${label}：${status}` : label}
+        title={icon ? label : undefined}
         onClick={() => setOpen(!open)}
-        className="rounded-lg border border-slate-600 px-3 py-1"
+        className={icon ? 'block rounded-full p-1 hover:bg-slate-800' : 'rounded-lg border border-slate-600 px-3 py-1'}
       >
-        {label} <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+        {icon ?? (
+          <>
+            {label} <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+          </>
+        )}
       </button>
       {open && (
         // Placed against the header, so it is as wide as the page's content whichever button opened it.

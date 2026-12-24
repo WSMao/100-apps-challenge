@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startService, type RunningService } from '../../server/service.ts';
+import { downloadsButton, openDownloads } from '../support/downloadsMenu.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 
 let ytDlp: FakeYtDlp;
@@ -47,6 +48,10 @@ test('pick a quality, watch the progress, get the file; a failed one shows why',
   const button = page.getByRole('button', { name: '下載影片' });
   await button.click();
 
+  // What the header shows without opening anything.
+  await expect(downloadsButton(page)).toHaveAccessibleName('下載項目：1 個進行中，目前 40%');
+  await expect(page.getByText('已加入下載')).toBeVisible();
+  await openDownloads(page);
   await expect(page.getByRole('progressbar', { name: '下載進度' })).toHaveJSProperty('value', 40);
   await expect(page.getByText('下載中 40%・3.3 MB/s')).toBeVisible();
   // Another one can be queued while this one runs.
@@ -63,7 +68,12 @@ test('pick a quality, watch the progress, get the file; a failed one shows why',
   });
   await button.click();
 
+  await expect(downloadsButton(page)).toHaveAccessibleName('下載項目：1 個下載失敗');
+  await openDownloads(page);
   await expect(page.getByRole('alert')).toContainText('下載失敗');
   await expect(page.getByText('已儲存')).toHaveCount(1);
+  // Seen, so no longer pointed out.
+  await page.keyboard.press('Escape');
+  await expect(downloadsButton(page)).toHaveAccessibleName('下載項目');
   expect(consoleErrors).toEqual([]);
 });

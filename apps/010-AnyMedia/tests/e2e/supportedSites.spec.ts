@@ -30,6 +30,6 @@ test('a button opens and closes the list of tested sites', async ({ page }) => {
   await expect(list).toBeHidden();
 
   await button.click();
-  await page.getByRole('button', { name: '下載紀錄' }).click();
+  await page.getByRole('button', { name: /^下載項目/ }).click();
   await expect(list).toBeHidden();
 });

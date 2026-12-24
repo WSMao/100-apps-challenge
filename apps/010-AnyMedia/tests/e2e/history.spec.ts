@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startService, type RunningService } from '../../server/service.ts';
+import { downloadsButton, downloadsList } from '../support/downloadsMenu.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 
 let ytDlp: FakeYtDlp;
@@ -39,8 +40,8 @@ test('choose the folder, download, and find both again after a restart', async (
   const chosen = path.join(workDir, 'chosen');
   const url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
   const folder = page.getByLabel('輸出資料夾');
-  const openHistory = page.getByRole('banner').getByRole('button', { name: '下載紀錄' });
-  const history = page.getByRole('region', { name: '下載紀錄' });
+  const openHistory = downloadsButton(page);
+  const history = downloadsList(page);
 
   const lookUp = async () => {
     await page.getByLabel('影片網址').fill(url);
@@ -49,7 +50,7 @@ test('choose the folder, download, and find both again after a restart', async (
 
   await page.goto(service.url);
   await openHistory.click();
-  await expect(history).toContainText('還沒有下載紀錄');
+  await expect(history).toContainText('還沒有下載項目');
   await page.keyboard.press('Escape');
   await expect(history).toBeHidden();
 
@@ -62,6 +63,9 @@ test('choose the folder, download, and find both again after a restart', async (
   // Even when opened before the file is saved: it shows up by itself.
   await openHistory.click();
   await expect(history).toContainText(path.join(chosen, 'Big Buck Bunny.mp4'));
+  // Listed once, though both the queue and the history know it.
+  await expect(history.getByRole('link', { name: url })).toHaveCount(1);
+  await expect(history.getByRole('listitem')).toHaveCount(1);
 
   await service.close();
   service = await start();
