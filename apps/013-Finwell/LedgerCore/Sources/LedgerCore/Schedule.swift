@@ -54,6 +54,8 @@ public struct Schedule: Codable, Identifiable, Hashable, Sendable {
     public var pauses: [Pause] = []
     /// 這天（含）以前的期別已經照修改前的規則處理過，不再入帳。
     public var settledThrough: Day?
+    /// 分期才有。`record.amount` 是分期的消費總額，每月入帳一期。
+    public var installment: Installment?
 
     /// 暫停期間到期的期別不入帳：`from` 之後、`to` 之前。`to` 是 nil 代表還在暫停。
     public struct Pause: Codable, Hashable, Sendable {
@@ -89,18 +91,48 @@ public struct Schedule: Codable, Identifiable, Hashable, Sendable {
 
     public var isPaused: Bool { pauses.last.map { $0.to == nil } ?? false }
 
-    public func isEnded(on day: Day) -> Bool { end.map { $0 <= day } ?? false }
+    public func isEnded(on day: Day) -> Bool {
+        if end.map({ $0 <= day }) ?? false { return true }
+        // 分期的各期都入帳了也算結束。
+        guard let installment else { return false }
+        if let settlement = installment.settlement { return settlement.day <= day }
+        return days(through: day).count >= installment.periods
+    }
 
     /// `day` 之後下一個會入帳的日期。暫停中或已結束時是 nil。
     public func nextDay(after day: Day) -> Day? {
-        guard !isPaused else { return nil }
-        return occurrences().first { $0 > day && posts($0) }.flatMap { next in end.map { next <= $0 } ?? true ? next : nil }
+        guard !isPaused, installment?.settlement == nil else { return nil }
+        var upcoming = AnySequence(occurrences().lazy.filter(posts))
+        if let installment { upcoming = AnySequence(upcoming.prefix(installment.periods)) }
+        return upcoming.first { $0 > day }.flatMap { next in end.map { next <= $0 } ?? true ? next : nil }
     }
 
     /// 到 `last` 為止（含）要入帳的各期日期。
     func days(through last: Day) -> [Day] {
-        let limit = end.map { min($0, last) } ?? last
-        return occurrences().prefix { $0 <= limit }.filter(posts)
+        let limit = [end, installment?.settlement?.day].compactMap { $0 }.reduce(last, min)
+        let due = occurrences().prefix { $0 <= limit }.filter(posts)
+        guard let installment else { return due }
+        return Array(due.prefix(installment.periods))
+    }
+
+    /// 到 `last` 為止要入帳的內容；識別碼與日期由呼叫端填。
+    func postings(through last: Day) -> [(day: Day, period: String, record: Record)] {
+        let amounts = installmentAmounts
+        var postings = days(through: last).enumerated().map { index, day in
+            var content = record
+            if let installment {
+                content.amount = amounts[index]
+                content.note = content.note.appendingNote("分期 \(index + 1)/\(installment.periods)")
+            }
+            return (day: day, period: period(of: day), record: content)
+        }
+        if let settlement = installment?.settlement, settlement.day <= last {
+            var content = record
+            content.amount = settlement.amount
+            content.note = content.note.appendingNote("分期提前結清")
+            postings.append((settlement.day, "settle", content))
+        }
+        return postings
     }
 
     private func posts(_ day: Day) -> Bool {
@@ -133,14 +165,13 @@ extension Ledger {
         let before = records.count
         // 帳戶可能已在另一台裝置刪除。
         for schedule in schedules where accounts.contains(where: { $0.id == schedule.record.accountID }) {
-            for day in schedule.days(through: today) {
-                let period = schedule.period(of: day)
-                var record = schedule.record
-                record.id = Schedule.recordID(scheduleID: schedule.id, period: period)
+            for posting in schedule.postings(through: today) {
+                var record = posting.record
+                record.id = Schedule.recordID(scheduleID: schedule.id, period: posting.period)
                 guard !deleted.contains(record.id), known.insert(record.id).inserted else { continue }
                 record.scheduleID = schedule.id
-                record.period = period
-                record.date = day.date(calendar: calendar)
+                record.period = posting.period
+                record.date = posting.day.date(calendar: calendar)
                 records.append(record)
             }
         }
@@ -158,6 +189,12 @@ extension Ledger {
         let today = Day(now, calendar: calendar)
         let old = schedules[index]
         var new = schedule
+        // 開始入帳的分期只能改內容，條件一改總額就對不起來；要改條件得先結清或刪除。
+        if old.installment != nil, old.start <= today || old.installment?.settlement != nil {
+            (new.frequency, new.interval, new.start, new.end) = (old.frequency, old.interval, old.start, old.end)
+            new.record.amount = old.record.amount
+            new.installment = old.installment
+        }
         if (old.frequency, old.interval, old.start) != (new.frequency, new.interval, new.start),
            let settled = old.occurrences().prefix(while: { $0 <= min(today, old.end ?? today) }).suffix(1).first {
             new.settledThrough = max(settled, new.settledThrough ?? settled)

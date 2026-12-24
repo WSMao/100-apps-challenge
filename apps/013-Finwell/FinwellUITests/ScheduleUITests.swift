@@ -14,7 +14,7 @@ final class ScheduleUITests: XCTestCase {
         app.launch()
 
         tapWhenItExists(app.buttons["設定"])
-        tapWhenItExists(app.buttons["週期收支"])
+        tapWhenItExists(app.buttons["週期與分期"])
         tapWhenItExists(app.buttons["新增排程"])
         tapWhenItExists(app.textFields["scheduleAmount"])
         app.textFields["scheduleAmount"].typeText("390")
@@ -50,5 +50,45 @@ final class ScheduleUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["這天還沒有紀錄"].waitForExistence(timeout: 10))
+    }
+
+    func testAnInstallmentPostsOnePeriodAndCanBePaidOffEarly() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let app = XCUIApplication()
+        app.launchArguments = ["-ledgerFile", file.path]
+        app.launch()
+
+        tapWhenItExists(app.buttons["設定"])
+        tapWhenItExists(app.buttons["週期與分期"])
+        tapWhenItExists(app.buttons["新增分期"])
+        tapWhenItExists(app.textFields["scheduleAmount"])
+        app.textFields["scheduleAmount"].typeText("10000")
+        app.textFields["scheduleName"].tap()
+        app.textFields["scheduleName"].typeText("Laptop")
+        // 預設 3 期，除不盡的尾差在第一期。
+        app.swipeUp()
+        let preview = app.staticTexts["installmentPreview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(preview.label.contains("3,334") && preview.label.contains("3,333"), preview.label)
+        app.buttons["儲存"].tap()
+
+        let listed = app.buttons["scheduleRow"]
+        XCTAssertTrue(listed.waitForExistence(timeout: 5))
+        XCTAssertTrue(listed.label.contains("已入 1/3 期"), listed.label)
+
+        listed.tap()
+        XCTAssertTrue(app.textFields["scheduleAmount"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        tapWhenItExists(app.buttons["提前結清"])
+        tapWhenItExists(app.alerts.buttons["結清"])
+        XCTAssertTrue(listed.waitForExistence(timeout: 5))
+        XCTAssertTrue(listed.label.contains("已結清"), listed.label)
+
+        // 今天有第一期和結清兩筆。
+        tapWhenItExists(app.buttons["回首頁"])
+        let rows = app.buttons.matching(identifier: "recordRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 2)
     }
 }
