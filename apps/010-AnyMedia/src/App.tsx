@@ -306,7 +306,7 @@ export function App() {
                 <div className="text-sm text-muted">
                   <div className="flex flex-wrap items-center gap-2">
                     <label htmlFor="quality">畫質</label>
-                    <HelpNote about="畫質">較高畫質（通常高於 1080p）可能是 VP9 / AV1 編碼，QuickTime 可能無法播放。</HelpNote>
+                    <HelpNote about="畫質">較高畫質有時只有 QuickTime 不支援的格式（VP9、AV1），下載整支時會自動轉檔，需要多等一會，檔案也會比較大。</HelpNote>
                   </div>
                   <select
                     id="quality"
