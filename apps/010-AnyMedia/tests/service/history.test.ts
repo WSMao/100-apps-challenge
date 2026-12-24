@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { plainFileName } from '../../shared/fileName.ts';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
-import { download, getJson, postJson } from '../support/serviceClient.ts';
+import { download, getJson, postJson, startDownload, whenEnded } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -94,6 +94,59 @@ describe('keeping the history', () => {
 
     expect(await download(service)).toMatchObject({ status: 'failed' });
     expect(await history()).toEqual({ history: [] });
+  });
+});
+
+describe('clearing the downloads', () => {
+  it('forgets what is over, for good, but keeps the files and what is still going on', async () => {
+    await siteHas('Old');
+    const { filePath } = await download(service);
+    await ytDlp.respond({ stdout: JSON.stringify({ title: 'New' }), download: { files: { 'New.mp4': 'x' }, hold: true } });
+    const running = await startDownload(service);
+    const waiting = await startDownload(service);
+
+    const response = await postJson(service, '/api/downloads/clear', {});
+
+    expect(response).toMatchObject({ status: 200, body: { downloads: [{ id: running.id }, { id: waiting.id }] } });
+    expect(await history()).toEqual({ history: [] });
+    expect(await readdir(path.dirname(filePath!))).toContain('Old.mp4');
+
+    await ytDlp.release();
+    await whenEnded(service, waiting.id);
+    expect(await history()).toMatchObject({ history: [{ title: 'New' }, { title: 'New' }] });
+  });
+});
+
+describe('removing one from the list', () => {
+  const list = async () => (await getJson(service, '/api/downloads')).body;
+
+  it('forgets a finished one for good and keeps its file and the others', async () => {
+    await siteHas('Keep');
+    await download(service);
+    await siteHas('Gone');
+    const { id, filePath } = await download(service);
+
+    expect((await postJson(service, `/api/downloads/${id}/remove`, {})).status).toBe(200);
+
+    expect(await list()).toMatchObject({ downloads: [{ title: 'Keep' }] });
+    expect(await readdir(path.dirname(filePath!))).toContain('Gone.mp4');
+    await restart();
+    const { history: items } = (await history()) as { history: { id: string; title: string }[] };
+    expect(items.map(({ title }) => title)).toEqual(['Keep']);
+
+    // From an earlier run only the history knows it.
+    expect(await postJson(service, `/api/history/${items[0]!.id}/remove`, {})).toEqual({ status: 200, body: { history: [] } });
+  });
+
+  it('leaves one that is still going on', async () => {
+    await ytDlp.respond({ stdout: JSON.stringify({ title: 'Busy' }), download: { files: { 'Busy.mp4': 'x' }, hold: true } });
+    const { id } = await startDownload(service);
+
+    await postJson(service, `/api/downloads/${id}/remove`, {});
+
+    expect(await list()).toMatchObject({ downloads: [{ id, status: 'downloading' }] });
+    await ytDlp.release();
+    await whenEnded(service, id);
   });
 });
 

@@ -83,6 +83,10 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         sendJson(res, 202, { download: downloads.start(body ?? {}) });
         return;
       }
+      if (req.method === 'POST' && req.url === '/api/downloads/clear') {
+        await downloads.clear();
+        return sendJson(res, 200, { downloads: downloads.list() });
+      }
       const cancelId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/cancel$/)?.[1];
       if (cancelId) return sendDownload(res, await downloads.cancel(cancelId));
       const retryId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/retry$/)?.[1];
@@ -94,6 +98,13 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const changes = await checkedSettings(await readJson(req));
           return sendJson(res, 200, { settings: await store.saveSettings(changes) });
         }
+      }
+      const removeId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/remove$/)?.[1];
+      if (removeId) return sendDownload(res, await downloads.remove(removeId));
+      const forgetId = req.method === 'POST' && req.url?.match(/^\/api\/history\/([^/?]+)\/remove$/)?.[1];
+      if (forgetId) {
+        await store.forget(({ id }) => id === forgetId);
+        return sendJson(res, 200, { history: await store.history() });
       }
       const id = req.method === 'GET' && req.url?.match(/^\/api\/downloads\/([^/?]+)$/)?.[1];
       if (id) {

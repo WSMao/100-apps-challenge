@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Download, NewDownload } from '../shared/api.ts';
-import { cancelDownload, fetchDownloads, retryDownload, startDownload } from './api.ts';
+import { cancelDownload, clearDownloads, fetchDownloads, removeDownload, retryDownload, startDownload } from './api.ts';
 
 // The queue lives in the service; this keeps the page's copy of it, whichever video is shown.
 
@@ -56,6 +56,8 @@ async function change(action: Promise<unknown>): Promise<void> {
 }
 
 export const cancel = (id: string) => change(cancelDownload(id));
+export const clear = () => change(clearDownloads());
+export const remove = (id: string) => change(removeDownload(id));
 export const retry = (id: string) => change(retryDownload(id));
 
 const subscribe = (listener: () => void) => {

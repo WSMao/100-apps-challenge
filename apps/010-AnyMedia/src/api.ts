@@ -49,6 +49,21 @@ export async function retryDownload(id: string): Promise<Download> {
   return (await call<DownloadResponse>(`/api/downloads/${id}/retry`, {})).download;
 }
 
+/** Forgets what is over, and the history. The files stay. */
+export async function clearDownloads(): Promise<void> {
+  await call<DownloadListResponse>('/api/downloads/clear', {});
+}
+
+/** Takes one that is over off the list, and out of the history. The files stay. */
+export async function removeDownload(id: string): Promise<void> {
+  await call<DownloadResponse>(`/api/downloads/${id}/remove`, {});
+}
+
+/** Takes one from an earlier run off the list. The file stays. */
+export async function removeHistoryItem(id: string): Promise<HistoryItem[]> {
+  return (await call<HistoryResponse>(`/api/history/${id}/remove`, {})).history;
+}
+
 export async function fetchSettings(): Promise<Settings> {
   return (await call<SettingsResponse>('/api/settings')).settings;
 }

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Download, HistoryItem } from '../shared/api.ts';
 import { qualityName } from '../shared/quality.ts';
-import { fetchHistory } from './api.ts';
-import { cancel, isActive, retry } from './downloadQueue.ts';
+import { fetchHistory, removeHistoryItem } from './api.ts';
+import { cancel, clear, isActive, remove, retry } from './downloadQueue.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
 import { formatTime } from './formatDuration.ts';
 
@@ -63,6 +63,7 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
             重試
           </button>
         )}
+        {!isActive(download) && <RemoveButton onRemove={() => void remove(id)} />}
       </div>
       {isActive(download) && (
         <>
@@ -86,13 +87,55 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
   );
 }
 
+function RemoveButton({ onRemove }: { onRemove(): void }) {
+  return (
+    <button type="button" title="從清單移除，影片檔案會保留" onClick={onRemove} className={button}>
+      移除
+    </button>
+  );
+}
+
+/** Clearing cannot be undone, so it takes a second click. */
+function ClearButton({ onClear }: { onClear(): void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <div className="flex justify-end">
+        <button type="button" onClick={() => setAsking(true)} className={button}>
+          清除全部
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <p className="mr-auto">清除所有已結束的項目？影片檔案會保留。</p>
+      <button type="button" onClick={() => setAsking(false)} className={button}>
+        不要
+      </button>
+      <button
+        type="button"
+        autoFocus
+        onClick={() => {
+          setAsking(false);
+          onClear();
+        }}
+        className="shrink-0 rounded-lg bg-red-700 px-3 py-1 text-sm"
+      >
+        確定清除
+      </button>
+    </div>
+  );
+}
+
 /** What is being downloaded on top, then what ended, newest first, back through earlier runs. */
 export function DownloadList({ downloads, problem }: { downloads: Download[] | null; problem: string | null }) {
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [historyProblem, setHistoryProblem] = useState<string | null>(null);
+  const [cleared, setCleared] = useState(0);
   const completed = downloads?.filter(({ status }) => status === 'completed').length;
 
-  // Asked again after each finished download, which adds to it.
+  // Asked again after each finished download, which adds to it, and after clearing.
   useEffect(() => {
     let current = true;
     fetchHistory().then(
@@ -104,7 +147,16 @@ export function DownloadList({ downloads, problem }: { downloads: Download[] | n
       (error: Error) => current && setHistoryProblem(error.message),
     );
     return () => void (current = false);
-  }, [completed]);
+  }, [completed, cleared]);
+
+  async function removeEarlier(id: string) {
+    try {
+      setHistory(await removeHistoryItem(id));
+      setHistoryProblem(null);
+    } catch (error) {
+      setHistoryProblem((error as Error).message);
+    }
+  }
 
   const all = downloads ?? [];
   const active = [
@@ -121,6 +173,7 @@ export function DownloadList({ downloads, problem }: { downloads: Download[] | n
     <>
       {problem && <ErrorAlert>{problem}</ErrorAlert>}
       {historyProblem && <ErrorAlert>{historyProblem}</ErrorAlert>}
+      {ended.length + earlier.length > 0 && <ClearButton onClear={() => void clear().then(() => setCleared((times) => times + 1))} />}
       {downloads && history && all.length + earlier.length === 0 && <p>還沒有下載項目。</p>}
       <ul className="divide-y divide-slate-700">
         {[...active, ...ended].map((download) => (
@@ -128,9 +181,12 @@ export function DownloadList({ downloads, problem }: { downloads: Download[] | n
         ))}
         {earlier.map((item) => (
           <li key={item.id} className={row}>
-            <p>
-              <Title title={item.title} url={item.url} />
-            </p>
+            <div className="flex items-start gap-2">
+              <p className="min-w-0 flex-1">
+                <Title title={item.title} url={item.url} />
+              </p>
+              <RemoveButton onRemove={() => void removeEarlier(item.id)} />
+            </div>
             <Saved filePaths={[item.filePath]} savedAt={item.savedAt} />
           </li>
         ))}

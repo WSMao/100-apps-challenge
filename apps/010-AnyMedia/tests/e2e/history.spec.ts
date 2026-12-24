@@ -82,6 +82,8 @@ test('choose the folder, download, and find both again after a restart', async (
 
   // The address is behind the title, not written out as well.
   await expect(history).not.toContainText(url);
+  await history.getByRole('button', { name: '移除' }).click();
+  await expect(history).toContainText('還沒有下載項目');
   await openSettings.click();
   await expect(history).toBeHidden();
   await expect(folder).toHaveValue(chosen);

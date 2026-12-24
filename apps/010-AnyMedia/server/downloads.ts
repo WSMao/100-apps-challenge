@@ -90,6 +90,8 @@ function chosenCutMode(input: unknown): CutMode {
   return input;
 }
 
+const isOver = ({ status }: Download) => status !== 'queued' && status !== 'downloading';
+
 /** Anything that is not yt-dlp's doing is the file system refusing us. */
 function unexpected(error: unknown): ServiceError {
   console.error(error);
@@ -254,6 +256,21 @@ export function createDownloads(settings: DownloadSettings) {
     },
     get: (id: string) => jobs.get(id),
     list: () => [...jobs.values()],
+    /** Forgets every job that is over, and the history. The files stay. */
+    async clear(): Promise<void> {
+      await settings.store.forget(() => true);
+      for (const job of jobs.values()) if (isOver(job)) jobs.delete(job.id);
+    },
+    /** Forgets one job that is over, also in the history. The files stay. Any other job is left as it is. */
+    async remove(id: string): Promise<Download | undefined> {
+      const job = jobs.get(id);
+      if (job && isOver(job)) {
+        await settings.store.forget(({ filePath }) => job.filePaths.includes(filePath));
+        // It may have been retried meanwhile.
+        if (isOver(job)) jobs.delete(id);
+      }
+      return job;
+    },
     /** Puts a failed job at the end of the queue, keeping what it saved. Any other job is left as it is. */
     retry(id: string): Download | undefined {
       const job = jobs.get(id);

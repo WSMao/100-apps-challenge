@@ -57,7 +57,7 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
 
   await first.getByRole('button', { name: '取消' }).click();
   await expect(first).toContainText('已取消');
-  await expect(first.getByRole('button')).toHaveCount(0);
+  await expect(first.getByRole('button')).toHaveText(['移除']);
   await expect(queue.getByRole('listitem').filter({ hasText: 'Second' })).toContainText('下載中 40%');
   await ytDlp.release();
   await expect(queue.getByText(`已儲存：${path.join(outputDir, 'Second.mp4')}`)).toBeVisible();
@@ -81,5 +81,17 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
   await page.reload();
   await openDownloads(page);
   await expect(queue.getByRole('listitem')).toHaveCount(3);
+
+  await first.getByRole('button', { name: '移除' }).click();
+  await expect(first).toHaveCount(0);
+  await queue.getByRole('button', { name: '清除全部' }).click();
+  await queue.getByRole('button', { name: '不要' }).click();
+  await expect(queue.getByRole('listitem')).toHaveCount(2);
+  await queue.getByRole('button', { name: '清除全部' }).click();
+  await expect(queue).toContainText('影片檔案會保留');
+  await queue.getByRole('button', { name: '確定清除' }).click();
+  await expect(queue).toContainText('還沒有下載項目');
+  await expect(queue.getByRole('button')).toHaveCount(0);
+  expect((await readdir(outputDir)).sort()).toEqual(['Second.mp4', 'Third.mp4']);
   expect(consoleErrors).toEqual([]);
 });

@@ -92,6 +92,9 @@ export function createStore(dataDir: string | undefined, defaults: Settings) {
       const item = { id: randomUUID(), ...saved, savedAt: new Date().toISOString() };
       await history.update((items) => [item, ...items]);
     },
+    /** Forgets what matches. The files stay. */
+    forget: async (matches: (item: HistoryItem) => boolean): Promise<void> =>
+      void (await history.update((items) => items.filter((item) => !matches(item)))),
     settings: async () => complete(await settings.read()),
     /** Changes what is given and keeps the rest. */
     saveSettings: (changes: Partial<Settings>) => settings.update((saved) => ({ ...complete(saved), ...changes })),
