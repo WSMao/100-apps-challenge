@@ -26,6 +26,10 @@ public struct Record: Codable, Identifiable, Hashable, Sendable {
     public var currency: String?
     /// 這筆交易當時的匯率：1 單位原幣等於多少台幣。本位幣沒有。
     public var rate: Decimal?
+    /// `rate` 是沿用以前的匯率時，它實際看到或輸入的日期；nil 就是這筆交易當天。
+    public var rateDate: Date?
+    /// `toAmount` 是照以前的匯率估的時候，那個匯率的日期；nil 就是這筆交易當天。
+    public var receiptRateDate: Date?
     /// 跨幣別轉帳時，轉入帳戶實際收到的金額（轉入帳戶的幣別）。
     public var toAmount: Decimal?
 

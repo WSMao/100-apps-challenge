@@ -31,4 +31,34 @@ final class LoanUITests: XCTestCase {
         XCTAssertTrue(receivable.waitForExistence(timeout: 5))
         XCTAssertTrue(receivable.label.contains("200"), receivable.label)
     }
+
+    func testCopyingACollectionPastWhatIsOwedIsRefused() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-emptyData"]
+        app.launch()
+
+        tapWhenItExists(app.buttons["addButton"])
+        tapWhenItExists(app.buttons["借還"])
+        for key in ["3", "0", "0"] { tapWhenItExists(app.buttons["key-\(key)"]) }
+        tapWhenItExists(app.textFields["counterparty"])
+        app.textFields["counterparty"].typeText("Ming")
+        tapWhenItExists(app.buttons["儲存"])
+
+        tapWhenItExists(app.buttons["帳戶"])
+        tapWhenItExists(app.buttons["loansLink"])
+        tapWhenItExists(app.buttons["收回"])
+        tapWhenItExists(app.buttons["儲存"])
+
+        tapWhenItExists(app.buttons["回首頁"])
+        let collection = app.buttons.matching(identifier: "recordRow")
+            .containing(NSPredicate(format: "label CONTAINS '收回：Ming'")).firstMatch
+        let row = collection.exists ? collection : app.buttons.matching(NSPredicate(format: "label CONTAINS '收回：Ming'")).firstMatch
+        tapWhenItExists(row)
+        tapWhenItExists(app.buttons["複製"])
+        let refusal = app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS '超過未結金額'")).firstMatch
+        XCTAssertTrue(refusal.waitForExistence(timeout: 5))
+        tapWhenItExists(app.alerts.buttons["好"])
+        tapWhenItExists(app.buttons["關閉"])
+        XCTAssertEqual(app.buttons.matching(identifier: "recordRow").count, 2)
+    }
 }

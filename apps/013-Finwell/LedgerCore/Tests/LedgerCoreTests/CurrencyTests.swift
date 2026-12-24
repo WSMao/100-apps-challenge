@@ -187,6 +187,74 @@ final class CurrencyTests: XCTestCase {
         XCTAssertEqual(ledger.schedules.first?.record.accountID, twd.id)
     }
 
+    // MARK: - 匯率日期是實際看到或輸入的那天
+
+    private let observed = Day(2026, 1, 10).date()
+    private let later = Day(2026, 3, 1).date()
+
+    /// 美元戶只有一筆 1/10 的匯率。
+    private func oneOldRate() -> (ledger: Ledger, dollars: Account) {
+        let dollars = Account(name: "美元戶", kind: .bank, currencyCode: "USD", openingRate: 30, openingRateDate: observed)
+        return (Ledger(accounts: [twd, dollars]), dollars)
+    }
+
+    private func charge(on account: Account, at date: Date) -> Record {
+        Record(kind: .expense, amount: 10, date: date, accountID: account.id)
+    }
+
+    func testAScheduledPostingDoesNotMakeAnOldRateLookFresh() {
+        var (ledger, dollars) = oneOldRate()
+        ledger.schedules = [Schedule(record: charge(on: dollars, at: observed), frequency: .monthly, start: Day(2026, 3, 1))]
+        ledger.postDueRecords(on: later, deleted: [])
+
+        XCTAssertEqual(ledger.records.map(\.rate), [30])
+        XCTAssertEqual(ledger.latestRate(of: "USD")?.date, observed)
+    }
+
+    func testACopyDoesNotMakeAnOldRateLookFresh() throws {
+        var (ledger, dollars) = oneOldRate()
+        var original = charge(on: dollars, at: observed)
+        original.rate = 30
+        ledger.save(try ledger.validated(original, amount: 10))
+
+        ledger.save(try ledger.copy(of: ledger.records[0], on: later))
+
+        XCTAssertEqual(ledger.latestRate(of: "USD")?.date, observed)
+    }
+
+    func testASuggestedRateKeepsItsDateAndATypedRateIsDatedByTheRecord() throws {
+        var (ledger, dollars) = oneOldRate()
+        var input = ExchangeInput()
+        let draft = input.applied(to: charge(on: dollars, at: later), amount: 10, in: ledger, quotes: [])
+        ledger.save(try ledger.validated(draft, amount: 10))
+        XCTAssertEqual(ledger.latestRate(of: "USD")?.date, observed)
+
+        // 改別的欄位再存一次，日期不能變新。
+        var edited = ledger.records[0]
+        edited.note = "午餐"
+        edited = ExchangeInput(editing: ledger.records[0]).applied(to: edited, amount: 10, in: ledger, quotes: [])
+        ledger.save(try ledger.validated(edited, amount: 10))
+        XCTAssertEqual(ledger.latestRate(of: "USD")?.date, observed)
+
+        input.typedRate = "31"
+        let typed = input.applied(to: charge(on: dollars, at: later), amount: 10, in: ledger, quotes: [])
+        ledger.save(try ledger.validated(typed, amount: 10))
+        XCTAssertEqual(ledger.latestRate(of: "USD"), ExchangeRate(currency: "USD", rate: 31, date: later))
+    }
+
+    func testASuggestedReceiptDoesNotMakeAnOldRateLookFresh() throws {
+        var (ledger, dollars) = oneOldRate()
+        let draft = Record(kind: .transfer, amount: 300, date: later, accountID: twd.id, toAccountID: dollars.id)
+        let filled = ExchangeInput().applied(to: draft, amount: 300, in: ledger, quotes: [])
+        ledger.save(try ledger.validated(filled, amount: 300))
+
+        XCTAssertEqual(ledger.records[0].toAmount, 10)
+        XCTAssertEqual(ledger.latestRate(of: "USD")?.date, observed)
+
+        ledger.save(try ledger.copy(of: ledger.records[0], on: later.addingTimeInterval(86400)))
+        XCTAssertEqual(ledger.latestRate(of: "USD")?.date, observed)
+    }
+
     private struct FakeProvider: ExchangeRateProvider {
         let rates: [String: ExchangeRate]
         struct Offline: Error {}
@@ -220,7 +288,7 @@ final class CurrencyTests: XCTestCase {
 
         XCTAssertEqual(try store.load(), ledger)
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(json?["version"] as? Int), 7)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(json?["version"] as? Int), 8)
     }
 
     func testTheFormIsPrefilledFromTheRatesKnownOnTheRecordsDay() {

@@ -102,8 +102,9 @@ final class ScheduleTests: XCTestCase {
         let store = newStore()
         try store.save(Ledger(accounts: [bank], schedules: [rent(from: Day(2026, 12, 5))]))
         var book = try reopen(store, on: noon(2026, 12, 25))
-        var copy = book.records[0]
-        copy.id = UUID()
+        let copy = try book.copy(of: book.records[0], on: noon(2026, 12, 26))
+        XCTAssertNil(copy.scheduleID)
+        XCTAssertNil(copy.period)
         book.save(copy)
         try store.save(book, at: noon(2026, 12, 26))
         XCTAssertEqual(try store.items().last?.modifiedAt, noon(2026, 12, 26))

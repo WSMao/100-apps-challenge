@@ -177,7 +177,12 @@ extension Ledger {
                 let currency = currency(of: record.accountID)
                 if currency != Self.homeCurrency {
                     record.currency = currency
-                    record.rate = latestRate(of: currency, quotes: quotes, on: record.date, calendar: calendar)?.rate ?? record.rate
+                    if let known = latestRate(of: currency, quotes: quotes, on: record.date, calendar: calendar) {
+                        record.rate = known.rate
+                        record.rateDate = known.date
+                    } else if record.rate != nil {
+                        record.rateDate = schedule.record.rateDate ?? schedule.record.date
+                    }
                 }
                 records.append(record)
             }

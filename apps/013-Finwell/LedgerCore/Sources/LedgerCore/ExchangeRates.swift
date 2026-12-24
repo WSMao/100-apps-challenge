@@ -40,12 +40,13 @@ extension Ledger {
         }
         for record in records {
             if record.currency == currency, let rate = record.rate {
-                known.append(.init(currency: currency, rate: rate, date: record.date))
+                known.append(.init(currency: currency, rate: rate, date: record.rateDate ?? record.date))
             }
             // 轉入外幣帳戶時，成交匯率要用兩邊金額回推。
             if record.kind == .transfer, let received = record.toAmount, received > 0,
                self.currency(of: record.toAccountID) == currency, let paid = record.homeAmount {
-                known.append(.init(currency: currency, rate: paid / received, date: record.date))
+                let observed = [record.rateDate, record.receiptRateDate].compactMap { $0 }.min()
+                known.append(.init(currency: currency, rate: paid / received, date: observed ?? record.date))
             }
         }
         known += quotes.filter { $0.currency == currency }

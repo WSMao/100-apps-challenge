@@ -192,7 +192,7 @@ final class LedgerStoreFormatTests: XCTestCase {
         let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 7)
+        XCTAssertEqual(json?["version"] as? Int, 8)
     }
 
     func testEachItemIsStoredWithItsIdentifierAndModificationTime() throws {
@@ -232,9 +232,9 @@ final class LedgerStoreFormatTests: XCTestCase {
     }
 
     func testFileFromANewerVersionIsRefused() throws {
-        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":8,\"accounts\"")
+        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":9,\"accounts\"")
         XCTAssertThrowsError(try LedgerStore(url: file(newer)).load()) {
-            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 8)
+            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 9)
         }
     }
 

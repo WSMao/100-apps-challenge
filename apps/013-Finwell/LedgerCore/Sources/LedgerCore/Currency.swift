@@ -22,11 +22,19 @@ extension Ledger {
         return result
     }
 
+    /// `suggestedReceipt` 用到的匯率裡最舊的那個日期。
+    func receiptRateDate(from source: String, to target: String, quotes: [ExchangeRate], on day: Date) -> Date? {
+        [source, target].filter { $0 != Self.homeCurrency }
+            .compactMap { latestRate(of: $0, quotes: quotes, on: day)?.date }.min()
+    }
+
     /// 拿舊紀錄或範本記新的一筆時，換上 `record.date` 那天已知的匯率。
     public func repriced(_ record: Record, quotes: [ExchangeRate] = []) -> Record {
         var record = record
-        if let currency = record.currency, record.toAmount == nil {
-            record.rate = latestRate(of: currency, quotes: quotes, on: record.date)?.rate ?? record.rate
+        if let currency = record.currency, record.toAmount == nil,
+           let known = latestRate(of: currency, quotes: quotes, on: record.date) {
+            record.rate = known.rate
+            record.rateDate = known.date
         }
         return record
     }
@@ -42,13 +50,18 @@ extension Ledger {
         } else {
             guard let received = record.toAmount, received > 0 else { throw RecordProblem.toAmount }
             // 換回台幣時，實際成交匯率就是兩邊金額的比。
-            if target == Self.homeCurrency { record.rate = received / record.amount }
+            if target == Self.homeCurrency {
+                record.rate = received / record.amount
+                record.rateDate = record.receiptRateDate
+            }
         }
         if record.currency == nil {
             record.rate = nil
         } else if record.kind != .transfer || source != target {
             guard let rate = record.rate, rate > 0 else { throw RecordProblem.rate }
         }
+        if record.rate == nil { record.rateDate = nil }
+        if record.toAmount == nil { record.receiptRateDate = nil }
         return record
     }
 }
