@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { HistoryItem, Settings } from '../shared/api.ts';
+import { isFileNameStyle } from '../shared/fileName.ts';
 import { isTitleLanguage } from '../shared/titleLanguage.ts';
 import { ServiceError } from './errors.ts';
 
@@ -76,10 +77,11 @@ const isHistory = (value: unknown) =>
 /** What the app remembers: the settings the person chose and what was downloaded. */
 export function createStore(dataDir: string | undefined, defaults: Settings) {
   const settings = jsonFile<Settings>(dataDir, 'settings.json', defaults, isSettings);
-  /** A file from before a setting existed, or with a language no longer offered, gets the default for it. */
+  /** A file from before a setting existed, or with a value no longer accepted, gets the default for it. */
   const complete = (saved: Settings): Settings => ({
     outputDir: saved.outputDir,
     titleLanguage: isTitleLanguage(saved.titleLanguage) ? saved.titleLanguage : defaults.titleLanguage,
+    fileName: isFileNameStyle(saved.fileName) ? saved.fileName : defaults.fileName,
   });
   const history = jsonFile<HistoryItem[]>(dataDir, 'history.json', [], isHistory);
   return {

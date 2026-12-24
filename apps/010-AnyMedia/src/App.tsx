@@ -3,6 +3,7 @@ import type { VideoInfo } from '../shared/api.ts';
 import { fetchVideoInfo } from './api.ts';
 import { DownloadsMenu } from './DownloadsMenu.tsx';
 import { ErrorAlert } from './ErrorAlert.tsx';
+import { FileNameSettings } from './FileNameSettings.tsx';
 import { HeaderMenu } from './HeaderMenu.tsx';
 import { SupportedSites } from './SupportedSites.tsx';
 import { TitleLanguageField } from './TitleLanguageField.tsx';
@@ -43,6 +44,9 @@ export function App() {
         />
         <HeaderMenu label="支援網站">
           <SupportedSites />
+        </HeaderMenu>
+        <HeaderMenu label="設定">
+          <FileNameSettings />
         </HeaderMenu>
         <DownloadsMenu />
       </header>

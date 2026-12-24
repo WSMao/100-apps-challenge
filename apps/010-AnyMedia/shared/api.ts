@@ -1,5 +1,6 @@
 /** Shapes exchanged between the local service and the interface. */
 import type { CutMode, Segment } from './clip.ts';
+import type { FileNameStyle } from './fileName.ts';
 import type { TitleLanguage } from './titleLanguage.ts';
 
 export interface Quality {
@@ -83,6 +84,8 @@ export interface Settings {
   outputDir: string;
   /** The language sites are asked for, which decides titles and file names where a site translates them. */
   titleLanguage: TitleLanguage;
+  /** What is put around the title to name saved files. */
+  fileName: FileNameStyle;
 }
 
 export interface SettingsResponse {
@@ -125,6 +128,7 @@ export type ErrorCode =
   | 'invalid_cut_mode'
   | 'invalid_output_dir'
   | 'invalid_language'
+  | 'invalid_file_name'
   | 'storage_failed';
 
 export interface ErrorResponse {

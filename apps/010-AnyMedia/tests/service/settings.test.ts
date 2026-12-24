@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { plainFileName } from '../../shared/fileName.ts';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 import { download, getJson, postJson } from '../support/serviceClient.ts';
@@ -35,7 +36,7 @@ const settings = async () => (await getJson(service, '/api/settings')).body;
 
 describe('choosing the output folder', () => {
   it('starts with the configured folder', async () => {
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW' } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
   });
 
   it('saves later downloads into the chosen folder', async () => {
@@ -43,7 +44,7 @@ describe('choosing the output folder', () => {
 
     const response = await choose(chosen);
 
-    expect(response).toEqual({ status: 200, body: { settings: { outputDir: chosen, titleLanguage: 'zh-TW' } } });
+    expect(response).toEqual({ status: 200, body: { settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } } });
     expect((await download(service)).filePath).toBe(path.join(chosen, 'a.mp4'));
   });
 });
@@ -63,7 +64,7 @@ describe('choosing the language of titles', () => {
   });
 
   it('asks for the chosen one, also when a download has to look the video up', async () => {
-    expect(await chooseLanguage('ja')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'ja' } } });
+    expect(await chooseLanguage('ja')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'ja', fileName: plainFileName } } });
 
     await download(service);
 
@@ -77,7 +78,7 @@ describe('choosing the language of titles', () => {
     await choose(chosen);
     await chooseLanguage('en');
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'en' } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'en', fileName: plainFileName } });
   });
 
   it('keeps the folder saved before there was a language to choose', async () => {
@@ -85,12 +86,52 @@ describe('choosing the language of titles', () => {
     await mkdir(dataDir, { recursive: true });
     await writeFile(path.join(dataDir, 'settings.json'), JSON.stringify({ outputDir: chosen }));
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW' } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } });
   });
 
   it.each([null, 7, '', 'xx', 'en\r\nCookie: x'])('refuses %j', async (language) => {
     expect(await chooseLanguage(language)).toMatchObject({ status: 400, body: { error: { code: 'invalid_language' } } });
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW' } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
+  });
+});
+
+describe('naming saved files', () => {
+  const chooseName = (fileName: unknown) => postJson(service, '/api/settings', { fileName });
+  const today = () => new Date().toLocaleDateString('sv-SE');
+
+  it('puts the prefix, the suffix and the day around the title', async () => {
+    const fileName = { prefix: '旅行-', suffix: '_備份', date: true };
+    const before = today();
+
+    expect(await chooseName(fileName)).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName } } });
+
+    const { filePath } = await download(service);
+    expect([before, today()].map((day) => path.join(outputDir, `${day} 旅行-a_備份.mp4`))).toContain(filePath);
+  });
+
+  it('is remembered after a restart, and kept when something else changes', async () => {
+    const fileName = { prefix: 'x ', suffix: '', date: false };
+    await chooseName(fileName);
+    await postJson(service, '/api/settings', { titleLanguage: 'ja' });
+
+    await service.close();
+    service = await start();
+
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'ja', fileName } });
+  });
+
+  it.each([
+    null,
+    'x',
+    {},
+    { prefix: '../', suffix: '', date: false },
+    { prefix: '', suffix: 'a:b', date: false },
+    { prefix: '', suffix: 'a\0', date: false },
+    { prefix: 'x'.repeat(21), suffix: '', date: false },
+    { prefix: '', suffix: '', date: 'yes' },
+  ])('refuses %j', async (fileName) => {
+    expect(await chooseName(fileName)).toMatchObject({ status: 400, body: { error: { code: 'invalid_file_name' } } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
   });
 });
 
@@ -102,7 +143,7 @@ describe('after the app is restarted', () => {
     await service.close();
     service = await start();
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW' } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } });
     expect((await download(service)).filePath).toBe(path.join(chosen, 'a.mp4'));
   });
 });
@@ -111,7 +152,7 @@ describe('a folder that cannot be used', () => {
   const refused = async (folder: unknown) => {
     const response = await choose(folder);
     expect(response).toMatchObject({ status: 400, body: { error: { code: 'invalid_output_dir' } } });
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW' } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
   };
 
   it.each([undefined, null, 7, '', '   ', 'videos', './videos', '../videos', '~someone/videos', '/tmp/a\0b'])(
@@ -145,9 +186,9 @@ describe('accepting a folder', () => {
   it('reads ~ as the home folder and tidies the path', async () => {
     await mkdir(path.join(workDir, 'a'));
 
-    expect((await choose(`${workDir}/a/../b/`)).body).toEqual({ settings: { outputDir: path.join(workDir, 'b'), titleLanguage: 'zh-TW' } });
+    expect((await choose(`${workDir}/a/../b/`)).body).toEqual({ settings: { outputDir: path.join(workDir, 'b'), titleLanguage: 'zh-TW', fileName: plainFileName } });
     vi.stubEnv('HOME', workDir);
-    expect((await choose('~/c')).body).toEqual({ settings: { outputDir: path.join(workDir, 'c'), titleLanguage: 'zh-TW' } });
+    expect((await choose('~/c')).body).toEqual({ settings: { outputDir: path.join(workDir, 'c'), titleLanguage: 'zh-TW', fileName: plainFileName } });
     vi.unstubAllEnvs();
   });
 });

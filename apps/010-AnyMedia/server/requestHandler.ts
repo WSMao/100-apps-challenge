@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Download, Settings } from '../shared/api.ts';
+import { isFileNameStyle, plainFileName } from '../shared/fileName.ts';
 import { isTitleLanguage } from '../shared/titleLanguage.ts';
 import path from 'node:path';
 import { createDownloads } from './downloads.ts';
@@ -47,11 +48,13 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 
 /** The settings a request wants changed: at least one, each of them usable. */
 async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
-  const { outputDir, titleLanguage } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
+  const { outputDir, titleLanguage, fileName } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
   if (titleLanguage !== undefined && !isTitleLanguage(titleLanguage)) throw new ServiceError('invalid_language');
+  if (fileName !== undefined && !isFileNameStyle(fileName)) throw new ServiceError('invalid_file_name');
   return {
     ...(titleLanguage !== undefined && { titleLanguage }),
-    ...((outputDir !== undefined || titleLanguage === undefined) && { outputDir: await usableFolder(outputDir) }),
+    ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, suffix: fileName.suffix, date: fileName.date } }),
+    ...((outputDir !== undefined || (titleLanguage === undefined && fileName === undefined)) && { outputDir: await usableFolder(outputDir) }),
   };
 }
 
@@ -59,7 +62,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
-  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW' });
+  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName });
   const latestLookup = createLatestLookup();
   const downloads = createDownloads({ ...ytDlp, ffmpegPath, store, latestLookup });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {

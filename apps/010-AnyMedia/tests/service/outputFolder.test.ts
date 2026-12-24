@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Download } from '../../shared/api.ts';
+import { plainFileName } from '../../shared/fileName.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 import { download as downloadFrom, post, startDownload } from '../support/serviceClient.ts';
 
@@ -106,7 +107,7 @@ describe('where history and settings are kept', () => {
     // A folder chosen in the app wins over the one in the environment.
     base = await startApp({ ...env, ANYMEDIA_OUTPUT_DIR: path.join(home, 'from-env') });
 
-    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW' } });
+    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } });
     expect(await (await fetch(`${base}/api/history`)).json()).toMatchObject({
       history: [{ filePath: path.join(chosen, 'a.mp4') }],
     });

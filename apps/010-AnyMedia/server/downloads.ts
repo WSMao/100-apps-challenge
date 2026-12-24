@@ -4,6 +4,7 @@ import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/
 import path from 'node:path';
 import type { Download, NewDownload, OutputMode } from '../shared/api.ts';
 import { segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
+import { styledName } from '../shared/fileName.ts';
 import { cutSegment, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
@@ -131,7 +132,7 @@ export function createDownloads(settings: DownloadSettings) {
     }
     if (parts.length === 1) return [{ file: parts[0]!, name }];
     if (output === 'separate') {
-      const stem = path.parse(name).name;
+      const stem = path.basename(name, '.mp4');
       return parts.map((file, index) => ({ file, name: `${stem} - ${index + 1}.mp4` }));
     }
     const joined = path.join(folder, 'joined.mp4');
@@ -141,7 +142,7 @@ export function createDownloads(settings: DownloadSettings) {
 
   async function run(job: Download, signal: AbortSignal): Promise<void> {
     // Also refuses playlists, live streams and DRM before anything is fetched.
-    const { outputDir: chosenDir, titleLanguage } = await settings.store.settings();
+    const { outputDir: chosenDir, titleLanguage, fileName } = await settings.store.settings();
     const dump = settings.latestLookup.take(job.url) ?? (await inspectVideo(settings, job.url, titleLanguage, signal));
     const { title = '', duration = null } = dump;
     job.title = title;
@@ -175,8 +176,9 @@ export function createDownloads(settings: DownloadSettings) {
         },
       });
       job.bytesPerSecond = null;
-      const name = await downloadedFile(staging);
-      let finished: Finished[] = [{ file: path.join(staging, name), name }];
+      const downloaded = await downloadedFile(staging);
+      const name = `${styledName(path.parse(downloaded).name, fileName, new Date())}.mp4`;
+      let finished: Finished[] = [{ file: path.join(staging, downloaded), name }];
       if (job.segments.length) {
         finished = await clip(job, finished[0]!, signal, (fraction) => reach(share + fraction * (1 - share)));
       }
