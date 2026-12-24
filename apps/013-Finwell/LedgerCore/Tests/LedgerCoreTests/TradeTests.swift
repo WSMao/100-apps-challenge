@@ -150,7 +150,7 @@ final class TradeTests: XCTestCase {
         let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 3)
+        XCTAssertEqual(json?["version"] as? Int, 4)
     }
 
     func testAnAccountUsedByATradeCannotBeDeleted() throws {
