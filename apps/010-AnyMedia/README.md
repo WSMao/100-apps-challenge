@@ -17,6 +17,8 @@
 
 ## 使用者指南 (User Guide)
 
+在 Finder 點兩下 `AnyMedia.command` 啟動，用完關掉它的視窗即可（首次使用請先完成[安裝](#安裝macos)）。
+
 ### 下載整支影片
 1. 貼上影片網址，按「讀取影片」。
 2. 選畫質（預設最高）後按「下載影片」。
@@ -74,6 +76,8 @@ pnpm install
 ```
 
 #### 啟動
+
+在 Finder 點兩下 `AnyMedia.command`：自動準備、啟動並打開瀏覽器；關掉它的視窗就會停止。也可以用指令啟動：
 
 ```bash
 pnpm build && pnpm start    # 建置後開啟 http://127.0.0.1:4910
