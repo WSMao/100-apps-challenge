@@ -386,6 +386,101 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(phone.ledger.holdings().first?.shares, 5)
     }
 
+    /// Mac 批次刪除、刪除已同步到手機之後才復原：復原是一次較新的修改，蓋過刪除標記。
+    func testAnUndoneBatchDeleteComesBackOnBothDevices() async throws {
+        for macFirst in [true, false] {
+            let cloud = FakeCloud()
+            let phone = Device(cloud), mac = Device(cloud)
+            let lunch = expense(30), taxi = expense(70)
+            try phone.edit(at: 1) { $0 = Ledger(accounts: [cash], records: [lunch, taxi]) }
+            for device in [phone, mac] { try await device.sync() }
+
+            var revision = RecordRevision()
+            // 刪除的裝置時鐘快很多，復原仍要算比較新。
+            try mac.edit(at: 9000) { revision = $0.apply(.delete, to: [lunch.id, taxi.id]) }
+            for device in [mac, phone] { try await device.sync() }
+            XCTAssertEqual(phone.ledger.records, [])
+
+            try mac.edit(at: 100) { $0.revert(revision) }
+            for device in macFirst ? [mac, phone, mac] : [phone, mac, phone] { try await device.sync() }
+
+            for device in [phone, mac] {
+                XCTAssertEqual(Set(device.ledger.records), [lunch, taxi], "macFirst: \(macFirst)")
+                XCTAssertEqual(try device.replica.pendingItems(), [], "macFirst: \(macFirst)")
+            }
+        }
+    }
+
+    func testAnUndoneBatchEditSyncsAndKeepsTheOtherDevicesLaterEdit() async throws {
+        let (phone, mac) = try await pair()
+        let lunch = expense(30), taxi = expense(70)
+        let trip = Project(name: "旅行")
+        try phone.edit(at: 5) { $0.projects = [trip]; $0.records = [lunch, taxi] }
+        for device in [phone, mac] { try await device.sync() }
+
+        var revision = RecordRevision()
+        try mac.edit(at: 10) { revision = $0.apply(.project(trip.id), to: [lunch.id, taxi.id]) }
+        for device in [mac, phone] { try await device.sync() }
+        try phone.edit(at: 20) { $0.records[0].note = "手機補的" }
+        for device in [phone, mac] { try await device.sync() }
+
+        try mac.edit(at: 30) { $0.revert(revision) }
+        for device in [mac, phone] { try await device.sync() }
+
+        for device in [phone, mac] {
+            XCTAssertEqual(device.ledger.records.map(\.projectID), [nil, nil])
+            XCTAssertEqual(device.ledger.records.map(\.note), ["手機補的", ""])
+        }
+    }
+
+    func testUndoingADeleteRestoresAnAccountTheOtherDeviceHasSinceDeleted() async throws {
+        let (phone, mac) = try await pair()
+        let lunch = expense(30)
+        try phone.edit(at: 5) { $0.save(lunch) }
+        for device in [phone, mac] { try await device.sync() }
+
+        var revision = RecordRevision()
+        try mac.edit(at: 10) { revision = $0.apply(.delete, to: [lunch.id]) }
+        for device in [mac, phone] { try await device.sync() }
+        try phone.edit(at: 20) { XCTAssertTrue($0.removeAccount(cash.id)) }
+        for device in [phone, mac] { try await device.sync() }
+
+        try mac.edit(at: 30) { $0.revert(revision) }
+        XCTAssertEqual(mac.ledger.accounts, [cash])
+        for device in [mac, phone] { try await device.sync() }
+
+        for device in [phone, mac] {
+            XCTAssertEqual(device.ledger.accounts, [cash])
+            XCTAssertEqual(device.ledger.records, [lunch])
+        }
+    }
+
+    /// 排程入帳的紀錄刪掉再復原：不可被另一台的自動入帳或刪除標記蓋掉，也不可多一筆。
+    func testAnUndoneDeleteOfAScheduledRecordComesBackOnce() async throws {
+        let (phone, mac) = try await pair()
+        let now = Date(timeIntervalSinceReferenceDate: 500)
+        let schedule = Schedule(record: expense(30), frequency: .monthly, start: Day(now))
+        try phone.edit(at: 5) {
+            $0.saveSchedule(schedule, on: now)
+            $0.postDueRecords(on: now, deleted: [])
+        }
+        for device in [phone, mac] { try await device.sync() }
+        let posted = mac.ledger.records
+        XCTAssertEqual(posted.count, 1)
+
+        var revision = RecordRevision()
+        try mac.edit(at: 10) { revision = $0.apply(.delete, to: [posted[0].id]) }
+        for device in [mac, phone] { try await device.sync() }
+        try mac.edit(at: 20) { $0.revert(revision) }
+        for device in [mac, phone] { try await device.sync() }
+
+        for device in [phone, mac] {
+            let deleted = try device.store.deletedRecordIDs()
+            try device.edit(at: 30) { $0.postDueRecords(on: now, deleted: deleted) }
+            XCTAssertEqual(device.ledger.records, posted)
+        }
+    }
+
     /// 加入順位欄位之前存的第 2 版檔案。這段不可改。
     func testAVersion2FileWithoutOrderKeepsItsListOrderWhenMerged() async throws {
         let phone = Device(cloud)
