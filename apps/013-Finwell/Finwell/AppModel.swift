@@ -35,7 +35,7 @@ final class AppModel {
         let store = LedgerStore(url: standard)
         #endif
         do {
-            let model = AppModel(ledger: try store.load() ?? .starter(), store: store)
+            let model = AppModel(ledger: try store.loadOrStart(), store: store)
             model.postDueRecords()
             return .ready(model)
         } catch {

@@ -232,3 +232,54 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(book.records, [])
     }
 }
+
+/// 排程和同步合併的互動。
+final class ScheduleSyncTests: XCTestCase {
+    private func newStore() -> LedgerStore {
+        LedgerStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    private let bank = Account(name: "銀行", kind: .bank)
+    private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    private func schedule() -> Schedule {
+        let record = Record(kind: .expense, amount: 390, date: .distantPast, accountID: bank.id)
+        return Schedule(record: record, frequency: .monthly, start: Day(now))
+    }
+
+    func testTwoDevicesPostingOnePeriodMergeIntoOneRecordAndKeepADeletion() throws {
+        let phone = newStore(), mac = newStore()
+        let shared = Ledger(accounts: [bank], schedules: [schedule()])
+        try phone.save(shared, at: now)
+        try mac.save(shared, at: now)
+
+        var onPhone = shared
+        onPhone.postDueRecords(on: now, deleted: [])
+        try phone.save(onPhone, at: now)
+        onPhone.removeRecord(onPhone.records[0].id)
+        try phone.save(onPhone, at: now.addingTimeInterval(10))
+
+        // Mac 稍後才入帳同一期。
+        var onMac = shared
+        onMac.postDueRecords(on: now.addingTimeInterval(20), deleted: [])
+        try mac.save(onMac, at: now.addingTimeInterval(20))
+
+        _ = try mac.merge(try phone.items())
+        _ = try phone.merge(try mac.items())
+        for store in [phone, mac] {
+            XCTAssertEqual(try store.load()?.records, [])
+            XCTAssertEqual(try store.items().filter { $0.id.kind == .record }.count, 1)
+        }
+    }
+
+    func testAnAccountDeletedElsewhereComesBackWhenAScheduleStillUsesIt() throws {
+        let phone = newStore(), mac = newStore()
+        try phone.save(Ledger(accounts: [bank]), at: now)
+        try mac.save(Ledger(accounts: [bank]), at: now)
+        try phone.save(Ledger(), at: now.addingTimeInterval(1))
+        try mac.save(Ledger(accounts: [bank], schedules: [schedule()]), at: now.addingTimeInterval(2))
+
+        _ = try phone.merge(try mac.items())
+        XCTAssertEqual(try phone.load()?.accounts, [bank])
+    }
+}
