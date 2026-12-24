@@ -62,7 +62,6 @@ export function FileNameSettings() {
               範例：<span className="text-slate-100">{styledName('影片標題', style, new Date())}.mp4</span>
             </p>
           )}
-          <p className="text-slate-400">變更會自動儲存，從下一個開始的下載起生效。</p>
         </>
       )}
       {problem && <ErrorAlert>{problem}</ErrorAlert>}
