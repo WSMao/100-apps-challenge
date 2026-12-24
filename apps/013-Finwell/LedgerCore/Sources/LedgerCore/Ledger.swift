@@ -94,15 +94,8 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
 
     public func breakdown(_ kind: RecordKind, inMonthOf date: Date, calendar: Calendar = .current) -> [CategorySlice] {
-        let matching = records(inMonthOf: date, calendar: calendar).filter { $0.kind == kind }
-        let sum = matching.reduce(Decimal(0)) { $0 + $1.amount }
-        guard sum != 0 else { return [] }
-        return Dictionary(grouping: matching, by: \.categoryID)
-            .map { id, group in
-                let total = group.reduce(Decimal(0)) { $0 + $1.amount }
-                return CategorySlice(categoryID: id, total: total, share: NSDecimalNumber(decimal: total / sum).doubleValue)
-            }
-            .sorted { ($0.total, $1.categoryID?.uuidString ?? "") > ($1.total, $0.categoryID?.uuidString ?? "") }
+        Self.slices(kind, by: .category, of: records(inMonthOf: date, calendar: calendar))
+            .map { CategorySlice(categoryID: $0.id, total: $0.total, share: $0.share) }
     }
 
     public func spending(on accountID: UUID, in cycle: BillingCycle, calendar: Calendar = .current) -> Decimal {
