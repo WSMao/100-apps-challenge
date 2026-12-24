@@ -2,13 +2,17 @@ import SwiftUI
 
 @main
 struct FinwellApp: App {
-    @State private var model = AppModel.launch()
+    @State private var launch = AppModel.launch()
     @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(model)
+            Group {
+                switch launch {
+                case .ready(let model): RootView().environment(model)
+                case .unreadable(let reason): UnreadableLedgerView(reason: reason)
+                }
+            }
                 .preferredColorScheme(appearance.colorScheme)
                 .tint(Theme.accent)
         }
