@@ -84,6 +84,7 @@ export async function lookUpVideo(
     title: dump.title ?? '',
     thumbnailUrl: dump.thumbnail ?? null,
     durationSeconds: dump.duration ?? null,
+    fps: dump.fps ?? null,
     qualities: qualitiesOf(dump.formats ?? []),
     preview: previewOf(dump, relay),
   };

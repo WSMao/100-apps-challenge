@@ -3,9 +3,9 @@ import { existsSync } from 'node:fs';
 import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Download, NewDownload, OutputMode } from '../shared/api.ts';
-import { segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
+import { isCutMode, segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { styledName } from '../shared/fileName.ts';
-import { cutSegment, joinClips } from './clip.ts';
+import { cutSegment, dropSound, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
 import { canRunFfmpeg } from './tools.ts';
@@ -86,7 +86,13 @@ function chosenOutput(input: unknown): OutputMode {
 
 function chosenCutMode(input: unknown): CutMode {
   if (input === undefined || input === null) return 'precise';
-  if (input !== 'precise' && input !== 'fast') throw new ServiceError('invalid_cut_mode');
+  if (!isCutMode(input)) throw new ServiceError('invalid_cut_mode');
+  return input;
+}
+
+function chosenSound(input: unknown): boolean {
+  if (input === undefined || input === null) return true;
+  if (typeof input !== 'boolean') throw new ServiceError('invalid_output');
   return input;
 }
 
@@ -107,7 +113,7 @@ export function createDownloads(settings: DownloadSettings) {
 
   /** Cuts the wanted segments of `input`, in the order given, and joins them unless each is wanted by itself. */
   async function clip(
-    { segments, output, cutMode }: Download,
+    { segments, output, cutMode, sound }: Download,
     { file: input, name }: Finished,
     signal: AbortSignal,
     onProgress: (fraction: number) => void,
@@ -126,6 +132,7 @@ export function createDownloads(settings: DownloadSettings) {
         output: part,
         segment,
         mode: cutMode,
+        sound,
         signal,
         onProgress: (fraction) => onProgress((done + fraction * length) / total),
       });
@@ -169,6 +176,7 @@ export function createDownloads(settings: DownloadSettings) {
         dump,
         titleLanguage,
         height: job.height,
+        sound: job.sound,
         folder: staging,
         ffmpegPath: settings.ffmpegPath,
         signal,
@@ -183,6 +191,10 @@ export function createDownloads(settings: DownloadSettings) {
       let finished: Finished[] = [{ file: path.join(staging, downloaded), name }];
       if (job.segments.length) {
         finished = await clip(job, finished[0]!, signal, (fraction) => reach(share + fraction * (1 - share)));
+      } else if (!job.sound) {
+        const silent = path.join(await mkdtemp(path.join(staging, 'silent-')), 'silent.mp4');
+        await dropSound(settings.ffmpegPath, { input: finished[0]!.file, output: silent, signal });
+        finished = [{ file: silent, name }];
       }
       // Past this point the files are the user's: a cancel that comes later changes nothing.
       signal.throwIfAborted();
@@ -242,6 +254,7 @@ export function createDownloads(settings: DownloadSettings) {
         segments: chosenSegments(request.segments),
         output: chosenOutput(request.output),
         cutMode: chosenCutMode(request.cutMode),
+        sound: chosenSound(request.sound),
         status: 'queued',
         progress: 0,
         bytesPerSecond: null,

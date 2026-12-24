@@ -2,9 +2,18 @@
 export interface YouTubePlayerApi {
   getCurrentTime(): number;
   getDuration(): number;
+  /** One of `playerStates`. */
+  getPlayerState(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
+  playVideo(): void;
+  pauseVideo(): void;
+  setPlaybackRate(rate: number): void;
+  mute(): void;
+  unMute(): void;
   destroy(): void;
 }
+
+export const playerStates = { unstarted: -1, ended: 0, playing: 1, paused: 2, buffering: 3, cued: 5 };
 
 interface YouTubeApi {
   Player: new (
@@ -14,7 +23,7 @@ interface YouTubeApi {
       width: string;
       height: string;
       playerVars: Record<string, string | number>;
-      events: { onReady(): void; onError(): void };
+      events: { onReady(): void; onStateChange(): void; onError(): void };
     },
   ) => YouTubePlayerApi;
 }

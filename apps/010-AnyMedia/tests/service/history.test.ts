@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { plainFileName } from '../../shared/fileName.ts';
+import { defaultLeap } from '../../shared/leap.ts';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 import { download, getJson, postJson, startDownload, whenEnded } from '../support/serviceClient.ts';
@@ -157,7 +158,7 @@ describe('when the files cannot be used', () => {
     await writeFile(path.join(dataDir, 'settings.json'), damaged);
     await siteHas('New');
 
-    expect(await getJson(service, '/api/settings')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } } });
+    expect(await getJson(service, '/api/settings')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } } });
     expect(await download(service)).toMatchObject({ status: 'completed' });
 
     expect(await history()).toMatchObject({ history: [{ title: 'New' }] });

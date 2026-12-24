@@ -329,3 +329,33 @@ describe('the cut mode', () => {
     expect(await ytDlp.calls()).toHaveLength(before);
   });
 });
+
+describe('leaving the sound out', () => {
+  const kinds = async (file: string) => (await probe(file)).streams.map(({ codec_type }) => codec_type);
+
+  it.each([
+    ['the whole video', {}, 10],
+    ['a precise cut', { segments: [{ start: 1, end: 3 }] }, 2],
+    ['a fast cut', { segments: [{ start: 0, end: 3 }], cutMode: 'fast' }, 3],
+    ['joined parts', { segments: [{ start: 1, end: 2 }, { start: 5, end: 7 }] }, 3],
+  ])('%s has a picture only', async (_, wanted, seconds) => {
+    await siteHas(source);
+
+    const done = await download({ sound: false, ...wanted });
+
+    expect(done).toMatchObject({ status: 'completed', sound: false, filePath: path.join(outputDir, 'Clip.mp4') });
+    expect(await kinds(done.filePath!)).toEqual(['video']);
+    expect((await probe(done.filePath!)).duration).toBeCloseTo(seconds, 0);
+    expect(await readdir(outputDir)).toEqual(['Clip.mp4']);
+    // Nor is it fetched when the site has it apart.
+    expect((await ytDlp.calls()).at(-1)).toContain('bv*/b');
+  });
+
+  it('keeps it unless asked, and refuses what is neither', async () => {
+    await siteHas(source);
+    const done = await download({});
+    expect(done.sound).toBe(true);
+    expect((await kinds(done.filePath!)).sort()).toEqual(['audio', 'video']);
+    expect((await post({ sound: 'no' })).status).toBe(400);
+  });
+});

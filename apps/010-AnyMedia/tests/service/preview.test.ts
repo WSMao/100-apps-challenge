@@ -44,6 +44,36 @@ describe('choosing how to preview a video', () => {
   });
 });
 
+describe('the small pictures for the timeline', () => {
+  /** As yt-dlp lists YouTube's: 128 pictures, 25 to a sheet. */
+  const sheets = (extra: object = {}) => ({
+    ...{ format_id: 'sb1', ext: 'mhtml', vcodec: 'none', acodec: 'none', width: 160, height: 90, fps: 0.2, rows: 5, columns: 5 },
+    fragments: [
+      { url: 'https://i.ytimg.com/0.jpg', duration: 125 },
+      { url: 'https://i.ytimg.com/1.jpg', duration: 15 },
+    ],
+    ...extra,
+  });
+
+  it('describes each sheet, the last one only as large as it is', async () => {
+    const larger = sheets({ format_id: 'sb0', width: 320, height: 180 });
+    expect((await previewOf({ formats: [sheets({ height: 45, width: 80 }), sheets(), larger] })).film).toEqual({
+      sheets: [
+        { url: 'https://i.ytimg.com/0.jpg', columns: 5, rows: 5, pictures: 25 },
+        { url: 'https://i.ytimg.com/1.jpg', columns: 3, rows: 1, pictures: 3 },
+      ],
+      secondsPerPicture: 5,
+      ratio: 160 / 90,
+    });
+  });
+
+  it('does without them when they are not described well enough', async () => {
+    expect((await previewOf({ formats: [sheets({ fragments: [{ url: 'file:///etc/passwd', duration: 5 }] })] })).film).toBeNull();
+    expect((await previewOf({ formats: [sheets({ rows: undefined })] })).film).toBeNull();
+    expect((await previewOf({})).film).toBeNull();
+  });
+});
+
 /** A progressive (single-file) format as yt-dlp lists it. */
 const fileAt = (url: string, extra: object = {}) => ({
   url,

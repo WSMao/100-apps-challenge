@@ -17,11 +17,11 @@ export function HelpNote({ about, children }: { about: string; children: string 
         onBlur={() => setFocused(false)}
         // Safari's engine, which the Mac app uses, does not focus a button that is clicked.
         onClick={(event) => event.currentTarget.focus()}
-        className="size-5 shrink-0 rounded-full border border-slate-500 text-xs leading-none text-slate-300 hover:border-sky-400 hover:text-sky-400"
+        className="size-5 shrink-0 rounded-full border border-muted text-xs leading-none text-muted hover:border-accent hover:text-accent"
       >
         ?
       </button>
-      <p id={id} role="tooltip" hidden={!hovered && !focused} className="text-slate-400">
+      <p id={id} role="tooltip" hidden={!hovered && !focused} className="text-muted">
         {children}
       </p>
     </>

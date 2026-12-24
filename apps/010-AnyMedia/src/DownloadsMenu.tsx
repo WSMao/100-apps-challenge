@@ -3,6 +3,7 @@ import type { Download } from '../shared/api.ts';
 import { isActive, useDownloadQueue } from './downloadQueue.ts';
 import { DownloadList } from './DownloadList.tsx';
 import { HeaderMenu } from './HeaderMenu.tsx';
+import { icons } from './icons.tsx';
 
 /** Downloads that ended while the list was closed, until it is opened. */
 function useUnseen(downloads: Download[] | null, open: boolean): Download[] {
@@ -30,33 +31,23 @@ function useUnseen(downloads: Download[] | null, open: boolean): Download[] {
 
 const circumference = 2 * Math.PI * 16;
 
-/** Like a browser's: a ring fills while downloading, and a badge counts what is left. */
-function DownloadIcon({ progress, badge, tone }: { progress: number | null; badge: string | null; tone: string }) {
+/** Like a browser's: a ring fills while downloading. */
+function DownloadIcon({ progress }: { progress: number | null }) {
+  if (progress === null) return icons.download;
   return (
-    <span aria-hidden="true" className="relative block size-9">
-      <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2.5" className="size-full">
-        {progress !== null && (
-          <>
-            <circle cx="18" cy="18" r="16" className="stroke-slate-700" />
-            <circle
-              cx="18"
-              cy="18"
-              r="16"
-              transform="rotate(-90 18 18)"
-              strokeDasharray={circumference}
-              strokeDashoffset={circumference * (1 - progress / 100)}
-              className="stroke-sky-400 transition-[stroke-dashoffset]"
-            />
-          </>
-        )}
-        <path d="M18 9.5v11m-4.5-4.5 4.5 4.5 4.5-4.5M11.5 25.5h13" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      {badge !== null && (
-        <span className={`absolute -top-1 -right-1 min-w-4 rounded-full px-1 text-center text-xs leading-4 font-bold ${tone}`}>
-          {badge}
-        </span>
-      )}
-    </span>
+    <svg aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="3" className="size-6 shrink-0">
+      <circle cx="18" cy="18" r="16" className="stroke-line" />
+      <circle
+        cx="18"
+        cy="18"
+        r="16"
+        transform="rotate(-90 18 18)"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - progress / 100)}
+        className="stroke-accent transition-[stroke-dashoffset]"
+      />
+      <path d="M18 10v12m-5-5 5 5 5-5M12 26h12" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -78,11 +69,11 @@ export function DownloadsMenu() {
   ].filter(Boolean);
   const [badge, tone] =
     failed > 0
-      ? ['!', 'bg-red-600']
+      ? ['!', 'bg-red-700 text-white']
       : active.length > 0
-        ? [String(active.length), 'bg-sky-600']
+        ? [String(active.length), 'bg-accent text-ground']
         : completed > 0
-          ? ['✓', 'bg-emerald-700']
+          ? ['✓', 'bg-accent text-ground']
           : [null, ''];
 
   return (
@@ -90,7 +81,14 @@ export function DownloadsMenu() {
       label="下載項目"
       status={status.join('，')}
       onOpenChange={setOpen}
-      icon={<DownloadIcon progress={progress} badge={badge} tone={tone} />}
+      icon={<DownloadIcon progress={progress} />}
+      badge={
+        badge && (
+          <span aria-hidden="true" className={`min-w-5.5 rounded-full px-1.5 text-center text-[13px] leading-5.5 font-bold ${tone}`}>
+            {badge}
+          </span>
+        )
+      }
     >
       <DownloadList downloads={downloads} problem={problem} />
     </HeaderMenu>

@@ -1,18 +1,24 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
-import type { VideoInfo } from '../shared/api.ts';
-import { preferredHeight, qualityName, type DefaultHeight } from '../shared/quality.ts';
-import { fetchSettings, fetchVideoInfo, saveSettings } from './api.ts';
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react';
+import type { Settings, VideoInfo } from '../shared/api.ts';
+import { defaultLeap } from '../shared/leap.ts';
+import { preferredHeight, qualityName } from '../shared/quality.ts';
+import { fetchSettings, fetchVideoInfo, pickOutputFolder, saveSettings } from './api.ts';
+import { CutModeField } from './CutModeField.tsx';
 import { DefaultQualityField } from './DefaultQualityField.tsx';
 import { enqueue } from './downloadQueue.ts';
 import { DownloadsMenu } from './DownloadsMenu.tsx';
+import { VideoEditor, wholeVideo, type Wanted } from './editor/VideoEditor.tsx';
 import { ErrorAlert } from './ErrorAlert.tsx';
 import { FileNameSettings } from './FileNameSettings.tsx';
 import { HeaderMenu } from './HeaderMenu.tsx';
+import { HelpNote } from './HelpNote.tsx';
+import { icons } from './icons.tsx';
+import { LeapField } from './LeapField.tsx';
 import { OutputFolder } from './OutputFolder.tsx';
 import { SupportedSites } from './SupportedSites.tsx';
 import { TitleLanguageField } from './TitleLanguageField.tsx';
 import { ToolStatus } from './ToolStatus.tsx';
-import { VideoCard, wholeVideo, type Clip } from './VideoCard.tsx';
+import { Wordmark } from './Wordmark.tsx';
 
 type Lookup =
   | { state: 'idle' }
@@ -20,43 +26,60 @@ type Lookup =
   | { state: 'found'; video: VideoInfo }
   | { state: 'failed'; reason: string };
 
+type Remembered = Pick<Settings, 'defaultHeight' | 'outputDir' | 'cutMode' | 'leap'>;
+
 const isWebAddress = (text: string) => /^https?:\/\/\S+$/i.test(text);
+
+/** The home folder the way Finder's users write it. */
+const shortPath = (folder: string) => folder.replace(/^\/Users\/[^/]+(?=\/|$)/, '~');
+
+const bigButton = 'rounded-xl bg-accent font-bold text-ground disabled:opacity-50';
 
 export function App() {
   const [url, setUrl] = useState('');
+  /** The address moves into the header once one has been read, and back when it is emptied. */
+  const [working, setWorking] = useState(false);
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
   const latest = useRef(0);
-  const [clip, setClip] = useState<Clip>(wholeVideo);
-  const [defaultHeight, setDefaultHeight] = useState<DefaultHeight>(1080);
+  const [settings, setSettings] = useState<Remembered>({ defaultHeight: 1080, outputDir: '', cutMode: 'precise', leap: defaultLeap });
   /** What was picked for this video. Undefined while the default is good enough. */
   const [picked, setPicked] = useState<number | null>();
   const [starting, setStarting] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // One after another, so the last thing chosen is the last thing saved.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
+  const { defaultHeight, outputDir, cutMode, leap } = settings;
   const video = lookup.state === 'found' ? lookup.video : null;
   const height = picked !== undefined ? picked : video ? preferredHeight(video.qualities, defaultHeight) : defaultHeight;
 
   useEffect(() => {
-    fetchSettings().then(
-      (settings) => setDefaultHeight(settings.defaultHeight),
-      (error: Error) => setProblem(error.message),
-    );
+    fetchSettings().then(setSettings, (error: Error) => setProblem(error.message));
   }, []);
 
-  async function changeDefaultHeight(height: DefaultHeight) {
+  function save(changes: Partial<Remembered>) {
+    setSettings((settings) => ({ ...settings, ...changes }));
+    saving.current = saving.current.then(() => saveSettings(changes)).catch((error: Error) => setProblem(error.message));
+  }
+
+  async function changeFolder() {
+    setPicking(true);
+    setProblem(null);
     try {
-      setDefaultHeight((await saveSettings({ defaultHeight: height })).defaultHeight);
+      const { outputDir } = await pickOutputFolder();
+      setSettings((settings) => ({ ...settings, outputDir }));
     } catch (error) {
       setProblem((error as Error).message);
     }
+    setPicking(false);
   }
 
   /** Forgets what was read and chosen for the address before. */
   function startOver(next: Lookup) {
     latest.current++;
     setLookup(next);
-    setClip(wholeVideo);
     setPicked(undefined);
     setAdded(null);
     setProblem(null);
@@ -64,6 +87,7 @@ export function App() {
 
   function edit(text: string) {
     setUrl(text);
+    if (text === '') setWorking(false);
     startOver({ state: 'idle' });
   }
 
@@ -83,6 +107,9 @@ export function App() {
   }
 
   async function lookUp(url: string) {
+    setWorking(true);
+    // The keyboard belongs to the timeline from here on.
+    (document.activeElement as HTMLElement | null)?.blur();
     startOver({ state: 'loading' });
     const asked = latest.current;
     let answer: Lookup;
@@ -96,14 +123,13 @@ export function App() {
   }
 
   /** Does not wait for the video to be read: until then it is the whole video in the default quality. */
-  async function download() {
-    if (!clip.segments) return;
+  async function download(wanted: Wanted) {
     const asked = latest.current;
     setStarting(true);
     setAdded(null);
     setProblem(null);
     try {
-      await enqueue({ url: video?.url ?? url, height, segments: clip.segments, ...clip.choices });
+      await enqueue({ url: video?.url ?? url, height, cutMode, ...wanted });
       if (asked === latest.current) setAdded(qualityName(height));
     } catch (error) {
       if (asked === latest.current) setProblem((error as Error).message);
@@ -111,90 +137,172 @@ export function App() {
     setStarting(false);
   }
 
+  const address = (className: string) => (
+    <input
+      type="text"
+      inputMode="url"
+      aria-label="影片網址"
+      placeholder="影片網址"
+      // Emptied in the header, it goes on in the middle of the page.
+      autoFocus={!working}
+      value={url}
+      onChange={(event) => edit(event.target.value)}
+      onPaste={paste}
+      className={`min-w-0 flex-1 bg-transparent text-ink outline-none ${className}`}
+    />
+  );
+
+  const outcome: ReactNode = (
+    <>
+      {added && (
+        <p role="status" className="text-sm text-accent">
+          已加入下載（{added}），點右上角的「下載項目」查看進度。
+        </p>
+      )}
+      {problem && <ErrorAlert>{problem}</ErrorAlert>}
+    </>
+  );
+
+  const downloadAtOnce = (className: string) => (
+    <button
+      type="button"
+      onClick={() => void download(wholeVideo)}
+      disabled={starting || url.trim() === ''}
+      className={`${bigButton} ${className}`}
+    >
+      下載影片
+    </button>
+  );
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-2xl flex-col gap-6 p-6">
-      <header className="relative flex flex-wrap items-center gap-2 text-sm">
-        <h1 className="mr-auto text-2xl font-bold">AnyMedia</h1>
-        <HeaderMenu label="支援網站">
-          <SupportedSites />
-        </HeaderMenu>
-        <HeaderMenu label="設定">
-          <div className="space-y-4">
-            <DefaultQualityField value={defaultHeight} onChange={(height) => void changeDefaultHeight(height)} />
-            <OutputFolder />
+    <div className="flex min-h-screen flex-col">
+      <header className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-7 py-3.5">
+        <strong className="text-lg">AnyMedia</strong>
+        <div className="min-w-0 flex-1 max-sm:order-last max-sm:basis-full">
+          {working && (
+            <form
+              onSubmit={submit}
+              className="flex h-11 items-center gap-2.5 rounded-xl border border-transparent bg-surface px-3.5 text-muted focus-within:border-accent"
+            >
+              {icons.link}
+              {address('')}
+            </form>
+          )}
+        </div>
+        <HeaderMenu label="設定" icon={icons.settings}>
+          <div className="space-y-5">
+            <DefaultQualityField value={defaultHeight} onChange={(defaultHeight) => save({ defaultHeight })} />
+            <OutputFolder onSaved={(outputDir) => setSettings((settings) => ({ ...settings, outputDir }))} />
             <FileNameSettings />
             <TitleLanguageField
               onChanged={() => video && void lookUp(video.url)}
               onProblem={(reason) => setLookup({ state: 'failed', reason })}
             />
+            <CutModeField value={cutMode} onChange={(cutMode) => save({ cutMode })} />
+            <LeapField value={leap} onChange={(leap) => save({ leap })} />
           </div>
         </HeaderMenu>
         <DownloadsMenu />
       </header>
-      <main className="flex flex-1 flex-col gap-6">
-        <div className="space-y-3">
-          <form onSubmit={submit} className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              inputMode="url"
-              aria-label="影片網址"
-              placeholder="貼上影片網址"
-              value={url}
-              onChange={(event) => edit(event.target.value)}
-              onPaste={paste}
-              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 max-sm:basis-full"
-            />
-            {video && (
-              <select
-                aria-describedby="quality-note"
-                aria-label="下載畫質"
-                value={String(height)}
-                onChange={(event) => setPicked(event.target.value === 'null' ? null : Number(event.target.value))}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 max-sm:flex-1"
-              >
-                <option value="null">{qualityName(null)}</option>
-                {video.qualities.map(({ height }) => (
-                  <option key={height} value={height}>
-                    {qualityName(height)}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              onClick={() => void download()}
-              disabled={starting || url.trim() === '' || !clip.segments}
-              className="rounded-lg bg-sky-600 px-4 py-2 font-medium disabled:opacity-50 max-sm:flex-1"
-            >
-              {clip.segments?.length === 0 ? '下載影片' : '下載片段'}
-            </button>
+
+      {!working && (
+        <main className="flex flex-1 flex-col items-center justify-center gap-7 px-7 pt-6 pb-24">
+          <Wordmark />
+          <form
+            onSubmit={submit}
+            className="flex w-full max-w-190 flex-wrap items-center gap-2.5 rounded-[18px] border-2 border-accent bg-surface p-2.5"
+          >
+            <span className="flex flex-1 basis-65 items-center gap-3 pl-3 text-muted">
+              {icons.link}
+              {address('h-13 text-[19px]')}
+            </span>
+            {downloadAtOnce('h-13 px-6.5 text-[17px] max-sm:w-full')}
           </form>
-          {lookup.state === 'idle' && url.trim() !== '' && (
-            <p className="text-sm text-slate-400">按 Enter 讀取影片，或直接下載（{qualityName(defaultHeight)}）。</p>
-          )}
-          {lookup.state === 'loading' && (
-            <div className="flex items-center gap-2 text-sm">
-              <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
-              <p role="status">讀取中…</p>
-              {!added && <p className="text-slate-400">不想等可以直接下載（{qualityName(defaultHeight)}）。</p>}
+          {url.trim() !== '' && <p className="text-muted">按 Enter 讀取影片並剪輯，或直接下載整支。</p>}
+          <div className="relative flex w-full max-w-190 flex-wrap items-center justify-center gap-x-7 text-muted">
+            <span>畫質 {qualityName(defaultHeight)}</span>
+            <button type="button" title="更改儲存位置" disabled={picking} onClick={() => void changeFolder()} className="min-h-11">
+              儲存位置 <span className="break-all text-ink underline underline-offset-4">{shortPath(outputDir)}</span>
+            </button>
+            <HeaderMenu label="查看支援的網站" place="inset-x-0 top-full">
+              <SupportedSites />
+            </HeaderMenu>
+          </div>
+          {outcome}
+        </main>
+      )}
+
+      {working && (
+        <main className="flex-1 px-7 pt-3.5 pb-7">
+          {!video && (
+            <div className="mx-auto flex max-w-xl flex-col items-center gap-5 pt-[18vh] text-center">
+              {lookup.state === 'loading' && (
+                <div className="flex items-center gap-3 text-lg">
+                  <span aria-hidden="true" className="size-6 animate-spin rounded-full border-3 border-line border-t-accent" />
+                  <p role="status">讀取中…</p>
+                </div>
+              )}
+              {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
+              {lookup.state !== 'failed' && !added && (
+                <p className="text-muted">
+                  {lookup.state === 'idle' ? '按 Enter 讀取影片，或直接下載整支' : '不想等可以直接下載整支'}（{qualityName(defaultHeight)}）。
+                </p>
+              )}
+              {lookup.state !== 'failed' && downloadAtOnce('h-13 px-8 text-[17px]')}
+              {outcome}
             </div>
           )}
-          {added && (
-            <p role="status" className="text-sm text-sky-300">
-              已加入下載（{added}），點右上角的下載圖示查看進度。
-            </p>
-          )}
-          {problem && <ErrorAlert>{problem}</ErrorAlert>}
           {video && (
-            <p id="quality-note" className="text-sm text-slate-400">
-              較高畫質（通常高於 1080p）可能是 VP9 / AV1 編碼，QuickTime 可能無法播放。
-            </p>
+            <VideoEditor
+              // Another reading is another video: what was cut before does not apply.
+              key={latest.current}
+              video={video}
+              leap={leap}
+              busy={starting}
+              onDownload={(wanted) => void download(wanted)}
+              quality={
+                <div className="text-sm text-muted">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="quality">畫質</label>
+                    <HelpNote about="畫質">較高畫質（通常高於 1080p）可能是 VP9 / AV1 編碼，QuickTime 可能無法播放。</HelpNote>
+                  </div>
+                  <select
+                    id="quality"
+                    aria-label="下載畫質"
+                    value={String(height)}
+                    onChange={(event) => setPicked(event.target.value === 'null' ? null : Number(event.target.value))}
+                    className="mt-1.5 h-12 w-full rounded-[10px] border border-line bg-surface px-3 text-base text-ink"
+                  >
+                    <option value="null">{qualityName(null)}</option>
+                    {video.qualities.map(({ height }) => (
+                      <option key={height} value={height}>
+                        {qualityName(height)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              }
+            >
+              <button
+                type="button"
+                title="更改儲存位置"
+                disabled={picking}
+                onClick={() => void changeFolder()}
+                className="flex min-h-15 w-full items-center gap-3 rounded-[10px] border border-line px-3.5 py-2 text-left hover:border-muted"
+              >
+                {icons.folder}
+                <span className="min-w-0 flex-1 leading-snug break-all">
+                  <span className="block text-[13px] text-muted">儲存位置</span>
+                  {shortPath(outputDir)}
+                </span>
+                <span className="text-sm text-accent">更改</span>
+              </button>
+              {outcome}
+            </VideoEditor>
           )}
-        </div>
-        {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
-        {video && <VideoCard video={video} onClipChange={setClip} />}
-        <ToolStatus />
-      </main>
+        </main>
+      )}
+      <ToolStatus />
     </div>
   );
 }

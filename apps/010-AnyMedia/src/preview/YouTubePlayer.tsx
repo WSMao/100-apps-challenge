@@ -1,26 +1,82 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useRef } from 'react';
 import type { PlayerProps } from './player.ts';
-import { loadYouTubeApi, type YouTubePlayerApi } from './youtubeApi.ts';
+import { loadYouTubeApi, playerStates, type YouTubePlayerApi } from './youtubeApi.ts';
 
-// The embedded player raises no time events, so it is asked.
-const pollMs = 250;
+/** Each place asked for is a message to YouTube's frame, so not more often than this. */
+const seekEveryMs = 120;
+/** Its clock lags behind a seek. After this long it is believed whatever it says. */
+const arrivesWithinMs = 2000;
 
-export function YouTubePlayer({ videoId, ref, onTimeChange, onUnavailable }: PlayerProps & { videoId: string }) {
+export function YouTubePlayer({ videoId, ref, onReady, onPlayChange, onUnavailable }: PlayerProps & { videoId: string }) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerApi | null>(null);
-  const reportTime = useEffectEvent(onTimeChange);
+  const goal = useRef<{ seconds: number; at: number } | null>(null);
+  const waiting = useRef<number | undefined>(undefined);
+  /** Showing a place before the first play starts the video, which then has to be stopped again. */
+  const settling = useRef(false);
+  const ready = useEffectEvent(onReady);
   const giveUp = useEffectEvent(onUnavailable);
+  const changed = useEffectEvent(() => {
+    const now = player.current;
+    if (!now) return;
+    if (settling.current && now.getPlayerState() === playerStates.playing) {
+      settling.current = false;
+      now.pauseVideo();
+      now.unMute();
+      return;
+    }
+    // Loading and not having started yet are neither playing nor paused.
+    const state = now.getPlayerState();
+    const settled = state === playerStates.playing || state === playerStates.paused || state === playerStates.ended;
+    if (!settling.current && settled) onPlayChange();
+  });
+
+  function send() {
+    waiting.current = undefined;
+    const now = player.current;
+    if (!now || !goal.current) return;
+    const state = now.getPlayerState();
+    if (state === playerStates.unstarted || state === playerStates.cued) {
+      settling.current = true;
+      now.mute();
+    }
+    now.seekTo(goal.current.seconds, true);
+  }
 
   useImperativeHandle(ref, () => ({
-    currentTime: () => player.current?.getCurrentTime() ?? 0,
-    seek: (seconds) => player.current?.seekTo(seconds, true),
+    currentTime() {
+      const time = player.current?.getCurrentTime() ?? null;
+      if (!goal.current || time === null) return time;
+      if (Math.abs(time - goal.current.seconds) > 1 && Date.now() - goal.current.at < arrivesWithinMs) return null;
+      goal.current = null;
+      return time;
+    },
+    seek(seconds) {
+      const last = goal.current?.at ?? 0;
+      goal.current = { seconds, at: Date.now() };
+      waiting.current ??= window.setTimeout(send, Math.max(0, last + seekEveryMs - Date.now()));
+    },
     duration: () => player.current?.getDuration() ?? 0,
+    play(rate) {
+      if (settling.current) {
+        settling.current = false;
+        player.current?.unMute();
+      }
+      player.current?.setPlaybackRate(rate);
+      player.current?.playVideo();
+    },
+    pause: () => player.current?.pauseVideo(),
+    isPaused: () => {
+      const state = player.current?.getPlayerState();
+      return state !== playerStates.playing && state !== playerStates.buffering;
+    },
+    hasEnded: () => player.current?.getPlayerState() === playerStates.ended,
+    maxRate: 2,
   }));
 
   useEffect(() => {
     let cancelled = false;
     let created: YouTubePlayerApi | undefined;
-    let timer: number | undefined;
     loadYouTubeApi().then(
       (api) => {
         if (cancelled) return;
@@ -30,26 +86,36 @@ export function YouTubePlayer({ videoId, ref, onTimeChange, onUnavailable }: Pla
           videoId,
           width: '100%',
           height: '100%',
-          playerVars: { playsinline: 1, origin: window.location.origin },
+          // Without its own controls and keys: the timeline knows what was cut away, YouTube does not.
+          playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, origin: window.location.origin },
           events: {
             // Its methods only exist from here on.
             onReady() {
               player.current = created!;
-              timer = window.setInterval(() => reportTime(created!.getCurrentTime()), pollMs);
+              ready();
             },
+            onStateChange: () => changed(),
             onError: () => giveUp(),
           },
         });
       },
       () => cancelled || giveUp(),
     );
+    // A click inside YouTube's frame would take the keyboard along, and with it every shortcut.
+    const takeKeysBack = () =>
+      window.setTimeout(() => {
+        if (container.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      });
+    window.addEventListener('blur', takeKeysBack);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.removeEventListener('blur', takeKeysBack);
+      window.clearTimeout(waiting.current);
+      waiting.current = undefined;
       player.current = null;
       created?.destroy();
     };
   }, [videoId]);
 
-  return <div ref={container} className="aspect-video w-full bg-black" />;
+  return <div ref={container} className="size-full bg-black" />;
 }

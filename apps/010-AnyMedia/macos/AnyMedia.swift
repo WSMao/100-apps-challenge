@@ -131,13 +131,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
   private func openWindow() {
     let settings = WKWebViewConfiguration()
     settings.preferences.isElementFullscreenEnabled = true
+    // Pointing at the timeline shows a picture of a video that was not played yet.
+    settings.mediaTypesRequiringUserActionForPlayback = []
     page = WKWebView(frame: .zero, configuration: settings)
     page.uiDelegate = self
     page.navigationDelegate = self
     page.isHidden = true
-    page.underPageBackgroundColor = .black
+    page.underPageBackgroundColor = NSColor(red: 0x1B / 255, green: 0x2A / 255, blue: 0x33 / 255, alpha: 1)
     window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 860, height: 960),
+      contentRect: NSRect(x: 0, y: 0, width: 1240, height: 860),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     window.title = "AnyMedia"
     window.appearance = NSAppearance(named: .darkAqua)
@@ -155,7 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
       waiting.centerYAnchor.constraint(equalTo: content.centerYAnchor),
     ])
     window.center()
-    window.setFrameAutosaveName("main")
+    // Not "main": that remembers the narrow window of before the timeline.
+    window.setFrameAutosaveName("editor")
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }

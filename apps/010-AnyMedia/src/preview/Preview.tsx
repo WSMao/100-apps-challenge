@@ -1,78 +1,60 @@
-import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useState, type Ref } from 'react';
 import type { VideoInfo } from '../../shared/api.ts';
-import { formatDuration } from '../formatDuration.ts';
+import { icons } from '../icons.tsx';
 import type { PlayerHandle } from './player.ts';
 import { RelayPlayer } from './RelayPlayer.tsx';
 import { YouTubePlayer } from './YouTubePlayer.tsx';
 
-const stepSeconds = 5;
-
 interface PreviewProps {
   video: VideoInfo;
-  ref?: Ref<PlayerHandle>;
-  /** Called as the video plays or is sought. */
-  onTimeChange?(seconds: number): void;
-  /** What goes below, told whether there is something playing to control. */
-  children(playing: boolean): ReactNode;
+  ref: Ref<PlayerHandle>;
+  playing: boolean;
+  onToggle(): void;
+  onReady(): void;
+  onPlayChange(): void;
 }
 
-/** Plays a looked-up video: YouTube's own player where allowed, else the relayed file. */
-export function Preview({ video, ref, onTimeChange, children }: PreviewProps) {
+/** Plays a looked-up video: YouTube's own player where allowed, else the relayed file, else its thumbnail. */
+export function Preview({ video, ref, playing, onToggle, onReady, onPlayChange }: PreviewProps) {
   const { youtubeId, relayPath } = video.preview;
   const [embedFailed, setEmbedFailed] = useState(false);
   const [fileFailed, setFileFailed] = useState(false);
-  const [time, setTime] = useState(0);
-  const player = useRef<PlayerHandle>(null);
-  const handle: PlayerHandle = {
-    currentTime: () => player.current?.currentTime() ?? 0,
-    seek: (seconds) => player.current?.seek(Math.max(0, seconds)),
-    duration: () => player.current?.duration() ?? 0,
-  };
-  useImperativeHandle(ref, () => handle);
+  // As large as leaves room for the timeline.
+  const frame = 'relative aspect-video max-h-[max(14rem,calc(100vh-24rem))] w-full overflow-hidden rounded-[14px] bg-black';
 
-  function report(seconds: number) {
-    setTime(seconds);
-    onTimeChange?.(seconds);
+  if (youtubeId !== null && !embedFailed) {
+    // It brings a play button of its own, and its terms ask that nothing covers it.
+    return (
+      <div className={frame}>
+        <YouTubePlayer ref={ref} videoId={youtubeId} onReady={onReady} onPlayChange={onPlayChange} onUnavailable={() => setEmbedFailed(true)} />
+      </div>
+    );
   }
-
-  const embedded = youtubeId !== null && !embedFailed;
-  const playing = embedded || (relayPath !== null && !fileFailed);
+  if (relayPath !== null && !fileFailed) {
+    return (
+      <div className={`group ${frame}`}>
+        <RelayPlayer ref={ref} src={relayPath} onReady={onReady} onPlayChange={onPlayChange} onUnavailable={() => setFileFailed(true)} />
+        <button
+          type="button"
+          aria-label={playing ? '暫停' : '播放'}
+          onClick={onToggle}
+          className="absolute inset-0 flex cursor-pointer items-center justify-center"
+        >
+          <span
+            className={`flex size-17 items-center justify-center rounded-full bg-ground/80 text-white ${playing ? 'opacity-0 transition-opacity group-hover:opacity-100' : ''}`}
+          >
+            {playing ? icons.pause : icons.play}
+          </span>
+        </button>
+      </div>
+    );
+  }
   return (
-    <>
-      {playing ? (
-        <div>
-          {embedded ? (
-            <YouTubePlayer
-              ref={player}
-              videoId={youtubeId}
-              onTimeChange={report}
-              onUnavailable={() => {
-                setEmbedFailed(true);
-                report(0);
-              }}
-            />
-          ) : (
-            <RelayPlayer ref={player} src={relayPath!} onTimeChange={report} onUnavailable={() => setFileFailed(true)} />
-          )}
-          <div className="flex items-center gap-2 px-4 pt-3 text-sm">
-            <button type="button" onClick={() => handle.seek(handle.currentTime() - stepSeconds)} className="rounded-md bg-slate-800 px-2 py-1">
-              後退 {stepSeconds} 秒
-            </button>
-            <button type="button" onClick={() => handle.seek(handle.currentTime() + stepSeconds)} className="rounded-md bg-slate-800 px-2 py-1">
-              前進 {stepSeconds} 秒
-            </button>
-            <span className="ml-auto tabular-nums text-slate-300">目前時間 {formatDuration(Math.floor(time))}</span>
-          </div>
-        </div>
-      ) : (
-        <div>
-          {video.thumbnailUrl && (
-            <img src={video.thumbnailUrl} alt={video.title} referrerPolicy="no-referrer" className="w-full object-cover" />
-          )}
-          <p className="px-4 pt-3 text-sm text-slate-400">這支影片無法在工具內預覽。</p>
-        </div>
+    <div className={`${frame} flex items-center justify-center`}>
+      {video.thumbnailUrl && (
+        <img src={video.thumbnailUrl} alt={video.title} referrerPolicy="no-referrer" className="absolute inset-0 size-full object-contain opacity-50" />
       )}
-      {children(playing)}
-    </>
+      <p className="relative rounded-lg bg-ground/85 px-4 py-2">這支影片無法在工具內預覽。</p>
+    </div>
   );
 }

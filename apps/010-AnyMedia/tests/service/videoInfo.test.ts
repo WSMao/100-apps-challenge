@@ -21,6 +21,7 @@ const youtubeDump = {
   title: 'Big Buck Bunny',
   thumbnail: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg',
   duration: 635,
+  fps: 60,
   formats: [
     { format_id: 'sb0', vcodec: 'none', acodec: 'none', height: 180 },
     { format_id: '140', vcodec: 'none', acodec: 'mp4a.40.2' },
@@ -44,8 +45,9 @@ describe('looking up a video', () => {
         title: 'Big Buck Bunny',
         thumbnailUrl: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg',
         durationSeconds: 635,
+        fps: 60,
         qualities: [{ height: 1080 }, { height: 720 }, { height: 360 }],
-        preview: { youtubeId: null, relayPath: null },
+        preview: { youtubeId: null, relayPath: null, film: null },
       },
     });
   });

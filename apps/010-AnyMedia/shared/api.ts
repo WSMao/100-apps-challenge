@@ -1,6 +1,7 @@
 /** Shapes exchanged between the local service and the interface. */
 import type { CutMode, Segment } from './clip.ts';
 import type { FileNameStyle } from './fileName.ts';
+import type { Leap } from './leap.ts';
 import type { DefaultHeight } from './quality.ts';
 import type { TitleLanguage } from './titleLanguage.ts';
 
@@ -9,12 +10,23 @@ export interface Quality {
   height: number;
 }
 
-/** How the interface can play a video. Both null when it cannot. */
+/** Small pictures of the whole video at even intervals, laid out in rows on a few sheets. */
+export interface Film {
+  /** The last sheet can hold fewer pictures, and then is smaller. */
+  sheets: { url: string; columns: number; rows: number; pictures: number }[];
+  secondsPerPicture: number;
+  /** Width over height of one picture. */
+  ratio: number;
+}
+
+/** How the interface can play a video. */
 export interface Preview {
   /** Set when YouTube allows its embedded player for this video. */
   youtubeId: string | null;
   /** Where on the local service a `<video>` can play the file itself. */
   relayPath: string | null;
+  /** Set when the site offers one. */
+  film: Film | null;
 }
 
 export interface VideoInfo {
@@ -22,6 +34,8 @@ export interface VideoInfo {
   title: string;
   thumbnailUrl: string | null;
   durationSeconds: number | null;
+  /** Frames per second, when the site says it. */
+  fps: number | null;
   /** Highest first. Empty when the site does not say how large its formats are. */
   qualities: Quality[];
   preview: Preview;
@@ -49,6 +63,8 @@ export interface Download {
   output: OutputMode;
   /** How the parts are cut. Of no effect on a whole video. */
   cutMode: CutMode;
+  /** Whether the saved file keeps its sound. */
+  sound: boolean;
   status: DownloadStatus;
   /** 0–100. */
   progress: number;
@@ -68,6 +84,7 @@ export interface NewDownload {
   segments: Download['segments'];
   output: OutputMode;
   cutMode: CutMode;
+  sound: boolean;
 }
 
 export interface DownloadResponse {
@@ -89,6 +106,10 @@ export interface Settings {
   fileName: FileNameStyle;
   /** The quality used unless another is picked. Null means the highest available. */
   defaultHeight: DefaultHeight;
+  /** How segments are cut. */
+  cutMode: CutMode;
+  /** How far Shift with an arrow key moves on the timeline. */
+  leap: Leap;
 }
 
 export interface SettingsResponse {
@@ -132,6 +153,8 @@ export type ErrorCode =
   | 'invalid_output_dir'
   | 'invalid_language'
   | 'invalid_file_name'
+  | 'invalid_leap'
+  | 'picker_failed'
   | 'file_missing'
   | 'open_failed'
   | 'storage_failed';

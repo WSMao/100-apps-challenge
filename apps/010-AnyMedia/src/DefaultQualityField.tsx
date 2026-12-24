@@ -10,7 +10,7 @@ export function DefaultQualityField({ value, onChange }: { value: DefaultHeight;
         <select
           value={String(value)}
           onChange={(event) => onChange(defaultHeights.find((height) => String(height) === event.target.value)!)}
-          className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-1 font-normal"
+          className="rounded-lg border border-line bg-ground px-2 py-1 font-normal"
         >
           {defaultHeights.map((height) => (
             <option key={String(height)} value={String(height)}>

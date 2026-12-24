@@ -15,6 +15,8 @@ export interface ServiceOptions {
   relayAllowsAddress?: (address: string) => boolean;
   /** The command that opens files. macOS's `open`, unless a test says otherwise. */
   openerPath?: string;
+  /** The command that asks for a folder. macOS's `osascript`, unless a test says otherwise. */
+  pickerPath?: string;
 }
 
 export interface RunningService {
@@ -33,6 +35,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Runnin
     outputDir: options.outputDir ?? defaultOutputDir,
     dataDir: options.dataDir,
     openerPath: options.openerPath,
+    pickerPath: options.pickerPath,
   });
   const server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));

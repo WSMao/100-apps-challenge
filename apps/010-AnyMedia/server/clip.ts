@@ -49,6 +49,7 @@ export interface Cut {
   output: string;
   segment: Segment;
   mode: CutMode;
+  sound: boolean;
   /** Aborting kills ffmpeg. */
   signal: AbortSignal;
   /** How much of the segment has been written, 0–1. */
@@ -59,7 +60,7 @@ export interface Cut {
  * Writes one segment of `input` as its own MP4. Precise mode starts and ends at exactly the asked
  * times; fast mode keeps the encoded streams, so it can be off by some seconds.
  */
-export async function cutSegment(ffmpegPath: string, { input, output, segment, mode, signal, onProgress }: Cut): Promise<void> {
+export async function cutSegment(ffmpegPath: string, { input, output, segment, mode, sound, signal, onProgress }: Cut): Promise<void> {
   // ffmpeg exits with an error when given nothing to write, but has described the file by then.
   const { stderr: description } = await runFfmpeg(ffmpegPath, ['-hide_banner', '-i', input], { signal });
   assertInside(segment, description);
@@ -67,8 +68,8 @@ export async function cutSegment(ffmpegPath: string, { input, output, segment, m
     ...['-nostdin', '-v', 'error', '-progress', 'pipe:1'],
     // Before -i: ffmpeg skips to the keyframe, then (when re-encoding) decodes and drops frames up to the asked one.
     ...['-ss', String(segment.start), '-i', input, '-t', String(segment.end - segment.start)],
-    ...['-map', '0:v:0', '-map', '0:a:0?'],
-    ...(mode === 'fast' ? copyArgs : [...videoArgs(description), '-c:a', 'aac', '-b:a', '256k']),
+    ...['-map', '0:v:0', ...(sound ? ['-map', '0:a:0?'] : [])],
+    ...(mode === 'fast' ? copyArgs : [...videoArgs(description), ...(sound ? ['-c:a', 'aac', '-b:a', '256k'] : [])]),
     ...['-movflags', '+faststart', output],
   ];
   const length = segment.end - segment.start;
@@ -78,6 +79,13 @@ export async function cutSegment(ffmpegPath: string, { input, output, segment, m
       if (written) onProgress(Math.min(Number(written[1]) / 1e6 / length, 1));
     });
   const { code, stderr } = await runFfmpeg(ffmpegPath, args, { signal, readStdout });
+  if (code !== 0) throw clipFailed(stderr);
+}
+
+/** Writes the picture alone, copied as it is. */
+export async function dropSound(ffmpegPath: string, { input, output, signal }: Pick<Cut, 'input' | 'output' | 'signal'>): Promise<void> {
+  const args = ['-nostdin', '-v', 'error', '-i', input, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', output];
+  const { code, stderr } = await runFfmpeg(ffmpegPath, args, { signal });
   if (code !== 0) throw clipFailed(stderr);
 }
 

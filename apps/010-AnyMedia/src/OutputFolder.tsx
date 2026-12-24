@@ -3,7 +3,7 @@ import { fetchSettings, saveSettings } from './api.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
 
 /** Where finished files are saved, and a way to change it. */
-export function OutputFolder() {
+export function OutputFolder({ onSaved }: { onSaved(folder: string): void }) {
   const [folder, setFolder] = useState('');
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -19,7 +19,9 @@ export function OutputFolder() {
     setSaved(false);
     setProblem(null);
     try {
-      setFolder((await saveSettings({ outputDir: folder })).outputDir);
+      const { outputDir } = await saveSettings({ outputDir: folder });
+      setFolder(outputDir);
+      onSaved(outputDir);
       setSaved(true);
     } catch (error) {
       setProblem((error as Error).message);
@@ -38,13 +40,13 @@ export function OutputFolder() {
               setFolder(event.target.value);
               setSaved(false);
             }}
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-ground px-3 py-2 text-base text-ink"
           />
           <button
             type="submit"
             aria-label="儲存資料夾"
             disabled={folder.trim() === ''}
-            className="rounded-lg bg-slate-700 px-4 py-2 font-medium text-slate-100 disabled:opacity-50"
+            className="rounded-lg bg-line px-4 py-2 font-medium text-ink disabled:opacity-50"
           >
             儲存
           </button>

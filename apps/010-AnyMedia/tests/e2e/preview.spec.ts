@@ -59,31 +59,26 @@ const loaded = (video: Locator) =>
 
 const clipFormats = () => [{ url: fileUrl, protocol: 'http', ext: 'webm' }];
 
-test('a site without an embedded player: the relayed file plays, seeks and reports the time', async ({ page }) => {
+const clock = (page: Page) => page.getByTestId('clock');
+
+test('a site without an embedded player: the relayed file plays and seeks, and fills the timeline with pictures', async ({ page }) => {
   const errors = consoleErrorsOf(page);
   await lookUp(page, { extractor_key: 'XVideos', formats: clipFormats() });
   const video = page.getByLabel('影片預覽');
   await loaded(video);
-  await expect(page.getByText('目前時間 0:00')).toBeVisible();
 
-  await video.evaluate((element: HTMLVideoElement) => {
-    element.muted = true;
-    return element.play();
-  });
-  await expect(page.getByText(/目前時間 0:0[1-9]/)).toBeVisible();
-  await video.evaluate((element: HTMLVideoElement) => element.pause());
+  await page.getByRole('button', { name: '播放' }).click();
+  await expect(clock(page)).toHaveText(/^0:0[1-9]/);
+  await page.getByRole('button', { name: '暫停' }).click();
+  await expect(video).toHaveJSProperty('paused', true);
+  await page.getByRole('slider', { name: '時間軸', exact: true }).press('ArrowUp');
+  await expect(video).toHaveJSProperty('currentTime', 0.001);
 
-  await video.evaluate((element: HTMLVideoElement) => (element.currentTime = 20));
-  await expect(page.getByText('目前時間 0:20')).toBeVisible();
-  await page.getByRole('button', { name: '前進 5 秒' }).click();
-  await expect(page.getByText('目前時間 0:25')).toBeVisible();
-  await expect(video).toHaveJSProperty('currentTime', 25);
-  await page.getByRole('button', { name: '後退 5 秒' }).click();
-  await expect(video).toHaveJSProperty('currentTime', 20);
+  await expect(page.locator('[style*="data:image/jpeg"]')).toHaveCount(12, { timeout: 15_000 });
   expect(errors).toEqual([]);
 });
 
-test('YouTube: the embedded player shows the video, seeks and reports the time', async ({ page }) => {
+test('YouTube: the embedded player follows the timeline, and the timeline follows the player', async ({ page }) => {
   const errors = consoleErrorsOf(page);
   await page.route('https://www.youtube.com/iframe_api', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: fakeYouTubeApi }),
@@ -91,13 +86,37 @@ test('YouTube: the embedded player shows the video, seeks and reports the time',
   await lookUp(page, { extractor_key: 'Youtube', id: 'aqz-KE-bpKQ', formats: clipFormats() });
   await expect(page.getByTestId('youtube-player')).toHaveText('YouTube aqz-KE-bpKQ');
   await expect(page.getByLabel('影片預覽')).toHaveCount(0);
+  const youTube = (key: string) => page.evaluate((key) => (window as any).fakeYouTube[key], key);
 
-  await page.evaluate(() => ((window as any).fakeYouTube.time = 12.5));
-  await expect(page.getByText('目前時間 0:12')).toBeVisible();
-  await page.getByRole('button', { name: '前進 5 秒' }).click();
-  await expect(page.getByText('目前時間 0:17')).toBeVisible();
-  expect(await page.evaluate(() => (window as any).fakeYouTube.time)).toBe(17.5);
+  // Showing a place starts the real one, silently; it is stopped again.
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => youTube('time')).toBeCloseTo(29.95, 1);
+  await expect.poll(() => youTube('state')).toBe(2);
+  expect(await youTube('muted')).toBe(false);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => youTube('time')).toBeCloseTo(0, 1);
+
+  // Clicked inside YouTube's frame.
+  await page.evaluate(() => (window as any).fakeYouTube.enter(1));
+  await expect(clock(page)).toHaveText(/^0:0[1-9]/);
+  await page.keyboard.press('l');
+  await expect.poll(() => youTube('rate')).toBe(2);
+  await page.evaluate(() => (window as any).fakeYouTube.enter(2));
+  await expect(page.getByText('快轉')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('YouTube: the very first play goes on', async ({ page }) => {
+  await page.route('https://www.youtube.com/iframe_api', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: fakeYouTubeApi }),
+  );
+  await lookUp(page, { extractor_key: 'Youtube', id: 'aqz-KE-bpKQ' });
+  await expect(page.getByTestId('youtube-player')).toBeVisible();
+  // Nothing plays before it is asked to.
+  await page.waitForTimeout(300);
+  await expect(clock(page)).toHaveText('0:00.00');
+  await page.keyboard.press('Space');
+  await expect(clock(page)).toHaveText(/^0:0[2-9]/);
 });
 
 test('YouTube refuses to embed the video: the preview falls back to the relayed file', async ({ page }) => {
@@ -120,5 +139,5 @@ test('nothing to play: the thumbnail stays and the person is told', async ({ pag
   await lookUp(page, { formats: [{ url: `${site.url}/index.m3u8`, protocol: 'm3u8_native', ext: 'mp4' }] });
 
   await expect(page.getByText('這支影片無法在工具內預覽。')).toBeVisible();
-  await expect(page.getByRole('button', { name: '前進 5 秒' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '播放' })).toHaveCount(0);
 });

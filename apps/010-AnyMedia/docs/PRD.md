@@ -26,9 +26,12 @@
 #### 多段剪輯
 1. [ ] As a user, I want to mark a start and end point on the timeline, so that I can pick a segment while watching
 2. [ ] As a user, I want to add several segments from one video, so that I get all the parts I care about in one go
-3. [ ] As a user, I want to type start and end times by hand, so that I can set exact boundaries
+3. [ ] As a user, I want to type how many seconds to take off the start and the end, so that I can set exact boundaries
 4. [ ] As a user, I want to edit, reorder and delete segments before downloading, so that I can fix mistakes
 5. [ ] As a user, I want to be stopped from creating a segment that ends before it starts or exceeds the video length, so that a download does not fail later
+6. [ ] As a user, I want to cut on the timeline with keyboard shortcuts and have the rest close up, so that editing is as quick as in an editing app
+7. [ ] As a user, I want the picture to follow my mouse over the timeline and cuts to land there, so that I find the right moment without clicking first
+8. [ ] As a user, I want to undo and redo every cut, so that I can try things freely
 
 #### 下載與輸出
 1. [ ] As a user, I want to download the whole video without marking segments, so that simple downloads stay simple
@@ -41,6 +44,7 @@
 8. [ ] As a user, I want to see progress and cancel a running download, so that I stay in control
 9. [ ] As a user, I want to start any number of downloads and have them queued, so that there is no count limit
 10. [ ] As a user, I want a failed download to show its reason and offer a retry, so that I can recover
+11. [ ] As a user, I want to leave the sound out, so that I get a silent video when I need one
 
 #### 檔案、紀錄與設定
 1. [ ] As a user, I want to choose the output folder, so that files land where I expect

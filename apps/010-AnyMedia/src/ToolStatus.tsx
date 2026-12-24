@@ -21,7 +21,7 @@ export function ToolStatus() {
 
   if (!tools) return null;
   return (
-    <section aria-label="外部工具" className="mt-auto space-y-2 border-t border-slate-800 pt-4 text-sm text-slate-400">
+    <section aria-label="外部工具" className="mx-7 space-y-2 border-t border-line py-4 text-sm text-muted">
       {!tools.ytDlp.installed && <Missing tool="yt-dlp" />}
       {!tools.ffmpeg.installed && <Missing tool="ffmpeg" />}
       {tools.ytDlp.installed && (

@@ -46,7 +46,7 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
 
   await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Big Buck Bunny' })).toHaveJSProperty('naturalWidth', 1);
-  await expect(page.getByText('1:02:05')).toBeVisible();
+  await expect(page.getByText('全長 1:02:05')).toBeVisible();
   await expect(page.getByLabel('下載畫質').getByRole('option')).toHaveText(['最高畫質', '1080p', '720p']);
   await expect(page.getByText('可用畫質')).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
@@ -70,7 +70,7 @@ test('a pasted address is read at once, in place of the one before; other text i
     asked.push(url);
     const name = url.split('/').at(-1)!;
     if (name === 'first') await firstHeld;
-    const video = { url, title: name, thumbnailUrl: null, durationSeconds: null, qualities: [], preview: { youtubeId: null, relayPath: null } };
+    const video = { url, title: name, thumbnailUrl: null, durationSeconds: null, fps: null, qualities: [], preview: { youtubeId: null, relayPath: null, film: null } };
     await route.fulfill({ json: { video } });
   });
   const field = page.getByLabel('影片網址');

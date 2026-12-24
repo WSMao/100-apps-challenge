@@ -2,27 +2,49 @@ import { useImperativeHandle, useRef } from 'react';
 import type { PlayerProps } from './player.ts';
 
 /** The browser's own player, fed by the local service. */
-export function RelayPlayer({ src, ref, onTimeChange, onUnavailable }: PlayerProps & { src: string }) {
+export function RelayPlayer({ src, ref, onReady, onPlayChange, onUnavailable }: PlayerProps & { src: string }) {
   const video = useRef<HTMLVideoElement>(null);
+  /** Asked for while still on the way to another place. */
+  const next = useRef<number | null>(null);
+
   useImperativeHandle(ref, () => ({
-    currentTime: () => video.current?.currentTime ?? 0,
+    currentTime: () => (video.current && !video.current.seeking ? video.current.currentTime : null),
     seek(seconds) {
-      if (video.current) video.current.currentTime = seconds;
+      if (!video.current) return;
+      if (video.current.seeking) next.current = seconds;
+      else video.current.currentTime = seconds;
     },
     // NaN before the file is read, Infinity for one with no end.
     duration: () => (Number.isFinite(video.current?.duration) ? video.current!.duration : 0),
+    play(rate) {
+      if (!video.current) return;
+      video.current.playbackRate = rate;
+      video.current.play().catch(() => onPlayChange());
+    },
+    pause: () => video.current?.pause(),
+    isPaused: () => video.current?.paused ?? true,
+    hasEnded: () => video.current?.ended ?? false,
+    maxRate: 8,
   }));
+
+  function arrived() {
+    if (next.current === null || !video.current) return;
+    video.current.currentTime = next.current;
+    next.current = null;
+  }
+
   return (
     <video
       ref={video}
       src={src}
-      controls
       playsInline
-      preload="metadata"
+      preload="auto"
       aria-label="影片預覽"
-      className="aspect-video w-full bg-black"
-      onLoadedMetadata={(event) => onTimeChange(event.currentTarget.currentTime)}
-      onTimeUpdate={(event) => onTimeChange(event.currentTarget.currentTime)}
+      className="size-full bg-black"
+      onLoadedMetadata={onReady}
+      onSeeked={arrived}
+      onPlay={onPlayChange}
+      onPause={onPlayChange}
       onError={onUnavailable}
     />
   );

@@ -29,7 +29,7 @@ export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void
         <select
           value={language}
           onChange={(event) => void choose(event.target.value as TitleLanguage)}
-          className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-1 font-normal"
+          className="rounded-lg border border-line bg-ground px-2 py-1 font-normal"
         >
           {titleLanguages.map(([code, name]) => (
             <option key={code} value={code}>

@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Download, Settings } from '../shared/api.ts';
+import { isCutMode } from '../shared/clip.ts';
+import { defaultLeap, isLeap } from '../shared/leap.ts';
 import { isFileNameStyle, plainFileName } from '../shared/fileName.ts';
 import { isDefaultHeight } from '../shared/quality.ts';
 import { isTitleLanguage } from '../shared/titleLanguage.ts';
@@ -8,6 +10,7 @@ import { createDownloads } from './downloads.ts';
 import { ServiceError } from './errors.ts';
 import { isOwnRequest } from './localOnly.ts';
 import { createMediaRelay, relayPrefix } from './mediaRelay.ts';
+import { createFolderPicker } from './folderPicker.ts';
 import { usableFolder } from './outputFolder.ts';
 import { serveStatic } from './staticFiles.ts';
 import { openFile } from './openFile.ts';
@@ -27,6 +30,8 @@ export interface RequestHandlerOptions {
   relayAllowsAddress?: (address: string) => boolean;
   /** The command that opens files. */
   openerPath?: string;
+  /** The command that asks for a folder, run as `osascript` is. */
+  pickerPath?: string;
   /** The built interface. Absent when something else (Vite) serves it. */
   staticDir?: string;
 }
@@ -52,14 +57,18 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 
 /** The settings a request wants changed: at least one, each of them usable. */
 async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
-  const { outputDir, titleLanguage, fileName, defaultHeight } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
+  const { outputDir, titleLanguage, fileName, defaultHeight, cutMode, leap } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
   if (titleLanguage !== undefined && !isTitleLanguage(titleLanguage)) throw new ServiceError('invalid_language');
   if (fileName !== undefined && !isFileNameStyle(fileName)) throw new ServiceError('invalid_file_name');
   if (defaultHeight !== undefined && !isDefaultHeight(defaultHeight)) throw new ServiceError('invalid_quality');
+  if (cutMode !== undefined && !isCutMode(cutMode)) throw new ServiceError('invalid_cut_mode');
+  if (leap !== undefined && !isLeap(leap)) throw new ServiceError('invalid_leap');
   const changes: Partial<Settings> = {
     ...(titleLanguage !== undefined && { titleLanguage }),
     ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, suffix: fileName.suffix, date: fileName.date } }),
     ...(defaultHeight !== undefined && { defaultHeight }),
+    ...(cutMode !== undefined && { cutMode }),
+    ...(leap !== undefined && { leap: { size: leap.size, unit: leap.unit } }),
   };
   // Nothing at all is refused the way a missing folder is.
   if (outputDir !== undefined || Object.keys(changes).length === 0) changes.outputDir = await usableFolder(outputDir);
@@ -67,10 +76,11 @@ async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
 }
 
 export function createRequestHandler(options: RequestHandlerOptions) {
-  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir, openerPath = '/usr/bin/open' } = options;
+  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir, openerPath = '/usr/bin/open', pickerPath = '/usr/bin/osascript' } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
-  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 });
+  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap });
+  const pickFolder = createFolderPicker(pickerPath);
   const latestLookup = createLatestLookup();
   const downloads = createDownloads({ ...ytDlp, ffmpegPath, store, latestLookup });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -101,6 +111,12 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const changes = await checkedSettings(await readJson(req));
           return sendJson(res, 200, { settings: await store.saveSettings(changes) });
         }
+      }
+      if (req.method === 'POST' && req.url === '/api/settings/pick-folder') {
+        const settings = await store.settings();
+        const picked = await pickFolder(settings.outputDir);
+        if (picked === null) return sendJson(res, 200, { settings });
+        return sendJson(res, 200, { settings: await store.saveSettings({ outputDir: await usableFolder(picked) }) });
       }
       if (req.method === 'POST' && req.url === '/api/files/open') {
         const { filePath, inFolder } = ((await readJson(req)) ?? {}) as { filePath?: unknown; inFolder?: unknown };

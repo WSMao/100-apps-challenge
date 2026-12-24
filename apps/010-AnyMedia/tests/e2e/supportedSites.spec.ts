@@ -12,13 +12,13 @@ test.afterAll(() => service.close());
 
 test('the address field does not name particular sites', async ({ page }) => {
   await page.goto(service.url);
-  await expect(page.getByLabel('影片網址')).toHaveAttribute('placeholder', '貼上影片網址');
+  await expect(page.getByLabel('影片網址')).toHaveAttribute('placeholder', '影片網址');
 });
 
 test('a button opens and closes the list of tested sites', async ({ page }) => {
   await page.goto(service.url);
-  const button = page.getByRole('banner').getByRole('button', { name: '支援網站' });
-  const list = page.getByRole('region', { name: '支援網站' });
+  const button = page.getByRole('button', { name: '查看支援的網站' });
+  const list = page.getByRole('region', { name: '查看支援的網站' });
   await expect(list).toBeHidden();
 
   await button.click();

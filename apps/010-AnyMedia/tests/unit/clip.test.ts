@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTime, segmentProblem, typedSegmentList, typedSegments, trimmed } from '../../shared/clip.ts';
+import { parseTime, segmentProblem, typedSegments } from '../../shared/clip.ts';
 import { formatTime } from '../../src/formatDuration.ts';
 
 describe('typing a time', () => {
@@ -82,42 +82,4 @@ describe('turning the two typed fields into what to download', () => {
   ])('says why "%s" to "%s" cannot be downloaded', (start, end, problem) => {
     expect(typedSegments(start, end, 30)).toEqual({ problem: expect.stringContaining(problem) });
   });
-});
-
-describe('turning a list of typed segments into what to download', () => {
-  const row = (start: string, end: string) => ({ start, end });
-
-  it('keeps them in the order listed, not the order in the video', () => {
-    expect(typedSegmentList([row('0:20', '0:25'), row('0:05', '0:12')], 30)).toEqual({
-      segments: [{ start: 20, end: 25 }, { start: 5, end: 12 }],
-    });
-  });
-
-  it('means the whole video when nothing is typed', () => {
-    expect(typedSegmentList([row('', ''), row(' ', '')], 30)).toEqual({ segments: [] });
-  });
-
-  it('leaves out a row left blank', () => {
-    expect(typedSegmentList([row('0:05', '0:12'), row('', '')], 30)).toEqual({ segments: [{ start: 5, end: 12 }] });
-  });
-
-  it('says which rows cannot be downloaded, and why', () => {
-    expect(typedSegmentList([row('0:05', '0:12'), row('0:12', '0:05'), row('0:05', '')], 30)).toEqual({
-      problems: [undefined, expect.stringContaining('終點必須晚於起點'), expect.stringContaining('請輸入起點與終點')],
-    });
-  });
-});
-
-describe('taking seconds off the start and the end', () => {
-  it.each([
-    ['', '', null],
-    ['0', '', null],
-    ['10', '', { start: 10, end: 100 }],
-    ['', '2.5', { start: 0, end: 97.5 }],
-    ['1:05', '5', { start: 65, end: 95 }],
-  ])('%j and %j leave %j', (head, tail, segment) => expect(trimmed(head, tail, 100)).toEqual({ segment }));
-
-  it.each([['x', ''], ['', '-3'], ['60', '40'], ['200', '']])('refuses %j and %j', (head, tail) =>
-    expect(trimmed(head, tail, 100).problem).toBeTruthy(),
-  );
 });

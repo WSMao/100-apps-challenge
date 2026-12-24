@@ -77,6 +77,11 @@ export async function saveSettings(changes: Partial<Settings>): Promise<Settings
   return (await call<SettingsResponse>('/api/settings', changes)).settings;
 }
 
+/** Asks for a folder in the Mac's own window, and saves files there from now on. Closing it changes nothing. */
+export async function pickOutputFolder(): Promise<Settings> {
+  return (await call<SettingsResponse>('/api/settings/pick-folder', {})).settings;
+}
+
 export async function fetchHistory(): Promise<HistoryItem[]> {
   return (await call<HistoryResponse>('/api/history')).history;
 }

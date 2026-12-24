@@ -6,7 +6,7 @@ import { cancel, clear, isActive, remove, retry } from './downloadQueue.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
 import { formatTime } from './formatDuration.ts';
 
-const button = 'shrink-0 rounded-lg border border-slate-600 px-3 py-1 text-sm';
+const button = 'shrink-0 rounded-lg border border-line px-3 py-1 text-sm';
 const row = 'space-y-1 py-3 first:pt-0 last:pb-0';
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
@@ -14,7 +14,7 @@ const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 /** The title leads to the page the video came from. */
 function Title({ title, url }: { title: string | null; url: string }) {
   return (
-    <a href={url} target="_blank" rel="noreferrer" title={url} className="font-medium break-all hover:text-sky-400 hover:underline">
+    <a href={url} target="_blank" rel="noreferrer" title={url} className="font-medium break-all hover:text-accent hover:underline">
       {title || url}
     </a>
   );
@@ -37,7 +37,7 @@ function SavedFile({ filePath }: { filePath: string }) {
             type="button"
             title="開啟影片"
             onClick={() => void open(false)}
-            className="inline cursor-pointer text-left break-all text-sky-400 hover:underline"
+            className="inline cursor-pointer text-left break-all text-accent hover:underline"
           >
             {filePath}
           </button>
@@ -58,7 +58,7 @@ function Saved({ filePaths, savedAt }: { filePaths: string[]; savedAt?: string }
       {filePaths.map((filePath) => (
         <SavedFile key={filePath} filePath={filePath} />
       ))}
-      {savedAt && <p className="text-slate-400">{new Date(savedAt).toLocaleString()}</p>}
+      {savedAt && <p className="text-muted">{new Date(savedAt).toLocaleString()}</p>}
     </div>
   );
 }
@@ -70,19 +70,20 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 break-all">
           <Title title={download.title} url={download.url} />
-          <span className="ml-2 text-sm text-slate-400">{qualityName(download.height)}</span>
+          <span className="ml-2 text-sm text-muted">{qualityName(download.height)}</span>
           {download.segments.map(({ start, end }, index) => (
             // The same times can be listed twice, so only the place in the list tells them apart.
-            <span key={index} className="ml-2 text-sm text-slate-400 tabular-nums">
+            <span key={index} className="ml-2 text-sm text-muted tabular-nums">
               片段 {formatTime(start)}–{formatTime(end)}
             </span>
           ))}
           {download.segments.length > 1 && (
-            <span className="ml-2 text-sm text-slate-400">{download.output === 'separate' ? '每段一檔' : '合併成一檔'}</span>
+            <span className="ml-2 text-sm text-muted">{download.output === 'separate' ? '每段各存一支' : '接成一支影片'}</span>
           )}
           {download.cutMode === 'fast' && download.segments.length > 0 && (
-            <span className="ml-2 text-sm text-slate-400">快速模式</span>
+            <span className="ml-2 text-sm text-muted">快速模式</span>
           )}
+          {!download.sound && <span className="ml-2 text-sm text-muted">無聲音</span>}
         </p>
         {isActive(download) && (
           <button type="button" onClick={() => void cancel(id)} className={button}>
@@ -102,9 +103,9 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
             aria-label="下載進度"
             max={100}
             value={progress}
-            className="block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-slate-700 [&::-moz-progress-bar]:bg-sky-500 [&::-webkit-progress-bar]:bg-slate-700 [&::-webkit-progress-value]:bg-sky-500"
+            className="block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-line [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-accent"
           />
-          <p className="text-sm text-slate-400 tabular-nums">
+          <p className="text-sm text-muted tabular-nums">
             {status === 'queued'
               ? '等待中'
               : `下載中 ${progress}%${bytesPerSecond === null ? '' : `・${megabytes(bytesPerSecond)} MB/s`}`}
@@ -112,7 +113,7 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
         </>
       )}
       {status === 'completed' && <Saved filePaths={download.filePaths} savedAt={savedAt} />}
-      {status === 'cancelled' && <p className="text-sm text-slate-400">已取消</p>}
+      {status === 'cancelled' && <p className="text-sm text-muted">已取消</p>}
       {download.error && <ErrorAlert>{download.error.message}</ErrorAlert>}
     </li>
   );
@@ -207,7 +208,7 @@ export function DownloadList({ downloads, problem }: { downloads: Download[] | n
       {historyProblem && <ErrorAlert>{historyProblem}</ErrorAlert>}
       {ended.length + earlier.length > 0 && <ClearButton onClear={() => void clear().then(() => setCleared((times) => times + 1))} />}
       {downloads && history && all.length + earlier.length === 0 && <p>還沒有下載項目。</p>}
-      <ul className="divide-y divide-slate-700">
+      <ul className="divide-y divide-line">
         {[...active, ...ended].map((download) => (
           <DownloadItem key={download.id} download={download} savedAt={savedAt(download)} />
         ))}

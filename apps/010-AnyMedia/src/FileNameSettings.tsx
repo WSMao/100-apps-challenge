@@ -31,14 +31,14 @@ export function FileNameSettings() {
 
   const affixField = (key: 'prefix' | 'suffix') =>
     style && (
-      <label className="min-w-0 flex-1 text-slate-400">
+      <label className="min-w-0 flex-1 text-muted">
         {affixNames[key]}
         <input
           type="text"
           maxLength={maxAffixLength}
           value={style[key]}
           onChange={(event) => change({ ...style, [key]: event.target.value })}
-          className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100"
+          className="mt-1 block w-full rounded-lg border border-line bg-ground px-3 py-2 text-base text-ink"
         />
       </label>
     );
@@ -58,8 +58,8 @@ export function FileNameSettings() {
             檔名開頭加上下載日期
           </label>
           {!problem && (
-            <p className="break-all text-slate-400">
-              範例：<span className="text-slate-100">{styledName('影片標題', style, new Date())}.mp4</span>
+            <p className="break-all text-muted">
+              範例：<span className="text-ink">{styledName('影片標題', style, new Date())}.mp4</span>
             </p>
           )}
         </>

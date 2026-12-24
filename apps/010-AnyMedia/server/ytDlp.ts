@@ -16,7 +16,8 @@ export interface YtDlpDump {
   title?: string;
   thumbnail?: string;
   duration?: number;
-  formats?: { url?: string; protocol?: string; ext?: string; acodec?: string; vcodec?: string; width?: number | null; height?: number | null; has_drm?: boolean | string; http_headers?: Record<string, string> }[];
+  fps?: number | null;
+  formats?: { url?: string; protocol?: string; ext?: string; acodec?: string; vcodec?: string; width?: number | null; height?: number | null; has_drm?: boolean | string; fps?: number | null; rows?: number; columns?: number; fragments?: { url?: string; duration?: number }[]; http_headers?: Record<string, string> }[];
 }
 
 // yt-dlp only reports why it failed as text. Order matters: an "Unsupported URL" line repeats
@@ -114,6 +115,8 @@ export interface DownloadRequest {
   titleLanguage: TitleLanguage;
   /** The quality to stay within, as in "1080p". Null means no limit. */
   height: number | null;
+  /** Without it no separate sound is fetched, though the picture's own file may still carry some. */
+  sound: boolean;
   folder: string;
   onProgress: OnDownloadProgress;
   /** Aborting kills yt-dlp and whatever it started. */
@@ -122,14 +125,14 @@ export interface DownloadRequest {
   ffmpegPath: string;
 }
 
-export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleLanguage, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
+export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleLanguage, height, sound, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
   // Sorted rather than filtered: yt-dlp measures the shorter side, takes the best within the limit, and still
   // has an answer when all are larger or the site does not say.
   const sort = `${height === null ? 'res' : `res:${height}`},fps,vcodec:h264,acodec:aac`;
   const ffmpeg = ffmpegPath === 'ffmpeg' ? [] : ['--ffmpeg-location', ffmpegPath];
   const details = path.join(folder, 'details.json');
   await writeFile(details, JSON.stringify(dump));
-  const args = [...downloadArgs, ...languageArgs(titleLanguage), ...ffmpeg, '--format', 'bv*+ba/b', '--format-sort', sort, '--paths', folder, '--load-info-json', details];
+  const args = [...downloadArgs, ...languageArgs(titleLanguage), ...ffmpeg, '--format', sound ? 'bv*+ba/b' : 'bv*/b', '--format-sort', sort, '--paths', folder, '--load-info-json', details];
   const { code, stderr } = await runProcess(ytDlpPath, args, {
     signal,
     readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress)),
