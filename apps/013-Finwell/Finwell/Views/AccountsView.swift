@@ -68,7 +68,7 @@ struct AccountsView: View {
             .navigationTitle("帳戶")
             .toolbar { Button("新增帳戶", systemImage: "plus") { adding = true } }
             .sheet(isPresented: $adding) { AccountForm() }
-            .alert("這個帳戶還有紀錄、股票買賣或週期收支，無法刪除", isPresented: $refused) {
+            .alert("這個帳戶還有紀錄、股票買賣、週期收支或分期，無法刪除", isPresented: $refused) {
                 Button("好", role: .cancel) {}
             }
         }

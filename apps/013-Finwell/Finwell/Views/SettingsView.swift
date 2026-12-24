@@ -17,7 +17,7 @@ struct SettingsView: View {
                 Section("管理") {
                     NavigationLink("類別") { CategoriesView() }
                     NavigationLink("記帳範本") { TemplatesView() }
-                    NavigationLink("週期收支") { SchedulesView() }
+                    NavigationLink("週期與分期") { SchedulesView() }
                 }
                 .listRowBackground(Theme.card)
             }
