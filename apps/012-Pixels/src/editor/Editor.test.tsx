@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakePixels, image } from '../test/fakePixels';
 import { Editor } from './Editor';
 
@@ -596,12 +596,31 @@ describe('Editor shortcuts and modifier keys', () => {
     expect([shown().width, shown().height]).toEqual([1754, 1240]);
   });
 
-  it('offers no board menu over an annotation', async () => {
-    await open();
+  it('copies the picture right-clicked, or else the whole board', async () => {
+    const { api } = await open();
+    const items = () => screen.queryAllByRole('menuitem').map((item) => item.textContent);
+    const copied = () => vi.mocked(api.copyImage).mock.lastCall![0];
+    // Board grown to 240 wide, so the board and the capture on it differ in size.
+    press('選取');
+    drag([99, 25], [119, 25]);
+
+    // On the capture: it alone, at its size, and it is selected.
+    fireEvent.contextMenu(shown(), { clientX: 30, clientY: 25 });
+    expect(items()).toEqual(['複製圖片', '調整白板大小…']);
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '複製圖片' })));
+    expect([copied().width, copied().height]).toEqual([200, 100]);
+    expect(shown().dataset.selection).toBe('1');
+
+    // On the white past it: the whole board.
+    fireEvent.contextMenu(shown(), { clientX: 110, clientY: 25 });
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '複製整個白板' })));
+    expect([copied().width, copied().height]).toEqual([240, 100]);
+
+    // On a mark: the whole board too, and the board's size stays out of the menu.
     press('直線');
     drag([20, 10], [80, 10]);
     fireEvent.contextMenu(shown(), { clientX: 50, clientY: 10 });
-    expect(screen.queryByRole('menuitem')).toBeNull();
+    expect(items()).toEqual(['複製整個白板']);
   });
 
   it('lets go of the selection on a press beside the picture, then grabs the edge from outside', async () => {

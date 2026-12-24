@@ -332,6 +332,17 @@ export function composite(document: AnnotationDocument): PixelImage {
   return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
 
+/** One annotation alone, at the size it has on the board, transparent around it. */
+export function pictureOf(annotation: Annotation): PixelImage {
+  const box = shapeOf(annotation).bounds(annotation);
+  const width = Math.max(1, Math.round(box.right - box.left));
+  const height = Math.max(1, Math.round(box.bottom - box.top));
+  const context = createContext(width, height);
+  const moved = { ...shapeOf(annotation).translate(annotation, -box.left, -box.top), id: annotation.id };
+  shapeOf(moved).draw(context, moved, 0);
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+
 /** The board's size in pixels. */
 export function sizeOf(document: AnnotationDocument) {
   const { left, top, right, bottom } = frameOf(document);

@@ -198,5 +198,7 @@
   "align.middle": "Align middles",
   "align.bottom": "Align bottom",
   "align.spaceAcross": "Distribute horizontally",
-  "align.spaceDown": "Distribute vertically"
+  "align.spaceDown": "Distribute vertically",
+  "board.copyPicture": "Copy picture",
+  "board.copyBoard": "Copy whole board"
 }

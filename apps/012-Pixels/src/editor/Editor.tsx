@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  composite,
   createBoard,
   isSaved,
+  pictureOf,
+  type Annotation,
   type AnnotationDocument,
   type Point,
 } from '../annotation/document';
@@ -54,7 +57,13 @@ export function Editor({ api, decode = decodeImage }: Props) {
   const [showSettings, setShowSettings] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   /** Where the board's menu was opened, by a right click where nothing is. */
-  const [boardMenu, setBoardMenu] = useState<{ left: number; top: number } | null>(null);
+  const [boardMenu, setBoardMenu] = useState<{
+    left: number;
+    top: number;
+    /** What 複製 copies: the picture right-clicked, else the whole board. */
+    picture?: Annotation;
+    overMark: boolean;
+  } | null>(null);
   const [sizingBoard, setSizingBoard] = useState(false);
   const preferences = useSettings(api);
   const { settings, update } = preferences;
@@ -67,7 +76,8 @@ export function Editor({ api, decode = decodeImage }: Props) {
     write: (id, next) => setTabs((now) => updateTab(now, id, () => next)),
     keys: !(confirming || showSettings || showPalette || sizingBoard),
     remember: (style) => update({ style }),
-    onBoardMenu: ({ clientX, clientY }) => setBoardMenu({ left: clientX, top: clientY }),
+    onBoardMenu: ({ clientX, clientY, picture, overMark }) =>
+      setBoardMenu({ left: clientX, top: clientY, picture, overMark }),
   });
 
   const { stage, zoom, canvasStyle } = useZoom(tab?.id, boardSize);
@@ -308,17 +318,32 @@ export function Editor({ api, decode = decodeImage }: Props) {
         )}
       </div>
       {boardMenu && (
-        <div className="context-menu" role="menu" style={boardMenu}>
+        <div className="context-menu" role="menu" style={{ left: boardMenu.left, top: boardMenu.top }}>
           <button
             type="button"
             role="menuitem"
             onClick={() => {
+              const { picture } = boardMenu;
               setBoardMenu(null);
-              setSizingBoard(true);
+              if (!current) return;
+              // Like Cmd+C, but of the one picture when one was right-clicked.
+              void api.copyImage(picture ? pictureOf(picture) : composite(current)).catch(() => {});
             }}
           >
-            {t('board.menu')}
+            {t(boardMenu.picture ? 'board.copyPicture' : 'board.copyBoard')}
           </button>
+          {!boardMenu.overMark && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setBoardMenu(null);
+                setSizingBoard(true);
+              }}
+            >
+              {t('board.menu')}
+            </button>
+          )}
         </div>
       )}
       {sizingBoard && boardSize && (

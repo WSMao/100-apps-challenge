@@ -214,7 +214,11 @@ interface Options {
   /** Whether Esc goes back to selecting; the whiteboard keeps Esc for closing. */
   escapeSelects?: boolean;
   /** A right click on the board where nothing is, to offer the board's own menu. */
-  onBoardMenu?(at: { clientX: number; clientY: number }): void;
+  /**
+   * A right click on the board: `picture` is the picture under the pointer, now selected,
+   * and `overMark` says a mark lies there.
+   */
+  onBoardMenu?(at: { clientX: number; clientY: number; picture?: Annotation; overMark: boolean }): void;
 }
 
 export function useAnnotating({
@@ -656,10 +660,14 @@ export function useAnnotating({
         event.preventDefault();
         if (!current || !onBoardMenu) return;
         const view = viewOf(event.currentTarget, origin);
-        // Pictures are what the board holds: only a mark over them keeps the menu away.
-        const mark = (a: Annotation) => a.kind !== 'image';
-        if (annotationAt(current, view.toImage(event), REACH / view.scale, mark)) return;
-        onBoardMenu({ clientX: event.clientX, clientY: event.clientY });
+        const point = view.toImage(event);
+        const reach = REACH / view.scale;
+        const top = annotationAt(current, point, reach);
+        const picture = top?.kind === 'image' ? top : undefined;
+        if (picture) setSelectedId(picture.id);
+        // Pictures are what the board holds: only a mark there keeps its size out of the menu.
+        const overMark = !!annotationAt(current, point, reach, (a) => a.kind !== 'image');
+        onBoardMenu({ clientX: event.clientX, clientY: event.clientY, picture, overMark });
       },
       onPointerCancel: () => {
         setDrag(null);

@@ -198,5 +198,7 @@
   "align.middle": "垂直置中",
   "align.bottom": "靠下對齊",
   "align.spaceAcross": "水平均分",
-  "align.spaceDown": "垂直均分"
+  "align.spaceDown": "垂直均分",
+  "board.copyPicture": "複製圖片",
+  "board.copyBoard": "複製整個白板"
 }
