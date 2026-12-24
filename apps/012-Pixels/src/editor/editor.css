@@ -288,3 +288,10 @@ body {
 .split-menu kbd {
   color: var(--text-muted);
 }
+
+/* Zoomed in, the picture scrolls inside the stage; the toolbars stay as they are. */
+.editor-stage.zoomed {
+  align-items: safe center;
+  justify-content: safe center;
+  overflow: auto;
+}

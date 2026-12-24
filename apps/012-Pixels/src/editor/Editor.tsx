@@ -28,6 +28,7 @@ import {
   updateTab,
 } from './tabs';
 import { Toolbar } from './Toolbar';
+import { useZoom } from './useZoom';
 import { Icon } from '../ui/icons';
 import { useAnnotating } from './useAnnotating';
 import { useImport } from './useImport';
@@ -43,6 +44,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
   const [tabs, setTabs] = useState(NO_TABS);
   const tab = activeTab(tabs);
   const current = tab?.document ?? null;
+  const { stage, zoom, canvasStyle } = useZoom(tab?.id);
   const [confirming, setConfirming] = useState<{ close: number } | 'quit' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [importFailure, setImportFailure] = useState<Message | null>(null);
@@ -237,7 +239,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
           onCancel={() => setConfirming(null)}
         />
       )}
-      <div className="editor-stage">
+      <div className={zoom === 1 ? 'editor-stage' : 'editor-stage zoomed'} ref={stage}>
         {failure && (
           <p className="banner" role="alert">
             {t('editor.captureFailed', { reason: failure })}
@@ -253,7 +255,11 @@ export function Editor({ api, decode = decodeImage }: Props) {
         )}
         {current ? (
           <>
-            <canvas {...canvas} aria-label={t('editor.canvas')} />
+            <canvas
+              {...canvas}
+              style={{ ...canvas.style, ...canvasStyle() }}
+              aria-label={t('editor.canvas')}
+            />
             {textBox}
           </>
         ) : (

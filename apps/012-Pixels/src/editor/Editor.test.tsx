@@ -554,6 +554,32 @@ describe('Editor shortcuts and modifier keys', () => {
   });
 });
 
+describe('Editor zoom', () => {
+  it('zooms the picture on screen with the wheel, leaving the picture and the toolbars alone', async () => {
+    const { api, inbox } = fakePixels();
+    inbox.push(image(200, 100));
+    await act(async () => void render(<Editor api={api} />));
+    const stage = shown().parentElement!;
+    const toolbar = screen.getByRole('toolbar', { name: '標註工具' });
+    const toolbarBefore = toolbar.outerHTML;
+
+    fireEvent.wheel(stage, { deltaY: -200, clientX: 10, clientY: 10 });
+    const width = parseFloat(shown().style.width);
+    expect(width).toBeGreaterThan(200);
+    expect(stage.classList.contains('zoomed')).toBe(true);
+    expect([shown().width, shown().height]).toEqual([200, 100]);
+    expect(toolbar.outerHTML).toBe(toolbarBefore);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '復原' }).disabled).toBe(true);
+
+    fireEvent.wheel(stage, { deltaY: 200, clientX: 10, clientY: 10 });
+    fireEvent.wheel(stage, { deltaY: 200, clientX: 10, clientY: 10 });
+    expect(parseFloat(shown().style.width)).toBeLessThan(width);
+
+    fireEvent.keyDown(window, { key: '0', metaKey: true });
+    expect(shown().style.width).toBe('');
+  });
+});
+
 describe('Editor redacting and cropping', () => {
   // A 200x100 capture shown at half size.
   async function open() {
