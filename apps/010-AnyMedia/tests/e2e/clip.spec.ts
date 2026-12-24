@@ -59,7 +59,7 @@ async function lookUp(page: Page, title: string, formats: object[], duration: nu
   });
   await page.goto(service.url);
   await page.getByLabel('影片網址').fill('https://videos.test/watch');
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
   await clipSection(page).click();
 }
 
@@ -285,9 +285,9 @@ test('the clip controls start folded and stay the way they were left', async ({ 
   await lookUp(page, 'Remembered', []);
   await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'true');
 
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
   await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'true');
   await clipSection(page).click();
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
   await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'false');
 });

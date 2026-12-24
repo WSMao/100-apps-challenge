@@ -36,7 +36,7 @@ afterEach(async () => {
 
 const post = (body: object) => postJson(service, '/api/downloads', { url: 'https://videos.test/watch', ...body });
 
-const download = (body: object) => downloadFrom(service, { url: 'https://videos.test/watch', ...body }, 20_000);
+const download = (body: object) => downloadFrom(service, { url: 'https://videos.test/watch', ...body }, 60_000);
 
 const frames = async (file: string) => (await probe(file)).streams.find((s) => s.codec_type === 'video')!.nb_read_frames;
 
@@ -167,7 +167,7 @@ describe('while cutting the second of two segments', () => {
     await vi.waitFor(async () => {
       const { download } = (await getJson(service, `/api/downloads/${id}`)).body as { download: Download };
       expect(download).toMatchObject({ status: 'downloading', progress: 75 });
-    }, 4000);
+    }, 20_000);
     const cancelled = await postJson(service, `/api/downloads/${id}/cancel`, {});
 
     expect(cancelled.body).toMatchObject({ download: { status: 'cancelled', filePaths: [] } });

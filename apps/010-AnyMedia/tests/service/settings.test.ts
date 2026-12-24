@@ -36,7 +36,7 @@ const settings = async () => (await getJson(service, '/api/settings')).body;
 
 describe('choosing the output folder', () => {
   it('starts with the configured folder', async () => {
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
   });
 
   it('saves later downloads into the chosen folder', async () => {
@@ -44,7 +44,7 @@ describe('choosing the output folder', () => {
 
     const response = await choose(chosen);
 
-    expect(response).toEqual({ status: 200, body: { settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } } });
+    expect(response).toEqual({ status: 200, body: { settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } } });
     expect((await download(service)).filePath).toBe(path.join(chosen, 'a.mp4'));
   });
 });
@@ -64,7 +64,7 @@ describe('choosing the language of titles', () => {
   });
 
   it('asks for the chosen one, also when a download has to look the video up', async () => {
-    expect(await chooseLanguage('ja')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'ja', fileName: plainFileName } } });
+    expect(await chooseLanguage('ja')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'ja', fileName: plainFileName, defaultHeight: 1080 } } });
 
     await download(service);
 
@@ -78,7 +78,7 @@ describe('choosing the language of titles', () => {
     await choose(chosen);
     await chooseLanguage('en');
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'en', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'en', fileName: plainFileName, defaultHeight: 1080 } });
   });
 
   it('keeps the folder saved before there was a language to choose', async () => {
@@ -86,12 +86,12 @@ describe('choosing the language of titles', () => {
     await mkdir(dataDir, { recursive: true });
     await writeFile(path.join(dataDir, 'settings.json'), JSON.stringify({ outputDir: chosen }));
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
   });
 
   it.each([null, 7, '', 'xx', 'en\r\nCookie: x'])('refuses %j', async (language) => {
     expect(await chooseLanguage(language)).toMatchObject({ status: 400, body: { error: { code: 'invalid_language' } } });
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
   });
 });
 
@@ -103,7 +103,7 @@ describe('naming saved files', () => {
     const fileName = { prefix: '旅行-', suffix: '_備份', date: true };
     const before = today();
 
-    expect(await chooseName(fileName)).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName } } });
+    expect(await chooseName(fileName)).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName, defaultHeight: 1080 } } });
 
     const { filePath } = await download(service);
     expect([before, today()].map((day) => path.join(outputDir, `${day} 旅行-a_備份.mp4`))).toContain(filePath);
@@ -117,7 +117,7 @@ describe('naming saved files', () => {
     await service.close();
     service = await start();
 
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'ja', fileName } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'ja', fileName, defaultHeight: 1080 } });
   });
 
   it.each([
@@ -131,7 +131,25 @@ describe('naming saved files', () => {
     { prefix: '', suffix: '', date: 'yes' },
   ])('refuses %j', async (fileName) => {
     expect(await chooseName(fileName)).toMatchObject({ status: 400, body: { error: { code: 'invalid_file_name' } } });
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
+  });
+});
+
+describe('choosing the default quality', () => {
+  it.each([null, 720])('keeps %j after a restart', async (defaultHeight) => {
+    expect(await postJson(service, '/api/settings', { defaultHeight })).toMatchObject({ status: 200, body: { settings: { defaultHeight } } });
+
+    await service.close();
+    service = await start();
+
+    expect(await settings()).toMatchObject({ settings: { outputDir, defaultHeight } });
+  });
+
+  it.each([0, 1081, '1080', {}])('refuses %j', async (defaultHeight) => {
+    const response = await postJson(service, '/api/settings', { defaultHeight });
+
+    expect(response).toMatchObject({ status: 400, body: { error: { code: 'invalid_quality' } } });
+    expect(await settings()).toMatchObject({ settings: { defaultHeight: 1080 } });
   });
 });
 
@@ -143,7 +161,7 @@ describe('after the app is restarted', () => {
     await service.close();
     service = await start();
 
-    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
     expect((await download(service)).filePath).toBe(path.join(chosen, 'a.mp4'));
   });
 });
@@ -152,7 +170,7 @@ describe('a folder that cannot be used', () => {
   const refused = async (folder: unknown) => {
     const response = await choose(folder);
     expect(response).toMatchObject({ status: 400, body: { error: { code: 'invalid_output_dir' } } });
-    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
   };
 
   it.each([undefined, null, 7, '', '   ', 'videos', './videos', '../videos', '~someone/videos', '/tmp/a\0b'])(
@@ -186,9 +204,9 @@ describe('accepting a folder', () => {
   it('reads ~ as the home folder and tidies the path', async () => {
     await mkdir(path.join(workDir, 'a'));
 
-    expect((await choose(`${workDir}/a/../b/`)).body).toEqual({ settings: { outputDir: path.join(workDir, 'b'), titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect((await choose(`${workDir}/a/../b/`)).body).toEqual({ settings: { outputDir: path.join(workDir, 'b'), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
     vi.stubEnv('HOME', workDir);
-    expect((await choose('~/c')).body).toEqual({ settings: { outputDir: path.join(workDir, 'c'), titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect((await choose('~/c')).body).toEqual({ settings: { outputDir: path.join(workDir, 'c'), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
     vi.unstubAllEnvs();
   });
 });

@@ -6,7 +6,7 @@ import { previewOf } from './preview.ts';
 import { dumpVideo, type YtDlpDump, type YtDlpSettings } from './ytDlp.ts';
 
 function qualitiesOf(formats: NonNullable<YtDlpDump['formats']>): Quality[] {
-  const heights = formats.filter((f) => f.vcodec !== 'none' && f.height).map((f) => f.height as number);
+  const heights = formats.filter((f) => f.vcodec !== 'none' && f.height).map((f) => Math.min(f.height!, f.width ?? Infinity));
   return [...new Set(heights)].sort((a, b) => b - a).map((height) => ({ height }));
 }
 
@@ -45,8 +45,14 @@ const lookupStaysFreshMs = 10 * 60_000;
 /** The last video the page looked up, so that downloading it does not ask the site again. */
 export function createLatestLookup() {
   let latest: { url: string; dump: YtDlpDump; at: number } | null = null;
+  let known: { url: string; title: string | null } | null = null;
   return {
-    keep: (url: string, dump: YtDlpDump) => void (latest = { url, dump, at: Date.now() }),
+    keep(url: string, dump: YtDlpDump): void {
+      latest = { url, dump, at: Date.now() };
+      known = { url, title: dump.title || null };
+    },
+    /** Still known after the details have been handed out. */
+    titleOf: (url: string) => (known?.url === url ? known.title : null),
     /** Handed out once: a retry, or a second download, starts from what the site says then. */
     take(url: string): YtDlpDump | null {
       if (latest?.url !== url) return null;

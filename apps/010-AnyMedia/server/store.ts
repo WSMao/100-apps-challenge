@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { HistoryItem, Settings } from '../shared/api.ts';
 import { isFileNameStyle } from '../shared/fileName.ts';
+import { isDefaultHeight } from '../shared/quality.ts';
 import { isTitleLanguage } from '../shared/titleLanguage.ts';
 import { ServiceError } from './errors.ts';
 
@@ -82,6 +83,7 @@ export function createStore(dataDir: string | undefined, defaults: Settings) {
     outputDir: saved.outputDir,
     titleLanguage: isTitleLanguage(saved.titleLanguage) ? saved.titleLanguage : defaults.titleLanguage,
     fileName: isFileNameStyle(saved.fileName) ? saved.fileName : defaults.fileName,
+    defaultHeight: isDefaultHeight(saved.defaultHeight) ? saved.defaultHeight : defaults.defaultHeight,
   });
   const history = jsonFile<HistoryItem[]>(dataDir, 'history.json', [], isHistory);
   return {

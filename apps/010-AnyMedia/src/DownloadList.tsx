@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Download, HistoryItem } from '../shared/api.ts';
+import { qualityName } from '../shared/quality.ts';
 import { fetchHistory } from './api.ts';
 import { cancel, isActive, retry } from './downloadQueue.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
@@ -10,16 +11,22 @@ const row = 'space-y-1 py-3 first:pt-0 last:pb-0';
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
-/** Where a finished download went, where it came from, and when. */
-function Saved({ filePaths, url, savedAt }: { filePaths: string[]; url: string; savedAt?: string }) {
+/** The title leads to the page the video came from. */
+function Title({ title, url }: { title: string | null; url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" title={url} className="font-medium break-all hover:text-sky-400 hover:underline">
+      {title || url}
+    </a>
+  );
+}
+
+/** Where a finished download went, and when. */
+function Saved({ filePaths, savedAt }: { filePaths: string[]; savedAt?: string }) {
   return (
     <div className="space-y-1 text-sm break-all">
       {filePaths.map((filePath) => (
         <p key={filePath}>已儲存：{filePath}</p>
       ))}
-      <a href={url} target="_blank" rel="noreferrer" className="text-sky-400 underline">
-        {url}
-      </a>
       {savedAt && <p className="text-slate-400">{new Date(savedAt).toLocaleString()}</p>}
     </div>
   );
@@ -31,8 +38,8 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
     <li className={row}>
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 break-all">
-          <span className="font-medium">{download.title ?? download.url}</span>
-          <span className="ml-2 text-sm text-slate-400">{download.height === null ? '最高畫質' : `${download.height}p`}</span>
+          <Title title={download.title} url={download.url} />
+          <span className="ml-2 text-sm text-slate-400">{qualityName(download.height)}</span>
           {download.segments.map(({ start, end }, index) => (
             // The same times can be listed twice, so only the place in the list tells them apart.
             <span key={index} className="ml-2 text-sm text-slate-400 tabular-nums">
@@ -72,7 +79,7 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
           </p>
         </>
       )}
-      {status === 'completed' && <Saved filePaths={download.filePaths} url={download.url} savedAt={savedAt} />}
+      {status === 'completed' && <Saved filePaths={download.filePaths} savedAt={savedAt} />}
       {status === 'cancelled' && <p className="text-sm text-slate-400">已取消</p>}
       {download.error && <ErrorAlert>{download.error.message}</ErrorAlert>}
     </li>
@@ -121,8 +128,10 @@ export function DownloadList({ downloads, problem }: { downloads: Download[] | n
         ))}
         {earlier.map((item) => (
           <li key={item.id} className={row}>
-            <p className="font-medium break-all">{item.title}</p>
-            <Saved filePaths={[item.filePath]} url={item.url} savedAt={item.savedAt} />
+            <p>
+              <Title title={item.title} url={item.url} />
+            </p>
+            <Saved filePaths={[item.filePath]} savedAt={item.savedAt} />
           </li>
         ))}
       </ul>

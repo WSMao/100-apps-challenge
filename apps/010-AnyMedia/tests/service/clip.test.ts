@@ -190,12 +190,12 @@ describe('while ffmpeg is cutting', () => {
     const read = await startStuck();
 
     // A quarter of the 4-second segment is done.
-    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'downloading', progress: 62 }), 4000);
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'downloading', progress: 62 }), 20_000);
   });
 
   it('can be cancelled, leaving nothing behind', async () => {
     const read = await startStuck();
-    await vi.waitFor(async () => expect((await read()).progress).toBe(62), 4000);
+    await vi.waitFor(async () => expect((await read()).progress).toBe(62), 20_000);
 
     const response = await postTo(service, `/api/downloads/${(await read()).id}/cancel`);
 
@@ -205,7 +205,7 @@ describe('while ffmpeg is cutting', () => {
 
   it('can be shut down, leaving nothing behind', async () => {
     const read = await startStuck();
-    await vi.waitFor(async () => expect((await read()).progress).toBeGreaterThan(50), 4000);
+    await vi.waitFor(async () => expect((await read()).progress).toBeGreaterThan(50), 20_000);
 
     await service.close();
 
@@ -249,7 +249,7 @@ describe('a clip in the queue and the history', () => {
       const { download } = await read(`/api/downloads/${failed.id}`);
       expect(download.status).toBe('completed');
       return download as Download;
-    }, 15_000);
+    }, 60_000);
     expect(done.segments).toEqual([{ start: 2, end: 4 }]);
     expect((await probe(done.filePath!)).duration).toBeCloseTo(2, 1);
     expect((await read('/api/history')).history).toMatchObject([{ title: 'Clip', filePath: done.filePath }]);

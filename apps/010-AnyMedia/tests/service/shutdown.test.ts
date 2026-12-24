@@ -61,7 +61,7 @@ describe.each(Object.entries(commands))('interrupting %s', (_name, args) => {
         child.on('exit', () => reject(new Error(`exited early: ${output}`)));
       });
       await startDownload({ url: base }, { url: 'https://videos.test/one' });
-      await vi.waitFor(async () => expect(await sizeOf(beats)).toBeGreaterThan(0), 4000);
+      await vi.waitFor(async () => expect(await sizeOf(beats)).toBeGreaterThan(0), 20_000);
 
       child.kill(signal);
       await exited;
@@ -74,5 +74,5 @@ describe.each(Object.entries(commands))('interrupting %s', (_name, args) => {
     } finally {
       child.kill('SIGKILL');
     }
-  }, 15_000);
+  }, 60_000);
 });

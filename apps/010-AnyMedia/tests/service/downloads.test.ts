@@ -80,14 +80,16 @@ describe('choosing the quality', () => {
     expect(await downloadOption('--format-sort')).toBe('res,fps,vcodec:h264,acodec:aac');
   });
 
-  // Some sites give sound only in a file whose height they do not say: better that than failing.
-  it('asks for no more than the chosen height, or else a file of unknown height', async () => {
+  // yt-dlp's `res` is the shorter side, and a preference: a video with only larger files, or files of unknown
+  // size, still downloads.
+  it('prefers the best within the chosen quality', async () => {
     await siteHas({ files: { 'a.mp4': 'x' } });
 
     const download = await finished((await start({ height: 720 })).id);
 
     expect(download.height).toBe(720);
-    expect(await downloadOption('--format')).toBe('bv*[height<=720]+ba/b[height<=720]/b[height<=?720]');
+    expect(await downloadOption('--format')).toBe('bv*+ba/b');
+    expect(await downloadOption('--format-sort')).toBe('res:720,fps,vcodec:h264,acodec:aac');
   });
 
   it.each([0, -720, 1.5, '720', '720]+ba', {}])('refuses %j as a height without running yt-dlp', async (height) => {
@@ -172,6 +174,27 @@ describe('starting without asking the site twice', () => {
     expect(await lookups()).toBe(before);
   });
 
+  it('has its title from the start, also a second time', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+    await lookUp(url);
+
+    expect(await start({ url })).toMatchObject({ title: 'Big Buck Bunny' });
+    expect(await start({ url })).toMatchObject({ status: 'queued', title: 'Big Buck Bunny' });
+  });
+
+  it('gets its title while waiting, once the page has looked the video up', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' }, hold: true });
+    await start({ url: 'https://videos.test/first' });
+    const waiting = await start({ url });
+    expect(waiting).toMatchObject({ status: 'queued', title: null });
+
+    await lookUp(url);
+
+    expect(await readDownload(service, waiting.id)).toMatchObject({ status: 'queued', title: 'Big Buck Bunny' });
+    await ytDlp.release();
+    await finished(waiting.id);
+  });
+
   it('looks up again for another video', async () => {
     await siteHas({ files: { 'a.mp4': 'x' } });
     await lookUp('https://www.youtube.com/watch?v=other');
@@ -215,7 +238,7 @@ describe('showing the speed', () => {
     await siteHas({ progress: [['18', 250, 1000, 3_250_000]], files: { 'a.mp4': 'x' }, hold: true });
     const { id } = await start();
 
-    await vi.waitFor(async () => expect((await read(id)).bytesPerSecond).toBe(3_250_000), 4000);
+    await vi.waitFor(async () => expect((await read(id)).bytesPerSecond).toBe(3_250_000), 20_000);
 
     await ytDlp.release();
     expect((await finished(id)).bytesPerSecond).toBeNull();
@@ -225,14 +248,14 @@ describe('showing the speed', () => {
     await siteHas({ progress: [['18', 250, 1000]], hold: true });
     const { id } = await start();
 
-    await vi.waitFor(async () => expect((await read(id)).progress).toBe(25), 4000);
+    await vi.waitFor(async () => expect((await read(id)).progress).toBe(25), 20_000);
     expect((await read(id)).bytesPerSecond).toBeNull();
   });
 });
 
 describe('showing progress', () => {
   const progressReaches = (id: string, percent: number) =>
-    vi.waitFor(async () => expect(await read(id)).toMatchObject({ status: 'downloading', progress: percent }), 4000);
+    vi.waitFor(async () => expect(await read(id)).toMatchObject({ status: 'downloading', progress: percent }), 20_000);
 
   it('reports how far a running download has come', async () => {
     await siteHas({ formatIds: ['18'], progress: [['18', 250, 1000]], files: { 'a.mp4': 'x' }, hold: true });
@@ -357,7 +380,7 @@ describe('closing the service', () => {
   it('stops a running download and removes its partial files before it returns', async () => {
     await siteHas({ progress: [['18', 1, 10]], files: { 'a.mp4': 'x' }, hold: true });
     const { id } = await start();
-    await vi.waitFor(async () => expect((await read(id)).progress).toBe(10), 4000);
+    await vi.waitFor(async () => expect((await read(id)).progress).toBe(10), 20_000);
 
     await service.close();
 

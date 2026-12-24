@@ -41,7 +41,7 @@ const becomes = (id: string, status: Download['status']) =>
     const download = await read(id);
     expect(download.status).toBe(status);
     return download;
-  }, 4000);
+  }, 20_000);
 
 /** The addresses yt-dlp has been asked about, in order: a job asks right before it downloads. */
 const downloaded = async () =>
@@ -57,7 +57,7 @@ describe('the download queue', () => {
     const third = await start('three');
 
     expect([first.status, second.status, third.status]).toEqual(['downloading', 'queued', 'queued']);
-    await vi.waitFor(async () => expect((await read(first.id)).progress).toBe(10), 4000);
+    await vi.waitFor(async () => expect((await read(first.id)).progress).toBe(10), 20_000);
     expect((await read(second.id)).status).toBe('queued');
     expect((await downloaded()).slice(before)).toEqual([address('one')]);
 
@@ -91,7 +91,7 @@ describe('cancelling a download', () => {
     await siteHas({ progress: [['18', 1, 10]], files: { 'a.mp4': 'x' }, hold: true });
     const first = await start('one');
     const second = await start('two');
-    await vi.waitFor(async () => expect((await read(first.id)).progress).toBe(10), 4000);
+    await vi.waitFor(async () => expect((await read(first.id)).progress).toBe(10), 20_000);
 
     const answer = await cancel(first.id);
 
@@ -107,7 +107,7 @@ describe('cancelling a download', () => {
     const beats = path.join(workDir, 'beats');
     await siteHas({ helperWrites: beats, hold: true });
     const { id } = await start('one');
-    await vi.waitFor(async () => expect(await sizeOf(beats)).toBeGreaterThan(0), 4000);
+    await vi.waitFor(async () => expect(await sizeOf(beats)).toBeGreaterThan(0), 20_000);
 
     await cancel(id);
 

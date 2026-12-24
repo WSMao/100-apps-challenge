@@ -225,12 +225,17 @@ export function createDownloads(settings: DownloadSettings) {
   }
 
   return {
+    /** Names the jobs that were asked for before their video had been looked up. */
+    nameJobs(url: string, title: string): void {
+      for (const job of jobs.values()) if (job.url === url) job.title ??= title || null;
+    },
     /** The request is as it came from outside, so every part of it is checked. */
     start(request: Partial<Record<keyof NewDownload, unknown>>): Download {
+      const url = webAddress(request.url);
       const job: Download = {
         id: randomUUID(),
-        url: webAddress(request.url),
-        title: null,
+        url,
+        title: settings.latestLookup.titleOf(url),
         height: chosenHeight(request.height),
         segments: chosenSegments(request.segments),
         output: chosenOutput(request.output),

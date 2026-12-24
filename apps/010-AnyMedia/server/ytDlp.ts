@@ -16,7 +16,7 @@ export interface YtDlpDump {
   title?: string;
   thumbnail?: string;
   duration?: number;
-  formats?: { url?: string; protocol?: string; ext?: string; acodec?: string; vcodec?: string; height?: number | null; has_drm?: boolean | string; http_headers?: Record<string, string> }[];
+  formats?: { url?: string; protocol?: string; ext?: string; acodec?: string; vcodec?: string; width?: number | null; height?: number | null; has_drm?: boolean | string; http_headers?: Record<string, string> }[];
 }
 
 // yt-dlp only reports why it failed as text. Order matters: an "Unsupported URL" line repeats
@@ -79,7 +79,6 @@ export async function dumpVideo(
 // Ask for MP4, whatever the site serves: merge separate video and audio into one, or remux.
 const downloadArgs = [
   '--no-playlist', '--no-warnings', '--ignore-config',
-  '--format-sort', 'res,fps,vcodec:h264,acodec:aac',
   '--merge-output-format', 'mp4', '--remux-video', 'mp4',
   // HLS and DASH come in many small pieces. More at once invites sites to throttle or refuse.
   '--concurrent-fragments', '4',
@@ -113,7 +112,7 @@ export interface DownloadRequest {
   /** The video, as looked up before. yt-dlp asks the site again by itself if this no longer works. */
   dump: YtDlpDump;
   titleLanguage: TitleLanguage;
-  /** Tallest frame to accept. Null means no limit. */
+  /** The quality to stay within, as in "1080p". Null means no limit. */
   height: number | null;
   folder: string;
   onProgress: OnDownloadProgress;
@@ -124,14 +123,13 @@ export interface DownloadRequest {
 }
 
 export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleLanguage, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
-  const limit = height === null ? '' : `[height<=${height}]`;
-  // Some sites give sound only in a file whose height they do not say. Better that one than none.
-  const unknownHeight = height === null ? '' : `/b[height<=?${height}]`;
+  // Sorted rather than filtered: yt-dlp measures the shorter side, takes the best within the limit, and still
+  // has an answer when all are larger or the site does not say.
+  const sort = `${height === null ? 'res' : `res:${height}`},fps,vcodec:h264,acodec:aac`;
   const ffmpeg = ffmpegPath === 'ffmpeg' ? [] : ['--ffmpeg-location', ffmpegPath];
   const details = path.join(folder, 'details.json');
   await writeFile(details, JSON.stringify(dump));
-  const format = `bv*${limit}+ba/b${limit}${unknownHeight}`;
-  const args = [...downloadArgs, ...languageArgs(titleLanguage), ...ffmpeg, '--format', format, '--paths', folder, '--load-info-json', details];
+  const args = [...downloadArgs, ...languageArgs(titleLanguage), ...ffmpeg, '--format', 'bv*+ba/b', '--format-sort', sort, '--paths', folder, '--load-info-json', details];
   const { code, stderr } = await runProcess(ytDlpPath, args, {
     signal,
     readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress)),

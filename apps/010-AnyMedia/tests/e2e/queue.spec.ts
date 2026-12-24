@@ -29,12 +29,12 @@ test('queue two videos, keep watching them across lookups, cancel one, retry a f
     ytDlp.respond({ stdout: JSON.stringify({ title, formats: [] }), download });
   const lookUp = async (name: string) => {
     await page.getByLabel('影片網址').fill(`https://videos.test/${name}`);
-    await page.getByRole('button', { name: '讀取影片' }).click();
+    await page.getByLabel('影片網址').press('Enter');
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   };
   const queue = downloadsList(page);
   const first = queue.getByRole('listitem').filter({ hasText: 'First' });
-  const second = queue.getByRole('listitem').filter({ hasText: 'videos.test/Second' });
+  const second = queue.getByRole('listitem').filter({ hasText: 'Second' });
   const download = page.getByRole('button', { name: '下載影片' });
 
   await site('First', { progress: [['18', 400, 1000]], files: { 'First.mp4': 'x' }, hold: true });

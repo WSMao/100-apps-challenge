@@ -50,7 +50,7 @@ async function lookUp(page: Page, dump: object) {
   await ytDlp.respond({ stdout: JSON.stringify({ title: 'Clip', duration: 30, ...dump }) });
   await page.goto(service.url);
   await page.getByLabel('影片網址').fill('https://videos.test/watch');
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
 }
 
 /** Waits until the browser has read the clip's length through the relay. */

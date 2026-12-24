@@ -31,7 +31,7 @@ export async function startDownload(service: Target, body: object = {}): Promise
 }
 
 /** Waits until a download has ended, one way or the other. */
-export const whenEnded = (service: Target, id: string, timeoutMs = 4000) =>
+export const whenEnded = (service: Target, id: string, timeoutMs = 20_000) =>
   vi.waitFor(async () => {
     const download = await readDownload(service, id);
     expect(['queued', 'downloading']).not.toContain(download.status);

@@ -42,7 +42,7 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
 
   await page.goto(service.url);
   await page.getByLabel('影片網址').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
 
   await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Big Buck Bunny' })).toHaveJSProperty('naturalWidth', 1);
@@ -54,7 +54,7 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
   await ytDlp.respond({ stderr: 'ERROR: [youtube] x: This video is DRM protected', exitCode: 1 });
   await page.getByLabel('影片網址').fill('https://www.youtube.com/watch?v=locked');
   // Chromium logs any non-2xx response itself; only that expected line is tolerated from here on.
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
 
   await expect(page.getByRole('alert')).toHaveText('這支影片受 DRM 保護，無法下載。');
   await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeHidden();

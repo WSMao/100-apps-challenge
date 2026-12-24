@@ -1,21 +1,34 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
-import { typedSegmentList } from '../shared/clip.ts';
+import { typedSegmentList, type Segment } from '../shared/clip.ts';
 import { ClipFields, emptyDraft } from './ClipFields.tsx';
 import { ClipOptions, type ClipChoices } from './ClipOptions.tsx';
 import { ClipSection } from './ClipSection.tsx';
-import { DownloadPanel } from './DownloadPanel.tsx';
 import { formatDuration, formatTime } from './formatDuration.ts';
 import type { PlayerHandle } from './preview/player.ts';
 import { Preview } from './preview/Preview.tsx';
 import { Timeline } from './Timeline.tsx';
 
-export function VideoCard({ video }: { video: VideoInfo }) {
+/** Which parts of the video to download, and how. */
+export interface Clip {
+  /** Empty for the whole video. Null while the times cannot be downloaded. */
+  segments: Segment[] | null;
+  choices: ClipChoices;
+}
+
+export const wholeVideo: Clip = { segments: [], choices: { output: 'merged', cutMode: 'precise' } };
+
+export function VideoCard({ video, onClipChange }: { video: VideoInfo; onClipChange(clip: Clip): void }) {
   const player = useRef<PlayerHandle>(null);
   const [drafts, setDrafts] = useState(() => [emptyDraft(1)]);
   const [activeId, setActiveId] = useState(1);
-  const [choices, setChoices] = useState<ClipChoices>({ output: 'merged', cutMode: 'precise' });
+  const [choices, setChoices] = useState(wholeVideo.choices);
   const typed = typedSegmentList(drafts, video.durationSeconds);
+
+  useEffect(() => {
+    onClipChange({ segments: typedSegmentList(drafts, video.durationSeconds).segments ?? null, choices });
+  }, [drafts, choices, video.durationSeconds, onClipChange]);
+
   const [time, setTime] = useState(0);
   const [playerLength, setPlayerLength] = useState(0);
   // The site does not always say how long the video is; then the player's word is taken.
@@ -71,7 +84,6 @@ export function VideoCard({ video }: { video: VideoInfo }) {
                 <ClipOptions choices={choices} onChange={setChoices} several={segments !== null && segments.length > 1} />
               )}
             </ClipSection>
-            <DownloadPanel video={video} segments={segments} choices={choices} />
           </div>
         )}
       </Preview>

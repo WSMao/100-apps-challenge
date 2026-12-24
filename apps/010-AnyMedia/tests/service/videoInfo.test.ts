@@ -51,6 +51,15 @@ describe('looking up a video', () => {
   });
 });
 
+it('names the qualities of an upright video by its shorter side, as sites do', async () => {
+  const formats = [[1080, 1920], [720, 1280]].map(([width, height]) => ({ vcodec: 'avc1', width, height }));
+  await ytDlp.respond({ stdout: JSON.stringify({ title: 'x', formats }) });
+
+  const response = await lookUp('https://videos.test/upright');
+
+  expect(await response.json()).toMatchObject({ video: { qualities: [{ height: 1080 }, { height: 720 }] } });
+});
+
 describe('saying why a video cannot be fetched', () => {
   const failWith = (stderr: string) => ytDlp.respond({ stderr, exitCode: 1 });
   const reasonFor = async (url = 'https://www.youtube.com/watch?v=x') => {

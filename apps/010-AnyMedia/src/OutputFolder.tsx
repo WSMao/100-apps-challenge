@@ -28,9 +28,9 @@ export function OutputFolder() {
 
   return (
     <form onSubmit={submit} className="space-y-2">
-      <label className="block text-sm text-slate-400">
+      <label className="block font-semibold">
         輸出資料夾
-        <span className="mt-1 flex gap-2">
+        <span className="mt-2 flex gap-2 font-normal">
           <input
             type="text"
             value={folder}
@@ -38,7 +38,7 @@ export function OutputFolder() {
               setFolder(event.target.value);
               setSaved(false);
             }}
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-base text-slate-100"
+            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100"
           />
           <button
             type="submit"

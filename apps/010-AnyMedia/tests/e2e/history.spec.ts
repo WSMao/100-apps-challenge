@@ -40,12 +40,13 @@ test('choose the folder, download, and find both again after a restart', async (
   const chosen = path.join(workDir, 'chosen');
   const url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
   const folder = page.getByLabel('輸出資料夾');
+  const openSettings = page.getByRole('banner').getByRole('button', { name: '設定' });
   const openHistory = downloadsButton(page);
   const history = downloadsList(page);
 
   const lookUp = async () => {
     await page.getByLabel('影片網址').fill(url);
-    await page.getByRole('button', { name: '讀取影片' }).click();
+    await page.getByLabel('影片網址').press('Enter');
   };
 
   await page.goto(service.url);
@@ -54,17 +55,19 @@ test('choose the folder, download, and find both again after a restart', async (
   await page.keyboard.press('Escape');
   await expect(history).toBeHidden();
 
-  await lookUp();
+  await openSettings.click();
   await expect(folder).toHaveValue(path.join(workDir, 'videos'));
   await folder.fill(chosen);
   await page.getByRole('button', { name: '儲存資料夾' }).click();
   await expect(page.getByText('資料夾已更新')).toBeVisible();
+  await lookUp();
+  await expect(folder).toBeHidden();
   await page.getByRole('button', { name: '下載影片' }).click();
   // Even when opened before the file is saved: it shows up by itself.
   await openHistory.click();
   await expect(history).toContainText(path.join(chosen, 'Big Buck Bunny.mp4'));
   // Listed once, though both the queue and the history know it.
-  await expect(history.getByRole('link', { name: url })).toHaveCount(1);
+  await expect(history.getByRole('link', { name: 'Big Buck Bunny' })).toHaveCount(1);
   await expect(history.getByRole('listitem')).toHaveCount(1);
 
   await service.close();
@@ -74,10 +77,12 @@ test('choose the folder, download, and find both again after a restart', async (
   await openHistory.click();
   await expect(history).toContainText('Big Buck Bunny');
   await expect(history).toContainText(path.join(chosen, 'Big Buck Bunny.mp4'));
-  await expect(history.getByRole('link', { name: url })).toHaveAttribute('href', url);
+  await expect(history.getByRole('link', { name: 'Big Buck Bunny' })).toHaveAttribute('href', url);
   expect(consoleErrors).toEqual([]);
 
-  await lookUp();
+  // The address is behind the title, not written out as well.
+  await expect(history).not.toContainText(url);
+  await openSettings.click();
   await expect(history).toBeHidden();
   await expect(folder).toHaveValue(chosen);
   await folder.fill('relative/folder');

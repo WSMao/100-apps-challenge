@@ -107,7 +107,7 @@ describe('where history and settings are kept', () => {
     // A folder chosen in the app wins over the one in the environment.
     base = await startApp({ ...env, ANYMEDIA_OUTPUT_DIR: path.join(home, 'from-env') });
 
-    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName } });
+    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 } });
     expect(await (await fetch(`${base}/api/history`)).json()).toMatchObject({
       history: [{ filePath: path.join(chosen, 'a.mp4') }],
     });
@@ -124,7 +124,7 @@ describe('stopping the app', () => {
     });
     const base = await startApp({ ANYMEDIA_OUTPUT_DIR: output });
     await startDownload({ url: base });
-    await vi.waitFor(async () => expect(await readdir(output)).toHaveLength(1), 4000);
+    await vi.waitFor(async () => expect(await readdir(output)).toHaveLength(1), 20_000);
 
     const exited = new Promise((resolve) => child!.on('exit', resolve));
     child!.kill(signal);

@@ -3,10 +3,7 @@ import { affixProblem, maxAffixLength, styledName, type FileNameStyle } from '..
 import { fetchSettings, saveSettings } from './api.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
 
-const affixes = [
-  ['prefix', '檔名前綴'],
-  ['suffix', '檔名後綴'],
-] as const;
+const affixNames = { prefix: '檔名前綴', suffix: '檔名後綴' };
 
 /** How saved files are named. Each change is saved as it is made. */
 export function FileNameSettings() {
@@ -24,32 +21,37 @@ export function FileNameSettings() {
 
   function change(next: FileNameStyle) {
     setStyle(next);
-    const wrong = affixes.map(([key, label]) => [label, affixProblem(next[key])] as const).find(([, reason]) => reason);
-    setProblem(wrong ? `${wrong[0]}${wrong[1]}` : null);
+    const wrong = (['prefix', 'suffix'] as const).find((key) => affixProblem(next[key]));
+    setProblem(wrong ? `${affixNames[wrong]}${affixProblem(next[wrong])}` : null);
     if (wrong) return;
     saving.current = saving.current
       .then(() => saveSettings({ fileName: next }))
       .catch((error: Error) => setProblem(error.message));
   }
 
+  const affixField = (key: 'prefix' | 'suffix') =>
+    style && (
+      <label className="min-w-0 flex-1 text-slate-400">
+        {affixNames[key]}
+        <input
+          type="text"
+          maxLength={maxAffixLength}
+          value={style[key]}
+          onChange={(event) => change({ ...style, [key]: event.target.value })}
+          className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100"
+        />
+      </label>
+    );
+
   return (
     <fieldset className="space-y-3">
       <legend className="mb-2 font-semibold">儲存的檔名</legend>
       {style && (
         <>
-          <div className="flex flex-wrap gap-3">
-            {affixes.map(([key, label]) => (
-              <label key={key} className="min-w-40 flex-1 text-slate-400">
-                {label}
-                <input
-                  type="text"
-                  maxLength={maxAffixLength}
-                  value={style[key]}
-                  onChange={(event) => change({ ...style, [key]: event.target.value })}
-                  className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100"
-                />
-              </label>
-            ))}
+          <div className="flex items-end gap-2">
+            {affixField('prefix')}
+            <span className="shrink-0 py-2 text-base">影片標題</span>
+            {affixField('suffix')}
           </div>
           <label className="flex w-fit items-center gap-2">
             <input type="checkbox" checked={style.date} onChange={(event) => change({ ...style, date: event.target.checked })} />

@@ -1,10 +1,11 @@
 /** Shapes exchanged between the local service and the interface. */
 import type { CutMode, Segment } from './clip.ts';
 import type { FileNameStyle } from './fileName.ts';
+import type { DefaultHeight } from './quality.ts';
 import type { TitleLanguage } from './titleLanguage.ts';
 
 export interface Quality {
-  /** Frame height in pixels, e.g. 1080. */
+  /** As in "1080p": the shorter side of the frame, so an upright 1080×1920 video is 1080 too. */
   height: number;
 }
 
@@ -21,7 +22,7 @@ export interface VideoInfo {
   title: string;
   thumbnailUrl: string | null;
   durationSeconds: number | null;
-  /** Highest first. Empty when the site does not say how tall its formats are. */
+  /** Highest first. Empty when the site does not say how large its formats are. */
   qualities: Quality[];
   preview: Preview;
 }
@@ -86,6 +87,8 @@ export interface Settings {
   titleLanguage: TitleLanguage;
   /** What is put around the title to name saved files. */
   fileName: FileNameStyle;
+  /** The quality used unless another is picked. Null means the highest available. */
+  defaultHeight: DefaultHeight;
 }
 
 export interface SettingsResponse {

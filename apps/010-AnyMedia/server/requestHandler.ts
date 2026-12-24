@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Download, Settings } from '../shared/api.ts';
 import { isFileNameStyle, plainFileName } from '../shared/fileName.ts';
+import { isDefaultHeight } from '../shared/quality.ts';
 import { isTitleLanguage } from '../shared/titleLanguage.ts';
 import path from 'node:path';
 import { createDownloads } from './downloads.ts';
@@ -48,21 +49,25 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 
 /** The settings a request wants changed: at least one, each of them usable. */
 async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
-  const { outputDir, titleLanguage, fileName } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
+  const { outputDir, titleLanguage, fileName, defaultHeight } = (body ?? {}) as Partial<Record<keyof Settings, unknown>>;
   if (titleLanguage !== undefined && !isTitleLanguage(titleLanguage)) throw new ServiceError('invalid_language');
   if (fileName !== undefined && !isFileNameStyle(fileName)) throw new ServiceError('invalid_file_name');
-  return {
+  if (defaultHeight !== undefined && !isDefaultHeight(defaultHeight)) throw new ServiceError('invalid_quality');
+  const changes: Partial<Settings> = {
     ...(titleLanguage !== undefined && { titleLanguage }),
     ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, suffix: fileName.suffix, date: fileName.date } }),
-    ...((outputDir !== undefined || (titleLanguage === undefined && fileName === undefined)) && { outputDir: await usableFolder(outputDir) }),
+    ...(defaultHeight !== undefined && { defaultHeight }),
   };
+  // Nothing at all is refused the way a missing folder is.
+  if (outputDir !== undefined || Object.keys(changes).length === 0) changes.outputDir = await usableFolder(outputDir);
+  return changes;
 }
 
 export function createRequestHandler(options: RequestHandlerOptions) {
   const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
-  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName });
+  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 });
   const latestLookup = createLatestLookup();
   const downloads = createDownloads({ ...ytDlp, ffmpegPath, store, latestLookup });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -102,7 +107,9 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
       const body = (await readJson(req)) as { url?: unknown } | null;
       const { titleLanguage } = await store.settings();
-      sendJson(res, 200, { video: await lookUpVideo(ytDlp, { relay, latestLookup, titleLanguage }, body?.url) });
+      const video = await lookUpVideo(ytDlp, { relay, latestLookup, titleLanguage }, body?.url);
+      downloads.nameJobs(video.url, video.title);
+      sendJson(res, 200, { video });
     } catch (error) {
       if (error instanceof ServiceError) {
         sendJson(res, error.status, { error: { code: error.code, message: error.message } });

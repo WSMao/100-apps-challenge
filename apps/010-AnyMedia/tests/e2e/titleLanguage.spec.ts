@@ -21,7 +21,7 @@ test('choosing another title language reads the shown video again, and is rememb
   await page.goto(service.url);
   await expect(language.locator('option:checked')).toHaveText('繁體中文');
   await page.getByLabel('影片網址').fill('https://videos.test/watch');
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
   await expect(page.getByRole('heading', { name: '大雄兔' })).toBeVisible();
 
   await ytDlp.respond({ stdout: JSON.stringify({ title: '大きなウサギ' }) });

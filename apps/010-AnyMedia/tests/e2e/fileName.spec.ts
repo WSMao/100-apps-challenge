@@ -44,7 +44,7 @@ test('name saved files with a prefix, a suffix and the date', async ({ page }) =
   await expect(panel.getByRole('checkbox')).toBeChecked();
 
   await page.getByLabel('影片網址').fill('https://videos.test/clip');
-  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByLabel('影片網址').press('Enter');
   await page.getByRole('button', { name: '下載影片' }).click();
   await expect(await openDownloads(page)).toContainText(/\d{4}-\d\d-\d\d 旅行-Clip_備份\.mp4/);
 });
