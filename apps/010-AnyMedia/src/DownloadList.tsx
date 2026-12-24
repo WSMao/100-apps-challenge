@@ -121,7 +121,7 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
 function RemoveButton({ onRemove }: { onRemove(): void }) {
   return (
     <button type="button" title="從清單移除，影片檔案會保留" onClick={onRemove} className={button}>
-      移除
+      移除紀錄
     </button>
   );
 }
@@ -131,7 +131,8 @@ function ClearButton({ onClear }: { onClear(): void }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <div className="flex justify-end">
+      // Away from the buttons of the list, which are on the right.
+      <div className="flex">
         <button type="button" onClick={() => setAsking(true)} className={button}>
           清除全部
         </button>
@@ -139,8 +140,8 @@ function ClearButton({ onClear }: { onClear(): void }) {
     );
   }
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      <p className="mr-auto">清除所有已結束的項目？影片檔案會保留。</p>
+    <div className="flex flex-wrap items-center gap-2">
+      <p>清除所有已結束的項目？影片檔案會保留。</p>
       <button type="button" onClick={() => setAsking(false)} className={button}>
         不要
       </button>
