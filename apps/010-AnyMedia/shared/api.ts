@@ -132,6 +132,8 @@ export type ErrorCode =
   | 'invalid_output_dir'
   | 'invalid_language'
   | 'invalid_file_name'
+  | 'file_missing'
+  | 'open_failed'
   | 'storage_failed';
 
 export interface ErrorResponse {

@@ -80,6 +80,11 @@ test('choose the folder, download, and find both again after a restart', async (
   await expect(history.getByRole('link', { name: 'Big Buck Bunny' })).toHaveAttribute('href', url);
   expect(consoleErrors).toEqual([]);
 
+  // Opening a file that is gone says so.
+  await expect(history.getByRole('button', { name: '開啟檔案位置' })).toBeVisible();
+  await rm(path.join(chosen, 'Big Buck Bunny.mp4'));
+  await history.getByRole('button', { name: path.join(chosen, 'Big Buck Bunny.mp4') }).click();
+  await expect(history.getByRole('alert')).toContainText('找不到這個檔案');
   // The address is behind the title, not written out as well.
   await expect(history).not.toContainText(url);
   await history.getByRole('button', { name: '移除' }).click();

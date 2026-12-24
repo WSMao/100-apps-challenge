@@ -13,6 +13,8 @@ export interface ServiceOptions {
   /** Where history and settings are kept. Without it they last only as long as the service. */
   dataDir?: string;
   relayAllowsAddress?: (address: string) => boolean;
+  /** The command that opens files. macOS's `open`, unless a test says otherwise. */
+  openerPath?: string;
 }
 
 export interface RunningService {
@@ -30,6 +32,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Runnin
     relayAllowsAddress: options.relayAllowsAddress,
     outputDir: options.outputDir ?? defaultOutputDir,
     dataDir: options.dataDir,
+    openerPath: options.openerPath,
   });
   const server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));

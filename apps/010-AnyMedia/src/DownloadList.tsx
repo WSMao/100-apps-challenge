@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Download, HistoryItem } from '../shared/api.ts';
 import { qualityName } from '../shared/quality.ts';
-import { fetchHistory, removeHistoryItem } from './api.ts';
+import { fetchHistory, openFile, removeHistoryItem } from './api.ts';
 import { cancel, clear, isActive, remove, retry } from './downloadQueue.ts';
 import { ErrorAlert } from './ErrorAlert.tsx';
 import { formatTime } from './formatDuration.ts';
@@ -20,12 +20,43 @@ function Title({ title, url }: { title: string | null; url: string }) {
   );
 }
 
+/** A saved file: its path opens it, the button shows it in Finder. */
+function SavedFile({ filePath }: { filePath: string }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const open = (inFolder: boolean) =>
+    openFile(filePath, inFolder).then(
+      () => setProblem(null),
+      (error: Error) => setProblem(error.message),
+    );
+  return (
+    <>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <p className="min-w-0 flex-1 basis-60 break-all">
+          已儲存：
+          <button
+            type="button"
+            title="開啟影片"
+            onClick={() => void open(false)}
+            className="inline cursor-pointer text-left break-all text-sky-400 hover:underline"
+          >
+            {filePath}
+          </button>
+        </p>
+        <button type="button" onClick={() => void open(true)} className={button}>
+          開啟檔案位置
+        </button>
+      </div>
+      {problem && <ErrorAlert>{problem}</ErrorAlert>}
+    </>
+  );
+}
+
 /** Where a finished download went, and when. */
 function Saved({ filePaths, savedAt }: { filePaths: string[]; savedAt?: string }) {
   return (
-    <div className="space-y-1 text-sm break-all">
+    <div className="space-y-1 text-sm">
       {filePaths.map((filePath) => (
-        <p key={filePath}>已儲存：{filePath}</p>
+        <SavedFile key={filePath} filePath={filePath} />
       ))}
       {savedAt && <p className="text-slate-400">{new Date(savedAt).toLocaleString()}</p>}
     </div>

@@ -291,3 +291,29 @@ test('the clip controls start folded and stay the way they were left', async ({ 
   await page.getByLabel('影片網址').press('Enter');
   await expect(clipSection(page)).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('take seconds off the start and the end', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, 'Trimmed', []);
+  const [head, tail] = [page.getByLabel('去頭'), page.getByLabel('去尾')];
+
+  await head.fill('20');
+  await tail.fill('15');
+  await expect(page.getByRole('alert')).toHaveText('去掉的秒數超過影片長度。');
+  await expect(page.getByRole('button', { name: '下載片段' })).toBeDisabled();
+  await tail.fill('7.5');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByLabel('起點時間')).toHaveValue('0:20');
+  await expect(page.getByLabel('終點時間')).toHaveValue('0:22.5');
+
+  await page.getByRole('button', { name: '新增片段' }).click();
+  await expect(head).toBeDisabled();
+  await row(page, 2).getByRole('button', { name: '刪除' }).click();
+  // Changing the times by hand starts the seconds afresh.
+  await expect(head).toHaveValue('');
+
+  await head.fill('26');
+  await page.getByRole('button', { name: '下載片段' }).click();
+  expect((await probe(await savedFile(page, 'Trimmed'))).duration).toBeCloseTo(4, 1);
+  expect(errors).toEqual([]);
+});

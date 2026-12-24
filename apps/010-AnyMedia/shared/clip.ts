@@ -46,6 +46,17 @@ export function typedSegments(startText: string, endText: string, durationSecond
   return problem ? { problem } : { segments: [{ start, end }] };
 }
 
+export type Trim = { segment: Segment | null; problem?: never } | { problem: string; segment?: never };
+
+/** What is left after taking the given seconds off the start and the end. Null when nothing is taken off. */
+export function trimmed(headText: string, tailText: string, durationSeconds: number): Trim {
+  const [head, tail] = [headText, tailText].map((text) => (text.trim() === '' ? 0 : parseTime(text)));
+  if (head == null || tail == null) return { problem: '請輸入秒數，例如 10 或 2.5。' };
+  if (head === 0 && tail === 0) return { segment: null };
+  if (head + tail >= durationSeconds) return { problem: '去掉的秒數超過影片長度。' };
+  return { segment: { start: head, end: durationSeconds - tail } };
+}
+
 export type TypedList = { segments: Segment[]; problems?: never } | { problems: (string | undefined)[]; segments?: never };
 
 /**

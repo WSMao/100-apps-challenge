@@ -64,6 +64,11 @@ export async function removeHistoryItem(id: string): Promise<HistoryItem[]> {
   return (await call<HistoryResponse>(`/api/history/${id}/remove`, {})).history;
 }
 
+/** Opens a saved file, or shows it in Finder. */
+export async function openFile(filePath: string, inFolder: boolean): Promise<void> {
+  await call<object>('/api/files/open', { filePath, inFolder });
+}
+
 export async function fetchSettings(): Promise<Settings> {
   return (await call<SettingsResponse>('/api/settings')).settings;
 }

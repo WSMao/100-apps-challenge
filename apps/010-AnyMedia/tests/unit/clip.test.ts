@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTime, segmentProblem, typedSegmentList, typedSegments } from '../../shared/clip.ts';
+import { parseTime, segmentProblem, typedSegmentList, typedSegments, trimmed } from '../../shared/clip.ts';
 import { formatTime } from '../../src/formatDuration.ts';
 
 describe('typing a time', () => {
@@ -106,4 +106,18 @@ describe('turning a list of typed segments into what to download', () => {
       problems: [undefined, expect.stringContaining('終點必須晚於起點'), expect.stringContaining('請輸入起點與終點')],
     });
   });
+});
+
+describe('taking seconds off the start and the end', () => {
+  it.each([
+    ['', '', null],
+    ['0', '', null],
+    ['10', '', { start: 10, end: 100 }],
+    ['', '2.5', { start: 0, end: 97.5 }],
+    ['1:05', '5', { start: 65, end: 95 }],
+  ])('%j and %j leave %j', (head, tail, segment) => expect(trimmed(head, tail, 100)).toEqual({ segment }));
+
+  it.each([['x', ''], ['', '-3'], ['60', '40'], ['200', '']])('refuses %j and %j', (head, tail) =>
+    expect(trimmed(head, tail, 100).problem).toBeTruthy(),
+  );
 });

@@ -10,6 +10,7 @@ import { isOwnRequest } from './localOnly.ts';
 import { createMediaRelay, relayPrefix } from './mediaRelay.ts';
 import { usableFolder } from './outputFolder.ts';
 import { serveStatic } from './staticFiles.ts';
+import { openFile } from './openFile.ts';
 import { createStore } from './store.ts';
 import { checkTools } from './tools.ts';
 import { createLatestLookup, lookUpVideo } from './videoInfo.ts';
@@ -24,6 +25,8 @@ export interface RequestHandlerOptions {
   dataDir?: string;
   /** Which addresses the preview relay may connect to. Public ones only, unless a test says otherwise. */
   relayAllowsAddress?: (address: string) => boolean;
+  /** The command that opens files. */
+  openerPath?: string;
   /** The built interface. Absent when something else (Vite) serves it. */
   staticDir?: string;
 }
@@ -64,7 +67,7 @@ async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
 }
 
 export function createRequestHandler(options: RequestHandlerOptions) {
-  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir } = options;
+  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir, openerPath = '/usr/bin/open' } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
   const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080 });
@@ -98,6 +101,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
           const changes = await checkedSettings(await readJson(req));
           return sendJson(res, 200, { settings: await store.saveSettings(changes) });
         }
+      }
+      if (req.method === 'POST' && req.url === '/api/files/open') {
+        const { filePath, inFolder } = ((await readJson(req)) ?? {}) as { filePath?: unknown; inFolder?: unknown };
+        // Only what was saved from here: nothing else on the computer can be opened this way.
+        const saved = [...downloads.list().flatMap((job) => job.filePaths), ...(await store.history()).map((item) => item.filePath)];
+        if (typeof filePath !== 'string' || !saved.includes(filePath)) throw new ServiceError('file_missing');
+        await openFile(openerPath, filePath, inFolder === true);
+        return sendJson(res, 200, {});
       }
       const removeId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/remove$/)?.[1];
       if (removeId) return sendDownload(res, await downloads.remove(removeId));
