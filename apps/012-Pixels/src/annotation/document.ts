@@ -142,6 +142,28 @@ export function createDocument(base: PixelImage): AnnotationDocument {
   return { base, annotations: [], nextId: 1, past: [], future: [] };
 }
 
+/** How a picture laid on the board is drawn: nothing of it takes a style. */
+const PICTURE_STYLE: Style = { color: '#000000', width: 1, fontSize: 24 };
+
+/**
+ * A white board the size of `picture`, with `picture` on it as the bottom layer: to be
+ * selected, moved and resized like any other. Not an undo step.
+ */
+export function createBoard(picture: PixelImage): AnnotationDocument {
+  const { width, height } = picture;
+  // No pixels of its own: the board is white where no layer is.
+  const base = { width, height, data: new Uint8ClampedArray(0) };
+  const layer: Annotation = {
+    kind: 'image',
+    id: 1,
+    style: PICTURE_STYLE,
+    image: picture,
+    from: { x: 0, y: 0 },
+    to: { x: width, y: height },
+  };
+  return { base, annotations: [layer], nextId: 2, past: [], future: [] };
+}
+
 /** Applies one edit as one undo step. A command that changes nothing returns `document`. */
 export function apply(document: AnnotationDocument, command: Command): AnnotationDocument {
   const next = edit(document, command);
@@ -310,7 +332,7 @@ export function composite(document: AnnotationDocument): PixelImage {
   const context = createContext(size.width, size.height);
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, size.width, size.height);
-  putPixels(context, base, -left, -top);
+  if (base.data.length > 0) putPixels(context, base, -left, -top);
   // Drawn moved to the board's corner, so that a redaction reads the pixels it lies on.
   const annotations = document.annotations.map((a) =>
     left === 0 && top === 0 ? a : { ...shapeOf(a).translate(a, -left, -top), id: a.id },

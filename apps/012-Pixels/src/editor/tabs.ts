@@ -1,7 +1,7 @@
 /** The documents open in the editor, one per tab. Pure logic; each keeps its own history. */
 import {
   apply,
-  createDocument,
+  createBoard,
   imageLayer,
   isSaved,
   markSaved,
@@ -56,7 +56,7 @@ export function importImages(
   if (!tab) return state;
   let document = tab.document;
   for (const image of images) {
-    if (!document) document = createDocument(image);
+    if (!document) document = createBoard(image);
     else {
       const annotation = imageLayer(document, image, style, centre);
       document = apply(document, { type: 'add', annotation });

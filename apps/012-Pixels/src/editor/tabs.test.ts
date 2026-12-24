@@ -73,21 +73,23 @@ describe('blank tabs and imports', () => {
     expect(unsavedCount(state)).toBe(0);
   });
 
-  it('makes a pasted image the base of a blank tab, and a layer after that', () => {
+  it('lays a pasted image on a blank tab as its backdrop, and a layer after that', () => {
     const base = image(40, 40);
     const blank = openBlankTab(NO_TABS);
 
     const state = importImages(blank, 1, [base, image(10, 10)], style);
 
     expect(state.tabs).toHaveLength(1);
-    expect(activeTab(state)!.document!.base).toBe(base);
-    expect(activeTab(state)!.document!.annotations.map((a) => a.kind)).toEqual(['image']);
+    const [backdrop, layer] = activeTab(state)!.document!.annotations;
+    expect(backdrop.kind === 'image' && backdrop.image).toBe(base);
+    expect(layer.kind).toBe('image');
+    expect(activeTab(state)!.document!.base).toMatchObject({ width: 40, height: 40 });
     expect(unsavedCount(state)).toBe(1);
   });
 
   it('opens a tab for the image when there is none, and ignores a tab since closed', () => {
     const state = importImages(NO_TABS, null, [image(10, 10)], style);
-    expect(activeTab(state)!.document!.annotations).toEqual([]);
+    expect(activeTab(state)!.document!.annotations.map((a) => a.kind)).toEqual(['image']);
 
     expect(importImages(state, 99, [image(10, 10)], style)).toBe(state);
   });

@@ -44,6 +44,16 @@ import { ALL_KINDS, COLORS, FONT_SIZES, TOOL_KEYS, WIDTHS, type Tool } from './T
 
 /** How close, in screen pixels, the pointer must be to grab ink, a handle or an edge. */
 const REACH = 8;
+/** Moved less than this many screen pixels, a press and release is a click. */
+const CLICK = 3;
+
+/**
+ * The backdrop is the picture lowest on the board, such as the capture it began with: it
+ * is selected by a click, and moved or resized once selected.
+ */
+function isBackdrop(document: AnnotationDocument, annotation: Annotation) {
+  return annotation.kind === 'image' && document.annotations[0]?.id === annotation.id;
+}
 
 /** How far, in image pixels, a duplicate lands from what it copies. */
 const DUPLICATE_OFFSET = 16;
@@ -53,8 +63,11 @@ type Drag =
   | { kind: 'draw'; from: Point; points: Point[] }
   /** `pressed` is the one pressed on, which a click without moving selects alone. */
   | { kind: 'move'; ids: readonly number[]; pressed: number; from: Point }
-  /** A box dragged out over empty space to select what it touches; `adds` keeps the rest. */
-  | { kind: 'marquee'; from: Point; adds: boolean }
+  /**
+   * A box dragged out over empty space to select what it touches; `adds` keeps the rest.
+   * Begun on the backdrop, `backdrop` is its id, which a click without moving selects.
+   */
+  | { kind: 'marquee'; from: Point; adds: boolean; backdrop?: number }
   /** Dragging copies of `sources` away, with Option held; the sources stay. */
   | { kind: 'copy'; sources: readonly Annotation[]; from: Point }
   | { kind: 'resize'; id: number; handle: string }
@@ -431,8 +444,11 @@ export function useAnnotating({
     if (!current) return null;
     const board = tool === 'select' && selectedIds.length === 0;
     if (tool !== 'crop' && !board) return null;
-    // An annotation at the edge is picked up rather than the board.
-    if (board && annotationAt(current, point, reach, allowed)) return null;
+    // A mark at the edge is picked up rather than the board; a picture, which may well
+    // cover the whole board, is not.
+    if (board && annotationAt(current, point, reach, (a) => allowed(a) && a.kind !== 'image')) {
+      return null;
+    }
     return edgesAt(frameOf(current), point, reach);
   }
 
@@ -464,10 +480,12 @@ export function useAnnotating({
     } else if (tool === 'select') {
       const hit = annotationAt(current, point, reach, allowed);
       const adds = event.metaKey || event.ctrlKey;
-      if (!hit) {
+      // The backdrop is pressed through, unless selected: a drag over it still boxes the marks.
+      const through = hit && isBackdrop(current, hit) && !selectedIds.includes(hit.id);
+      if (!hit || through) {
         // A drag over empty space selects what its box touches.
         if (!adds) setSelectedIds([]);
-        setDrag({ kind: 'marquee', from: point, adds });
+        setDrag({ kind: 'marquee', from: point, adds, backdrop: through ? hit.id : undefined });
         return;
       }
       if (adds) {
@@ -517,7 +535,14 @@ export function useAnnotating({
     setPreview(null);
     setMarquee(null);
     if (drag.kind === 'marquee') {
-      const touched = annotationsIn(current, drag.from, point, allowed).map((a) => a.id);
+      const still = Math.hypot(point.x - drag.from.x, point.y - drag.from.y) * view.scale < CLICK;
+      if (still && drag.backdrop !== undefined) {
+        const id = drag.backdrop;
+        setSelectedIds(drag.adds ? [...new Set([...selectedIds, id])] : [id]);
+        return;
+      }
+      const touched = annotationsIn(current, drag.from, point, (a) => allowed(a) && !isBackdrop(current, a))
+        .map((a) => a.id);
       setSelectedIds(drag.adds ? [...new Set([...selectedIds, ...touched])] : touched);
       return;
     }
@@ -615,6 +640,8 @@ export function useAnnotating({
       style: { cursor: cursor ?? cursorOf(tool) },
       /** How many annotations are selected. */
       'data-selection': selection.length,
+      /** How many of them are marks drawn on the board, leaving the backdrop out. */
+      'data-marks': current ? selection.filter((a) => !isBackdrop(current, a)).length : 0,
       onPointerDown,
       onPointerMove,
       onPointerUp,
@@ -623,7 +650,9 @@ export function useAnnotating({
         event.preventDefault();
         if (!current || !onBoardMenu) return;
         const view = viewOf(event.currentTarget, origin);
-        if (annotationAt(current, view.toImage(event), REACH / view.scale)) return;
+        // Pictures are what the board holds: only a mark over them keeps the menu away.
+        const mark = (a: Annotation) => a.kind !== 'image';
+        if (annotationAt(current, view.toImage(event), REACH / view.scale, mark)) return;
         onBoardMenu({ clientX: event.clientX, clientY: event.clientY });
       },
       onPointerCancel: () => {

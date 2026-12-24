@@ -146,9 +146,9 @@ describe('dropping files', () => {
     await act(async () => void fireEvent.keyDown(window, { key: 'Backspace' }));
     await press('復原');
     dragFrom([90, 90], [90, 90]);
-    expect(shown().dataset.selection).toBe('0');
+    expect(shown().dataset.marks).toBe('0');
     dragFrom([20, 20], [20, 20]);
-    expect(shown().dataset.selection).toBe('1');
+    expect(shown().dataset.marks).toBe('1');
   });
 
   it('keeps the files it can read and names those it cannot', async () => {

@@ -86,7 +86,8 @@ describe('Editor annotating', () => {
   const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
   // Each enabled history button is a step that can be taken.
   const history = () => [!button('復原').disabled, !button('重做').disabled];
-  const selected = () => Number(shown().dataset.selection) > 0;
+  // Whether a mark is selected; a click on empty capture selects the backdrop instead.
+  const selected = () => Number(shown().dataset.marks) > 0;
 
   it.each(['箭頭', '直線', '矩形'])('draws with the %s tool and undoes it', async (tool) => {
     await open();
@@ -302,7 +303,8 @@ describe('Editor shortcuts and modifier keys', () => {
   const press = (name: string) => fireEvent.click(button(name));
   const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
   const pressed = (name: string) => button(name).getAttribute('aria-pressed') === 'true';
-  const selected = () => Number(shown().dataset.selection) > 0;
+  // Whether a mark is selected; a click on empty capture selects the backdrop instead.
+  const selected = () => Number(shown().dataset.marks) > 0;
   /** Clicks at a screen point with the select tool and says whether something is there. */
   const hitAt = (at: [number, number]) => {
     press('選取');
@@ -618,6 +620,27 @@ describe('Editor shortcuts and modifier keys', () => {
     fireEvent.pointerMove(stage, { clientX: 123, clientY: 25, button: 0 });
     fireEvent.pointerUp(stage, { clientX: 123, clientY: 25, button: 0 });
     expect(shown().width).toBe(240);
+  });
+
+  it('selects the capture with a click, then moves and resizes it apart from the board', async () => {
+    await open();
+    press('矩形');
+    drag([60, 30], [80, 40]);
+    press('選取');
+    // Not selected, a drag over the capture boxes the marks and leaves it where it is.
+    drag([55, 25], [90, 45]);
+    expect([shown().dataset.selection, shown().dataset.marks]).toEqual(['1', '1']);
+    // A click on it selects the capture itself.
+    drag([10, 10], [10, 10]);
+    expect([shown().dataset.selection, shown().dataset.marks]).toEqual(['1', '0']);
+    // Selected, it moves: the board keeps its size, white where the capture left.
+    drag([10, 10], [20, 15]);
+    expect([shown().width, shown().height]).toEqual([200, 100]);
+    press('復原');
+    // Its corner handle resizes it: from (200, 100) to (100, 50) in picture pixels.
+    drag([100, 50], [50, 25]);
+    expect([shown().width, shown().height]).toEqual([200, 100]);
+    expect(button('復原').disabled).toBe(false);
   });
 
   it('keeps the picture its size on screen while the board grows', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  createDocument,
+  createBoard,
   isSaved,
   type AnnotationDocument,
   type Point,
@@ -105,7 +105,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
     async function load() {
       // Several images may be waiting, and each gets its own tab.
       for (let image = await api.takeImage(); image; image = await api.takeImage()) {
-        const document = createDocument(image);
+        const document = createBoard(image);
         captured.current = document;
         setTabs((now) => openTab(now, document));
         setFailure(null);
