@@ -100,6 +100,7 @@ export async function createFakeYtDlp(): Promise<FakeYtDlp> {
       return log.split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);
     },
     details: async () => JSON.parse(await readFile(path.join(dir, 'details.json'), 'utf8')) as unknown,
-    remove: () => rm(dir, { recursive: true, force: true }),
+    // A run that nobody waits for any more may still be writing.
+    remove: () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }),
   };
 }

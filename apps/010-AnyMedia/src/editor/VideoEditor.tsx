@@ -10,6 +10,7 @@ import { RadioField } from '../RadioField.tsx';
 import { headOf, segmentsOf, tailOf, totalOf } from './clips.ts';
 import { Shortcuts } from './Shortcuts.tsx';
 import { Timeline } from './Timeline.tsx';
+import { TitleField } from './TitleField.tsx';
 import { maxZoomOf, useEditor } from './useEditor.ts';
 import { useFilm } from './useFilm.ts';
 import { useShortcuts } from './useShortcuts.ts';
@@ -20,6 +21,8 @@ export interface Wanted {
   segments: Segment[];
   output: OutputMode;
   sound: boolean;
+  /** Only when it was changed. */
+  title?: string;
 }
 
 export const wholeVideo: Wanted = { segments: [], output: 'merged', sound: true };
@@ -80,6 +83,7 @@ export function VideoEditor({ video, leap, quality, children, busy, onDownload }
   const [help, setHelp] = useState(false);
   const [output, setOutput] = useState<OutputMode>('merged');
   const [sound, setSound] = useState(true);
+  const [title, setTitle] = useState(video.title);
   /** Typed by hand when nobody knows the length, so that there is no timeline. */
   const [typed, setTyped] = useState({ start: '', end: '' });
   const frame = 1 / (video.fps && video.fps > 0 ? video.fps : 30);
@@ -180,7 +184,8 @@ export function VideoEditor({ video, leap, quality, children, busy, onDownload }
       </section>
       <section aria-label="下載設定" className="flex min-w-0 flex-[1_1_18.5rem] flex-col gap-5">
         <div>
-          <h1 className="text-2xl leading-snug font-bold break-words">{video.title}</h1>
+          {/* Erased, it is the site's own again. */}
+          <TitleField value={title} onChange={(typed) => setTitle(typed || video.title)} />
           <p className="mt-1 text-muted">{known ? `全長 ${formatDuration(length)}，保留 ${kept}` : '全長未知'}</p>
         </div>
         {quality}
@@ -219,7 +224,7 @@ export function VideoEditor({ video, leap, quality, children, busy, onDownload }
         <button
           type="button"
           disabled={busy || problem !== null}
-          onClick={() => onDownload({ segments, output, sound })}
+          onClick={() => onDownload({ segments, output, sound, ...(title !== video.title && { title }) })}
           className="flex h-14.5 items-center justify-center gap-2.5 rounded-xl bg-accent text-lg font-bold text-ground disabled:opacity-50"
         >
           {icons.download}

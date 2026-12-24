@@ -64,7 +64,7 @@ interface Props {
 
 /** The kept parts one after another, on a scale as long as the video. */
 export function Timeline({ editor, length, film }: Props) {
-  const { x, clips, drag, hover, zoom, place } = editor;
+  const { x, clips, drag, hover, zoom, selected } = editor;
   const box = useRef<HTMLDivElement>(null);
   const zoomBefore = useRef(zoom);
   const percent = percentOf(length);
@@ -125,14 +125,24 @@ export function Timeline({ editor, length, film }: Props) {
               return (
                 <li
                   key={index}
+                  aria-current={index === selected}
                   aria-label={`第 ${index + 1} 段：${formatDuration(start)} 到 ${formatDuration(end)}`}
                   className={`absolute top-8 bottom-0 overflow-hidden rounded-[9px] bg-line ${held ? 'z-1 shadow-xl shadow-black/60' : ''}`}
                   style={{ left: percent(held ? lifted.left : startOf(index, clips)), width: `calc(${percent(end - start)} - 2px)` }}
                 >
                   {film && <Strip film={film} start={start} end={end} count={Math.min(mostPictures, Math.round(12 * zoom))} />}
-                  <div
-                    className={`absolute inset-0 rounded-[9px] border-x-12 border-y-4 ${index === place.index ? 'border-accent' : 'border-accent-dim'}`}
-                  />
+                  <div className={`absolute inset-0 rounded-[9px] border-x-14 border-y-4 ${index === selected ? 'border-accent' : 'border-idle'}`} />
+                  {(['left', 'right'] as const).map((side) => (
+                    // As wide as where a press takes hold of the edge.
+                    <span
+                      key={side}
+                      data-testid={`${side}-edge`}
+                      style={{ [side]: 0, width: `min(${reach}px, 33%)` }}
+                      className="absolute inset-y-0 flex cursor-ew-resize items-center justify-center"
+                    >
+                      <span className="h-6 w-[3px] max-w-1/3 rounded-full bg-ground" />
+                    </span>
+                  ))}
                 </li>
               );
             })}

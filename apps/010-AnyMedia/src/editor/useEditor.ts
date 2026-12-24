@@ -28,6 +28,8 @@ interface State {
   /** Where the mouse is while it previews. */
   hover: number | null;
   skim: boolean;
+  /** A clip was clicked, so the one under the white line is selected. */
+  picked: boolean;
   /** How many times normal speed. 0 is stopped, below 0 goes backwards. */
   speed: number;
   zoom: number;
@@ -55,6 +57,7 @@ export function useEditor(length: number, player: { current: PlayerHandle | null
     drag: null,
     hover: null,
     skim: true,
+    picked: false,
     speed: 0,
     zoom: 1,
     note: '滑鼠移到時間軸上就能剪，拖動片段可以換順序。',
@@ -139,11 +142,13 @@ export function useEditor(length: number, player: { current: PlayerHandle | null
     window.clearInterval(timer.current);
     const before = now.current.speed;
     if (speed !== 0 && !player.current) return update({ note: '這支影片無法預覽，不能播放。' });
-    const { clips } = now.current;
+    const { clips, hover } = now.current;
     if (speed !== 0 && clips.length === 0) return;
     // Told to stop before anything is shown, so the player does not wander off meanwhile.
     if (playsItself(before) && !playsItself(speed)) player.current?.pause();
-    const x = speed > 0 && now.current.x >= held(Infinity, clips) - 0.01 ? 0 : now.current.x;
+    // From where the mouse previews, when it does.
+    const from = speed !== 0 && before === 0 && hover !== null ? hover : now.current.x;
+    const x = speed > 0 && from >= held(Infinity, clips) - 0.01 ? 0 : from;
     if (playsItself(speed)) {
       const { index, source } = placeAt(x, clips);
       playing.current = index;
@@ -224,7 +229,8 @@ export function useEditor(length: number, player: { current: PlayerHandle | null
     ...state,
     /** Where the mouse previews, or null. */
     hover: canAim ? state.hover : null,
-    place: placeAt(canAim ? state.hover! : state.x, clips),
+    /** The clip pointed at, else the one that was clicked. Null when there is neither. */
+    selected: canAim || state.picked ? placeAt(canAim ? state.hover! : state.x, clips).index : null,
     cut,
     undo: () => travel('past'),
     redo: () => travel('future'),
@@ -245,10 +251,7 @@ export function useEditor(length: number, player: { current: PlayerHandle | null
       run(0);
       update({ x: nextCut(way, now.current.x, now.current.clips) });
     },
-    toggleSkim() {
-      const { skim } = now.current;
-      update({ skim: !skim, hover: null, note: skim ? '滑過預覽已關閉。' : '滑過預覽已開啟：滑鼠移到時間軸上，畫面會跟著變。' });
-    },
+    toggleSkim: () => update({ skim: !now.current.skim, hover: null }),
     zoomTo: (zoom: number) => update({ zoom: Math.min(maxZoomOf(length), Math.max(1, zoom)) }),
     trim(side: 'head' | 'tail', text: string) {
       if (typing.current?.side !== side) typing.current = { side, from: now.current.clips };
@@ -283,7 +286,8 @@ export function useEditor(length: number, player: { current: PlayerHandle | null
         const kind = into < edge ? 'start' : length - into < edge ? 'end' : 'clip';
         drag = { kind, index, at, into, was: clips, moved: false, to: index, left: from };
       }
-      update({ drag, hover: null, x: held(at, clips) });
+      // The ruler only moves the white line; the empty space after the clips selects nothing.
+      update({ drag, hover: null, x: held(at, clips), picked: part ? drag.kind !== 'head' : now.current.picked });
     },
     /** `slack` is how far the mouse may slip without it being a drag. */
     pull(at: number, slack: number) {

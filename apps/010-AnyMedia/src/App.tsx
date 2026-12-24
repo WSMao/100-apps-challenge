@@ -33,14 +33,19 @@ const isWebAddress = (text: string) => /^https?:\/\/\S+$/i.test(text);
 /** The home folder the way Finder's users write it. */
 const shortPath = (folder: string) => folder.replace(/^\/Users\/[^/]+(?=\/|$)/, '~');
 
+const spinner = (
+  <span aria-hidden="true" className="size-5 shrink-0 animate-spin rounded-full border-3 border-line border-t-accent" />
+);
+
 const bigButton = 'rounded-xl bg-accent font-bold text-ground disabled:opacity-50';
 
 export function App() {
   const [url, setUrl] = useState('');
-  /** The address moves into the header once one has been read, and back when it is emptied. */
+  /** The address moves into the header once a video has been read, and back when it is emptied. */
   const [working, setWorking] = useState(false);
   const [lookup, setLookup] = useState<Lookup>({ state: 'idle' });
   const latest = useRef(0);
+  const field = useRef<HTMLInputElement>(null);
   const [settings, setSettings] = useState<Remembered>({ defaultHeight: 1080, outputDir: '', cutMode: 'precise', leap: defaultLeap });
   /** What was picked for this video. Undefined while the default is good enough. */
   const [picked, setPicked] = useState<number | null>();
@@ -107,9 +112,6 @@ export function App() {
   }
 
   async function lookUp(url: string) {
-    setWorking(true);
-    // The keyboard belongs to the timeline from here on.
-    (document.activeElement as HTMLElement | null)?.blur();
     startOver({ state: 'loading' });
     const asked = latest.current;
     let answer: Lookup;
@@ -119,10 +121,15 @@ export function App() {
       answer = { state: 'failed', reason: (error as Error).message };
     }
     // Another address may have been pasted meanwhile; only the last one counts.
-    if (asked === latest.current) setLookup(answer);
+    if (asked !== latest.current) return;
+    setLookup(answer);
+    if (answer.state !== 'found') return;
+    setWorking(true);
+    // The keyboard belongs to the timeline from here on.
+    (document.activeElement as HTMLElement | null)?.blur();
   }
 
-  /** Does not wait for the video to be read: until then it is the whole video in the default quality. */
+  /** Before the video is read it is the whole one in the default quality, and there is nothing left to edit. */
   async function download(wanted: Wanted) {
     const asked = latest.current;
     setStarting(true);
@@ -130,7 +137,15 @@ export function App() {
     setProblem(null);
     try {
       await enqueue({ url: video?.url ?? url, height, cutMode, ...wanted });
-      if (asked === latest.current) setAdded(qualityName(height));
+      if (asked === latest.current) {
+        if (!video) {
+          startOver({ state: 'idle' });
+          setUrl('');
+          setWorking(false);
+          field.current?.focus();
+        }
+        setAdded(qualityName(height));
+      }
     } catch (error) {
       if (asked === latest.current) setProblem((error as Error).message);
     }
@@ -139,6 +154,7 @@ export function App() {
 
   const address = (className: string) => (
     <input
+      ref={field}
       type="text"
       inputMode="url"
       aria-label="影片網址"
@@ -152,13 +168,14 @@ export function App() {
     />
   );
 
+  const addedNote = added && (
+    <p role="status" className="text-sm text-accent">
+      已加入下載（{added}），點右上角的「下載項目」查看進度。
+    </p>
+  );
   const outcome: ReactNode = (
     <>
-      {added && (
-        <p role="status" className="text-sm text-accent">
-          已加入下載（{added}），點右上角的「下載項目」查看進度。
-        </p>
-      )}
+      {addedNote}
       {problem && <ErrorAlert>{problem}</ErrorAlert>}
     </>
   );
@@ -177,7 +194,17 @@ export function App() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-7 py-3.5">
-        <strong className="text-lg">AnyMedia</strong>
+        <button
+          type="button"
+          title="回到首頁"
+          onClick={() => {
+            edit('');
+            field.current?.focus();
+          }}
+          className="min-h-11 text-lg font-bold"
+        >
+          AnyMedia
+        </button>
         <div className="min-w-0 flex-1 max-sm:order-last max-sm:basis-full">
           {working && (
             <form
@@ -213,12 +240,22 @@ export function App() {
             className="flex w-full max-w-190 flex-wrap items-center gap-2.5 rounded-[18px] border-2 border-accent bg-surface p-2.5"
           >
             <span className="flex flex-1 basis-65 items-center gap-3 pl-3 text-muted">
-              {icons.link}
+              {lookup.state === 'loading' ? spinner : icons.link}
               {address('h-13 text-[19px]')}
             </span>
             {downloadAtOnce('h-13 px-6.5 text-[17px] max-sm:w-full')}
           </form>
-          {url.trim() !== '' && <p className="text-muted">按 Enter 讀取影片並剪輯，或直接下載整支。</p>}
+          {/* Always there, so that nothing moves when it has something to say. */}
+          <div className="flex min-h-6 flex-wrap items-center justify-center gap-x-3 text-muted">
+            {lookup.state === 'loading' && (
+              <>
+                <p role="status">讀取中…</p>
+                <p>可立即點擊下載影片</p>
+              </>
+            )}
+            {lookup.state === 'idle' && url.trim() !== '' && <p>按 Enter 讀取影片並剪輯，或直接下載整支。</p>}
+            {addedNote}
+          </div>
           <div className="relative flex w-full max-w-190 flex-wrap items-center justify-center gap-x-7 text-muted">
             <span>畫質 {qualityName(defaultHeight)}</span>
             <button type="button" title="更改儲存位置" disabled={picking} onClick={() => void changeFolder()} className="min-h-11">
@@ -227,8 +264,13 @@ export function App() {
             <HeaderMenu label="查看支援的網站" place="inset-x-0 top-full">
               <SupportedSites />
             </HeaderMenu>
+            {(problem || lookup.state === 'failed') && (
+              <div className="absolute inset-x-0 top-full space-y-2 pt-4">
+                {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
+                {problem && <ErrorAlert>{problem}</ErrorAlert>}
+              </div>
+            )}
           </div>
-          {outcome}
         </main>
       )}
 
@@ -238,18 +280,18 @@ export function App() {
             <div className="mx-auto flex max-w-xl flex-col items-center gap-5 pt-[18vh] text-center">
               {lookup.state === 'loading' && (
                 <div className="flex items-center gap-3 text-lg">
-                  <span aria-hidden="true" className="size-6 animate-spin rounded-full border-3 border-line border-t-accent" />
+                  {spinner}
                   <p role="status">讀取中…</p>
                 </div>
               )}
               {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
-              {lookup.state !== 'failed' && !added && (
+              {lookup.state !== 'failed' && (
                 <p className="text-muted">
-                  {lookup.state === 'idle' ? '按 Enter 讀取影片，或直接下載整支' : '不想等可以直接下載整支'}（{qualityName(defaultHeight)}）。
+                  {lookup.state === 'idle' ? '按 Enter 讀取影片並剪輯，或直接下載整支。' : '可立即點擊下載影片'}
                 </p>
               )}
               {lookup.state !== 'failed' && downloadAtOnce('h-13 px-8 text-[17px]')}
-              {outcome}
+              {problem && <ErrorAlert>{problem}</ErrorAlert>}
             </div>
           )}
           {video && (

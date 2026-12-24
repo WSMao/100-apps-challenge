@@ -4,7 +4,7 @@ import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/
 import path from 'node:path';
 import type { Download, NewDownload, OutputMode } from '../shared/api.ts';
 import { isCutMode, segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
-import { styledName } from '../shared/fileName.ts';
+import { styledName, titleInFileName } from '../shared/fileName.ts';
 import { cutSegment, dropSound, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
@@ -96,6 +96,13 @@ function chosenSound(input: unknown): boolean {
   return input;
 }
 
+/** Null when the site's own is to be used. */
+function chosenTitle(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string' || input.length > 500 || titleInFileName(input) === '') throw new ServiceError('invalid_title');
+  return input.trim();
+}
+
 const isOver = ({ status }: Download) => status !== 'queued' && status !== 'downloading';
 
 /** Anything that is not yt-dlp's doing is the file system refusing us. */
@@ -106,6 +113,10 @@ function unexpected(error: unknown): ServiceError {
 
 export function createDownloads(settings: DownloadSettings) {
   const jobs = new Map<string, Download>();
+  /** The titles typed by hand, by job. */
+  const typedTitles = new Map<string, string>();
+  /** The numbers given to files of a job, which a retry keeps. */
+  const numbers = new Map<string, number>();
 
   // One job at a time; the others wait here in the order they were asked for.
   const waiting: Download[] = [];
@@ -154,7 +165,8 @@ export function createDownloads(settings: DownloadSettings) {
     const { outputDir: chosenDir, titleLanguage, fileName } = await settings.store.settings();
     const dump = settings.latestLookup.take(job.url) ?? (await inspectVideo(settings, job.url, titleLanguage, signal));
     const { title = '', duration = null } = dump;
-    job.title = title;
+    const typedTitle = typedTitles.get(job.id);
+    job.title = typedTitle ?? title;
     signal.throwIfAborted();
     for (const segment of job.segments) {
       const problem = segmentProblem(segment, duration);
@@ -187,7 +199,8 @@ export function createDownloads(settings: DownloadSettings) {
       });
       job.bytesPerSecond = null;
       const downloaded = await downloadedFile(staging);
-      const name = `${styledName(path.parse(downloaded).name, fileName, new Date())}.mp4`;
+      const number = numbers.get(job.id) ?? (await settings.store.settings()).nextNumber;
+      const name = `${styledName(typedTitle ? titleInFileName(typedTitle) : path.parse(downloaded).name, fileName, new Date(), number)}.mp4`;
       let finished: Finished[] = [{ file: path.join(staging, downloaded), name }];
       if (job.segments.length) {
         finished = await clip(job, finished[0]!, signal, (fraction) => reach(share + fraction * (1 - share)));
@@ -205,6 +218,11 @@ export function createDownloads(settings: DownloadSettings) {
         const saved = await publish(file, outputDir);
         job.filePaths[index] = saved;
         job.filePath = job.filePaths[0]!;
+        // Counted once something is saved, so a failed download leaves no gap.
+        if (fileName.number && !numbers.has(job.id)) {
+          numbers.set(job.id, number);
+          await settings.store.useNumber(number).catch(console.error);
+        }
         // The file is saved either way, so a history that cannot be written does not fail the job.
         await settings.store.addItem({ title: job.title, url: job.url, filePath: saved }).catch(console.error);
       }
@@ -246,10 +264,11 @@ export function createDownloads(settings: DownloadSettings) {
     /** The request is as it came from outside, so every part of it is checked. */
     start(request: Partial<Record<keyof NewDownload, unknown>>): Download {
       const url = webAddress(request.url);
+      const typedTitle = chosenTitle(request.title);
       const job: Download = {
         id: randomUUID(),
         url,
-        title: settings.latestLookup.titleOf(url),
+        title: typedTitle ?? settings.latestLookup.titleOf(url),
         height: chosenHeight(request.height),
         segments: chosenSegments(request.segments),
         output: chosenOutput(request.output),
@@ -262,6 +281,7 @@ export function createDownloads(settings: DownloadSettings) {
         filePaths: [],
         error: null,
       };
+      if (typedTitle) typedTitles.set(job.id, typedTitle);
       jobs.set(job.id, job);
       waiting.push(job);
       next();

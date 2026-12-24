@@ -90,20 +90,33 @@ test('download before the video is read, in the default quality', async ({ page 
   await standard.selectOption({ label: '720p' });
   await page.keyboard.press('Escape');
 
+  const button = page.getByRole('button', { name: '下載影片' });
+  const place = await button.boundingBox();
   await page.getByLabel('影片網址').fill('https://videos.test/early');
   await page.getByLabel('影片網址').press('Enter');
   await expect(page.getByText('讀取中…')).toBeVisible();
   await expect(page.getByLabel('下載畫質')).toHaveCount(0);
-  await page.getByRole('button', { name: '下載影片' }).click();
+  await expect(page.getByText('可立即點擊下載影片')).toBeVisible();
+  // The page stays as it was: the button is where the hand already is.
+  expect(await button.boundingBox()).toEqual(place);
+  await button.click();
 
   await expect(page.getByText('已加入下載（720p）')).toBeVisible();
-  await expect(page.getByText('讀取中…')).toBeVisible();
-  // Read in the end, with the default picked out of what there is.
-  await expect(page.getByLabel('下載畫質').locator('option:checked')).toHaveText('720p', { timeout: 15_000 });
+  expect(await button.boundingBox()).toEqual(place);
+  // Straight to the downloads: ready for the next address, and no editor when the reading is done.
+  await expect(page.getByLabel('影片網址')).toHaveValue('');
+  await expect(page.getByLabel('影片網址')).toBeFocused();
   await expect(await openDownloads(page)).toContainText('Early.mp4', { timeout: 15_000 });
   expect((await ytDlp.calls()).filter((call) => call.includes('--format-sort')).at(-1)).toContain('res:720,fps,vcodec:h264,acodec:aac');
 
+  await expect(page.getByRole('heading', { name: 'Paste Edit Save' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: '時間軸' })).toHaveCount(0);
+
+  await ytDlp.respond({ stdout: JSON.stringify(video) });
   await page.keyboard.press('Escape');
+  await page.getByLabel('影片網址').fill('https://videos.test/read');
+  await page.getByLabel('影片網址').press('Enter');
+  await expect(page.getByLabel('下載畫質').locator('option:checked')).toHaveText('720p');
   await settings.click();
   await standard.selectOption({ label: '最高畫質' });
   await expect(page.getByLabel('下載畫質').locator('option:checked')).toHaveText('最高畫質');

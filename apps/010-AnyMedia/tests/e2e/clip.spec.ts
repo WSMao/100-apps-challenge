@@ -168,6 +168,40 @@ test('without hover preview, keys and buttons cut at the white line', async ({ p
   await expect(clips(page)).toHaveCount(2);
 });
 
+test('a clip is only marked once it is pointed at or clicked', async ({ page }) => {
+  await lookUp(page, { title: 'Marked' });
+  const marked = clips(page).and(page.locator('[aria-current=true]'));
+  await expect(marked).toHaveCount(0);
+  await hoverAt(page, 10);
+  await expect(marked).toHaveCount(1);
+  await page.keyboard.press('Meta+b');
+  await page.mouse.move(0, 0);
+  await expect(marked).toHaveCount(0);
+
+  await page.mouse.click(...(await pointAt(page, 20)));
+  await page.mouse.move(0, 0);
+  await expect(marked).toHaveAccessibleName(/^第 2 段/);
+  await page.keyboard.press('Meta+z');
+  await page.keyboard.press('w');
+  await page.mouse.click(...(await pointAt(page, 28)));
+  await page.mouse.move(0, 0);
+  await expect(marked).toHaveCount(0);
+});
+
+test('dragging an end inwards takes that much off, as typing the seconds does', async ({ page }) => {
+  await lookUp(page, { title: 'Ends' });
+  await drag(page, 0.1, 4.1);
+  await expectClips(page, ['0:04 到 0:30']);
+  await expect(page.getByLabel('去頭（秒）')).toHaveValue('4');
+  await drag(page, 25.9, 20.9);
+  await expectClips(page, ['0:04 到 0:25']);
+  await expect(page.getByLabel('去尾（秒）')).toHaveValue('5');
+  // And back out again.
+  await drag(page, 20.9, 23.9);
+  await expect(page.getByLabel('去尾（秒）')).toHaveValue('2');
+  await expect(page.getByRole('button', { name: '下載 0:24' })).toBeEnabled();
+});
+
 test('drag clips to swap them and their edges to make them longer; save each as a file without sound', async ({ page }) => {
   const errors = consoleErrorsOf(page);
   await lookUp(page, { title: 'Dragged' });
@@ -182,6 +216,11 @@ test('drag clips to swap them and their edges to make them longer; save each as 
   // The end of the last clip: no further than where the other kept part begins.
   await drag(page, 25.9, 40);
   await expectClips(page, ['0:14 到 0:30', '0:00 到 0:14']);
+  await page.keyboard.press('Meta+z');
+  // The start of the first one, which says that it can be dragged.
+  await expect(clips(page).first().getByTestId('left-edge')).toHaveCSS('cursor', 'ew-resize');
+  await drag(page, 0.1, 2.1);
+  await expectClips(page, ['0:16 到 0:30', '0:00 到 0:10']);
   await page.keyboard.press('Meta+z');
   await hoverAt(page, 20);
   await page.keyboard.press('Alt+ArrowLeft');
@@ -269,6 +308,32 @@ test('play what is left, faster, and backwards', async ({ page }) => {
   await page.waitForTimeout(200);
   expect(await clock(page).innerText()).toBe(stopped);
   expect(errors).toEqual([]);
+});
+
+test('while the mouse previews, playing starts there, forwards or backwards', async ({ page }) => {
+  await lookUp(page, { title: 'From' });
+  const seconds = async () => Number((await clock(page).innerText()).split(':')[1]);
+  for (const key of ['Space', 'l']) {
+    await hoverAt(page, 10);
+    await page.keyboard.press(key);
+    await expect.poll(seconds).toBeGreaterThan(10.2);
+    expect(await seconds()).toBeLessThan(15);
+    await page.keyboard.press('k');
+    await clickAt(page, 1);
+  }
+  await hoverAt(page, 20);
+  await page.keyboard.press('j');
+  await expect.poll(seconds).toBeLessThan(19.8);
+  expect(await seconds()).toBeGreaterThan(14);
+  await page.keyboard.press('k');
+
+  // Turned off, it starts at the white line.
+  await page.keyboard.press('s');
+  await clickAt(page, 5);
+  await hoverAt(page, 20);
+  await page.keyboard.press('Space');
+  await expect.poll(seconds).toBeGreaterThan(5.2);
+  expect(await seconds()).toBeLessThan(10);
 });
 
 test('zoom around the white line, and see every key at a glance', async ({ page }) => {

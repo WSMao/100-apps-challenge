@@ -65,7 +65,7 @@ async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
   if (leap !== undefined && !isLeap(leap)) throw new ServiceError('invalid_leap');
   const changes: Partial<Settings> = {
     ...(titleLanguage !== undefined && { titleLanguage }),
-    ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, suffix: fileName.suffix, date: fileName.date } }),
+    ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, suffix: fileName.suffix, date: fileName.date, number: fileName.number } }),
     ...(defaultHeight !== undefined && { defaultHeight }),
     ...(cutMode !== undefined && { cutMode }),
     ...(leap !== undefined && { leap: { size: leap.size, unit: leap.unit } }),
@@ -79,7 +79,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
   const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir, openerPath = '/usr/bin/open', pickerPath = '/usr/bin/osascript' } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
-  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap });
+  const store = createStore(dataDir, { outputDir: path.resolve(outputDir), titleLanguage: 'zh-TW', fileName: plainFileName, nextNumber: 1, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap });
   const pickFolder = createFolderPicker(pickerPath);
   const latestLookup = createLatestLookup();
   const downloads = createDownloads({ ...ytDlp, ffmpegPath, store, latestLookup });

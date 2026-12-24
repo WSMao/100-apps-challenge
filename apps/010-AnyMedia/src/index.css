@@ -8,13 +8,14 @@
   --color-ink: #f1f5f5;
   --color-muted: #a9bcc4;
   --color-accent: #ffc93c;
-  --color-accent-dim: #c99a1e;
+  --color-idle: #738a95;
   --color-danger: #ffaba3;
 }
 
 @layer base {
   :root {
     color-scheme: dark;
+    accent-color: var(--color-accent);
   }
   button:not(:disabled),
   select,

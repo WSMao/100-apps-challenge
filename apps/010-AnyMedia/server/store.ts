@@ -81,14 +81,18 @@ const isHistory = (value: unknown) =>
 export function createStore(dataDir: string | undefined, defaults: Settings) {
   const settings = jsonFile<Settings>(dataDir, 'settings.json', defaults, isSettings);
   /** A file from before a setting existed, or with a value no longer accepted, gets the default for it. */
-  const complete = (saved: Settings): Settings => ({
-    outputDir: saved.outputDir,
-    titleLanguage: isTitleLanguage(saved.titleLanguage) ? saved.titleLanguage : defaults.titleLanguage,
-    fileName: isFileNameStyle(saved.fileName) ? saved.fileName : defaults.fileName,
-    defaultHeight: isDefaultHeight(saved.defaultHeight) ? saved.defaultHeight : defaults.defaultHeight,
-    cutMode: isCutMode(saved.cutMode) ? saved.cutMode : defaults.cutMode,
-    leap: isLeap(saved.leap) ? saved.leap : defaults.leap,
-  });
+  const complete = (saved: Settings): Settings => {
+    const fileName = { ...defaults.fileName, ...saved.fileName };
+    return {
+      outputDir: saved.outputDir,
+      titleLanguage: isTitleLanguage(saved.titleLanguage) ? saved.titleLanguage : defaults.titleLanguage,
+      fileName: isFileNameStyle(fileName) ? fileName : defaults.fileName,
+      nextNumber: Number.isSafeInteger(saved.nextNumber) && saved.nextNumber > 0 ? saved.nextNumber : defaults.nextNumber,
+      defaultHeight: isDefaultHeight(saved.defaultHeight) ? saved.defaultHeight : defaults.defaultHeight,
+      cutMode: isCutMode(saved.cutMode) ? saved.cutMode : defaults.cutMode,
+      leap: isLeap(saved.leap) ? saved.leap : defaults.leap,
+    };
+  };
   const history = jsonFile<HistoryItem[]>(dataDir, 'history.json', [], isHistory);
   return {
     history: history.read,
@@ -101,7 +105,19 @@ export function createStore(dataDir: string | undefined, defaults: Settings) {
       void (await history.update((items) => items.filter((item) => !matches(item)))),
     settings: async () => complete(await settings.read()),
     /** Changes what is given and keeps the rest. */
-    saveSettings: (changes: Partial<Settings>) => settings.update((saved) => ({ ...complete(saved), ...changes })),
+    saveSettings: (changes: Partial<Settings>) =>
+      settings.update((saved) => {
+        const before = complete(saved);
+        // Turned on, the numbers begin again.
+        const restarts = changes.fileName?.number && !before.fileName.number;
+        return { ...before, ...changes, ...(restarts && { nextNumber: 1 }) };
+      }),
+    /** The number has been given to a file. Not counted when the numbers were begun again meanwhile. */
+    useNumber: (number: number) =>
+      settings.update((saved) => {
+        const before = complete(saved);
+        return before.nextNumber === number ? { ...before, nextNumber: number + 1 } : before;
+      }),
   };
 }
 

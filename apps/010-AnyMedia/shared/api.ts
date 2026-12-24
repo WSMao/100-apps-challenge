@@ -85,6 +85,8 @@ export interface NewDownload {
   output: OutputMode;
   cutMode: CutMode;
   sound: boolean;
+  /** A title to use in place of the site's. */
+  title?: string;
 }
 
 export interface DownloadResponse {
@@ -104,6 +106,8 @@ export interface Settings {
   titleLanguage: TitleLanguage;
   /** What is put around the title to name saved files. */
   fileName: FileNameStyle;
+  /** The number the next download gets, when names are numbered. Only the service changes it. */
+  nextNumber: number;
   /** The quality used unless another is picked. Null means the highest available. */
   defaultHeight: DefaultHeight;
   /** How segments are cut. */
@@ -148,6 +152,7 @@ export type ErrorCode =
   | 'output_unwritable'
   | 'invalid_segment'
   | 'invalid_output'
+  | 'invalid_title'
   | 'clip_failed'
   | 'invalid_cut_mode'
   | 'invalid_output_dir'

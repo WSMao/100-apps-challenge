@@ -158,7 +158,7 @@ describe('when the files cannot be used', () => {
     await writeFile(path.join(dataDir, 'settings.json'), damaged);
     await siteHas('New');
 
-    expect(await getJson(service, '/api/settings')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } } });
+    expect(await getJson(service, '/api/settings')).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, nextNumber: 1, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } } });
     expect(await download(service)).toMatchObject({ status: 'completed' });
 
     expect(await history()).toMatchObject({ history: [{ title: 'New' }] });

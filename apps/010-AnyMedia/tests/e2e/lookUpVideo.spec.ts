@@ -61,6 +61,30 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
   expect(consoleErrors.filter((line) => !line.includes('status of 422'))).toEqual([]);
 });
 
+test('an address that cannot be read leaves the start page as it is, with the reason', async ({ page }) => {
+  await ytDlp.respond({ stdout: '2026.12.12' });
+  // Also when the version at the bottom is slow to come.
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/tools', async (route) => {
+    await asked;
+    await route.continue();
+  });
+  await page.goto(service.url);
+  const field = page.getByLabel('影片網址');
+  const place = await field.boundingBox();
+  answer();
+  await expect(page.getByLabel('外部工具')).toContainText('yt-dlp 版本');
+  expect(await field.boundingBox()).toEqual(place);
+  await ytDlp.respond({ stderr: 'ERROR: [youtube] x: This video is DRM protected', exitCode: 1 });
+  await field.fill('https://www.youtube.com/watch?v=locked');
+  await field.press('Enter');
+
+  await expect(page.getByRole('alert')).toHaveText('這支影片受 DRM 保護，無法下載。');
+  await expect(page.getByRole('heading', { name: 'Paste Edit Save' })).toBeVisible();
+  expect(await field.boundingBox()).toEqual(place);
+});
+
 test('a pasted address is read at once, in place of the one before; other text is not', async ({ page }) => {
   const asked: string[] = [];
   let answerFirst = () => {};

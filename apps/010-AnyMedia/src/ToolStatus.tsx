@@ -19,7 +19,8 @@ export function ToolStatus() {
     fetchTools().then(setTools, () => {});
   }, []);
 
-  if (!tools) return null;
+  // Its place is kept, so that the page does not jump when the answer comes.
+  if (!tools) return <div className="h-[53px]" />;
   return (
     <section aria-label="外部工具" className="mx-7 space-y-2 border-t border-line py-4 text-sm text-muted">
       {!tools.ytDlp.installed && <Missing tool="yt-dlp" />}

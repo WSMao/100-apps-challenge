@@ -108,7 +108,7 @@ describe('where history and settings are kept', () => {
     // A folder chosen in the app wins over the one in the environment.
     base = await startApp({ ...env, ANYMEDIA_OUTPUT_DIR: path.join(home, 'from-env') });
 
-    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } });
+    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen, titleLanguage: 'zh-TW', fileName: plainFileName, nextNumber: 1, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } });
     expect(await (await fetch(`${base}/api/history`)).json()).toMatchObject({
       history: [{ filePath: path.join(chosen, 'a.mp4') }],
     });

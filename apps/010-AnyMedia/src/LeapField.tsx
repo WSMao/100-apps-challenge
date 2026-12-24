@@ -9,7 +9,9 @@ export function LeapField({ value, onChange }: { value: Leap; onChange(leap: Lea
   const usable = isLeap({ ...value, size: Number(size) });
   return (
     <fieldset className="space-y-2">
-      <legend className="mb-2 font-semibold">Shift 加 ← → 一次移動</legend>
+      <legend className="mb-2 font-semibold">
+        多格移動 <span className="ml-2 text-accent">⇧← ⇧→</span>
+      </legend>
       <div className="flex items-center gap-2">
         <input
           type="number"

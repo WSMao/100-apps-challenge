@@ -4,9 +4,11 @@ export interface FileNameStyle {
   suffix: string;
   /** Whether the name starts with the day it was downloaded, as 2026-12-24. */
   date: boolean;
+  /** Whether the name ends with a number that goes up by one with every download. */
+  number: boolean;
 }
 
-export const plainFileName: FileNameStyle = { prefix: '', suffix: '', date: false };
+export const plainFileName: FileNameStyle = { prefix: '', suffix: '', date: false, number: false };
 
 export const maxAffixLength = 20;
 
@@ -23,11 +25,23 @@ export function affixProblem(text: string): string | null {
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
-/** The name for a video called `title`, without its extension. A title too long to fit loses its end. */
-export function styledName(title: string, { prefix, suffix, date }: FileNameStyle, now: Date): string {
+/** A title typed by hand as part of a file name. Symbols that cannot be in one become their look-alikes, as yt-dlp does. */
+export function titleInFileName(title: string): string {
+  const alike: Record<string, string> = { '/': '⧸', '\\': '⧹', ':': '：', '*': '＊', '?': '？', '"': '＂', '<': '＜', '>': '＞', '|': '｜' };
+  return title
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[/\\:*?"<>|]/g, (symbol) => alike[symbol]!)
+    .trim()
+    // Finder hides names that start with a dot.
+    .replace(/^\./, '_');
+}
+
+/** The name for a video called `title`, without its extension. `next` is its number, if it gets one. A title too long to fit loses its end. */
+export function styledName(title: string, { prefix, suffix, date, number }: FileNameStyle, now: Date, next: number): string {
   const two = (value: number) => String(value).padStart(2, '0');
   const day = date ? `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ` : '';
-  const room = maxStemBytes - bytes(day + prefix + suffix);
+  const end = number ? `${suffix} ${next}` : suffix;
+  const room = maxStemBytes - bytes(day + prefix + end);
   let kept = '';
   let used = 0;
   for (const character of title) {
@@ -35,10 +49,11 @@ export function styledName(title: string, { prefix, suffix, date }: FileNameStyl
     if (used > room) break;
     kept += character;
   }
-  return day + prefix + kept + suffix;
+  return day + prefix + kept + end;
 }
 
 export function isFileNameStyle(value: unknown): value is FileNameStyle {
-  const { prefix, suffix, date } = (value ?? {}) as Partial<Record<keyof FileNameStyle, unknown>>;
-  return [prefix, suffix].every((text) => typeof text === 'string' && affixProblem(text) === null) && typeof date === 'boolean';
+  const { prefix, suffix, date, number } = (value ?? {}) as Partial<Record<keyof FileNameStyle, unknown>>;
+  const affixes = [prefix, suffix].every((text) => typeof text === 'string' && affixProblem(text) === null);
+  return affixes && typeof date === 'boolean' && typeof number === 'boolean';
 }
