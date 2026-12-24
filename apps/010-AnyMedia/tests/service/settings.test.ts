@@ -101,7 +101,7 @@ describe('naming saved files', () => {
   const today = () => new Date().toLocaleDateString('sv-SE');
 
   it('puts the prefix, the suffix and the day around the title', async () => {
-    const fileName = { prefix: '旅行-', suffix: '_備份', date: true, number: false };
+    const fileName = { prefix: '旅行-', title: '', suffix: '_備份', date: true, number: false };
     const before = today();
 
     expect(await chooseName(fileName)).toEqual({ status: 200, body: { settings: { outputDir, titleLanguage: 'zh-TW', fileName, nextNumber: 1, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } } });
@@ -111,7 +111,7 @@ describe('naming saved files', () => {
   });
 
   it('is remembered after a restart, and kept when something else changes', async () => {
-    const fileName = { prefix: 'x ', suffix: '', date: false, number: false };
+    const fileName = { prefix: 'x ', title: '', suffix: '', date: false, number: false };
     await chooseName(fileName);
     await postJson(service, '/api/settings', { titleLanguage: 'ja' });
 
@@ -125,11 +125,13 @@ describe('naming saved files', () => {
     null,
     'x',
     {},
-    { prefix: '../', suffix: '', date: false, number: false },
-    { prefix: '', suffix: 'a:b', date: false, number: false },
-    { prefix: '', suffix: 'a\0', date: false, number: false },
-    { prefix: 'x'.repeat(21), suffix: '', date: false, number: false },
-    { prefix: '', suffix: '', date: 'yes', number: false },
+    { prefix: '../', title: '', suffix: '', date: false, number: false },
+    { prefix: '', title: '', suffix: 'a:b', date: false, number: false },
+    { prefix: '', title: '', suffix: 'a\0', date: false, number: false },
+    { prefix: 'x'.repeat(21), title: '', suffix: '', date: false, number: false },
+    { prefix: '', title: 'a/b', suffix: '', date: false, number: false },
+    { prefix: '', title: 'x'.repeat(101), suffix: '', date: false, number: false },
+    { prefix: '', title: '', suffix: '', date: 'yes', number: false },
   ])('refuses %j', async (fileName) => {
     expect(await chooseName(fileName)).toMatchObject({ status: 400, body: { error: { code: 'invalid_file_name' } } });
     expect(await settings()).toEqual({ settings: { outputDir, titleLanguage: 'zh-TW', fileName: plainFileName, nextNumber: 1, defaultHeight: 1080, cutMode: 'precise', leap: defaultLeap } });
@@ -238,7 +240,7 @@ describe('how the timeline moves and cuts', () => {
 });
 
 describe('numbering the files', () => {
-  const style = { prefix: '', suffix: '', date: false, number: true };
+  const style = { prefix: '', title: '', suffix: '', date: false, number: true };
   const save = (changes: object) => postJson(service, '/api/settings', changes);
   const name = async () => path.basename((await download(service)).filePath!);
 
@@ -268,7 +270,7 @@ describe('numbering the files', () => {
     await writeFile(path.join(dataDir, 'settings.json'), JSON.stringify({ outputDir, fileName }));
     service = await start();
 
-    expect(await settings()).toMatchObject({ settings: { fileName: { ...fileName, number: false } } });
+    expect(await settings()).toMatchObject({ settings: { fileName: { ...fileName, title: '', number: false } } });
   });
 });
 
@@ -278,6 +280,14 @@ describe('a title typed by hand', () => {
 
     expect(done).toMatchObject({ status: 'completed', title: '../我的/影片', filePath: path.join(outputDir, '_.⧸我的⧸影片.mp4') });
     expect((await getJson(service, '/api/history')).body).toMatchObject({ history: [{ title: '../我的/影片' }] });
+  });
+
+  it('goes before the title set for all files, which only changes the name of the file', async () => {
+    const fileName = { prefix: '', title: '家庭影片', suffix: '', date: false, number: true };
+    await postJson(service, '/api/settings', { fileName });
+
+    expect(await download(service)).toMatchObject({ title: 'x', filePath: path.join(outputDir, '家庭影片 1.mp4') });
+    expect((await download(service, { title: '生日' })).filePath).toBe(path.join(outputDir, '生日 2.mp4'));
   });
 
   it.each(['', '  ', 5, 'x'.repeat(501)])('refuses %j', async (title) => {

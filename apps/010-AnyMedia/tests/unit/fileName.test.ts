@@ -9,7 +9,12 @@ describe('naming a saved file', () => {
   });
 
   it('puts the local day first, then the prefix, the title and the suffix', () => {
-    expect(styledName('Title', { prefix: 'a-', suffix: '-b', date: true, number: false }, now, 1)).toBe('2026-01-05 a-Title-b');
+    expect(styledName('Title', { prefix: 'a-', title: '', suffix: '-b', date: true, number: false }, now, 1)).toBe('2026-01-05 a-Title-b');
+  });
+
+  it('uses the title that was set in place of the video\'s own', () => {
+    expect(styledName('Title', { ...plainFileName, prefix: 'a-', title: ' 我的 ' }, now, 1)).toBe('a-我的');
+    expect(styledName('Title', { ...plainFileName, title: '  ' }, now, 1)).toBe('Title');
   });
 
   it('ends with the number, after the suffix', () => {
@@ -17,7 +22,7 @@ describe('naming a saved file', () => {
   });
 
   it('shortens a long title, never the rest, and never splits a character', () => {
-    const name = styledName('😀'.repeat(100), { prefix: '前'.repeat(20), suffix: '後'.repeat(20), date: true, number: false }, now, 1);
+    const name = styledName('😀'.repeat(100), { prefix: '前'.repeat(20), title: '', suffix: '後'.repeat(20), date: true, number: false }, now, 1);
 
     expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(225);
     expect(name).toMatch(/^2026-01-05 前{20}(😀)+後{20}$/u);

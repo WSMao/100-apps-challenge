@@ -200,7 +200,11 @@ export function createDownloads(settings: DownloadSettings) {
       job.bytesPerSecond = null;
       const downloaded = await downloadedFile(staging);
       const number = numbers.get(job.id) ?? (await settings.store.settings()).nextNumber;
-      const name = `${styledName(typedTitle ? titleInFileName(typedTitle) : path.parse(downloaded).name, fileName, new Date(), number)}.mp4`;
+      // A title typed for this very video goes before the one set for all of them.
+      const stem = typedTitle
+        ? styledName(titleInFileName(typedTitle), { ...fileName, title: '' }, new Date(), number)
+        : styledName(path.parse(downloaded).name, fileName, new Date(), number);
+      const name = `${stem}.mp4`;
       let finished: Finished[] = [{ file: path.join(staging, downloaded), name }];
       if (job.segments.length) {
         finished = await clip(job, finished[0]!, signal, (fraction) => reach(share + fraction * (1 - share)));

@@ -65,7 +65,7 @@ async function checkedSettings(body: unknown): Promise<Partial<Settings>> {
   if (leap !== undefined && !isLeap(leap)) throw new ServiceError('invalid_leap');
   const changes: Partial<Settings> = {
     ...(titleLanguage !== undefined && { titleLanguage }),
-    ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, suffix: fileName.suffix, date: fileName.date, number: fileName.number } }),
+    ...(fileName !== undefined && { fileName: { prefix: fileName.prefix, title: fileName.title, suffix: fileName.suffix, date: fileName.date, number: fileName.number } }),
     ...(defaultHeight !== undefined && { defaultHeight }),
     ...(cutMode !== undefined && { cutMode }),
     ...(leap !== undefined && { leap: { size: leap.size, unit: leap.unit } }),
