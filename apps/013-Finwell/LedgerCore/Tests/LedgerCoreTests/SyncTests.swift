@@ -264,6 +264,18 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    func testAnAccountDeletedOnOneDeviceSurvivesWhenTheOtherLentFromIt() async throws {
+        let (phone, mac) = try await pair()
+        try phone.edit(at: 20) { XCTAssertTrue($0.removeAccount(cash.id)) }
+        try mac.edit(at: 10) {
+            $0.save(Record(loan: Loan(action: .advance, counterparty: "小明"), amount: 30, date: .now, accountID: cash.id))
+        }
+        for device in [phone, mac, phone] { try await device.sync() }
+        XCTAssertEqual(phone.ledger.accounts, [cash])
+        XCTAssertEqual(phone.ledger.netWorth, 1000)
+        XCTAssertEqual(phone.ledger, mac.ledger)
+    }
+
     func testAnAccountDeletedWithNoRecordsStaysDeleted() async throws {
         let (phone, mac) = try await pair()
         try phone.edit(at: 20) { XCTAssertTrue($0.removeAccount(cash.id)) }
