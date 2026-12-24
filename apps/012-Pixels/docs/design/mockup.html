@@ -1,0 +1,138 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><style>
+body{margin:0;padding:40px 48px;background:#F4F4F5;font:15px -apple-system,"PingFang TC",sans-serif;color:#18181B;width:1400px}
+h1{margin:0 0 4px;font-size:30px}.sub{color:#52525B;margin-bottom:28px}
+section{display:flex;gap:44px;align-items:center;background:#fff;border-radius:20px;padding:26px 32px;margin-bottom:22px;box-shadow:0 1px 3px #0001}
+.hero{width:240px;text-align:center}.label{font-size:20px;font-weight:600;margin-top:6px}.desc{color:#52525B;font-size:13px;margin-top:4px;line-height:1.5}
+.cols{display:grid;grid-template-columns:470px auto;gap:20px 48px;align-items:start}
+h3{margin:0 0 10px;font-size:13px;color:#71717A;font-weight:600}
+.menubar{display:flex;gap:18px;align-items:center;justify-content:flex-end;height:28px;padding:0 14px;border-radius:8px;width:420px;font-size:13px;margin-bottom:8px}
+.menubar.light{background:#ECECEE;color:#111}.menubar.dark{background:#1F1F23;color:#eee}
+.tpl{width:18px;height:18px}.inv{filter:invert(1)}.dim{opacity:.6}
+.zoom{display:flex;gap:14px}.zoom img{padding:12px;border-radius:12px;background:#ECECEE}.zoom img.dk{background:#1F1F23;filter:invert(1);background:#E0E0DC}
+.sizes img{margin-right:16px;vertical-align:bottom}
+.dock{display:inline-flex;gap:10px;align-items:center;padding:7px 10px;border-radius:20px;background:#E4E4E7cc;border:1px solid #d4d4d8;vertical-align:middle;margin-right:14px}
+.app{width:56px;height:56px;border-radius:13px;display:inline-block}.a1{background:linear-gradient(135deg,#60A5FA,#2563EB)}.a2{background:linear-gradient(135deg,#86EFAC,#16A34A)}
+.tray{display:inline-flex;gap:14px;align-items:center;height:40px;padding:0 14px;background:#1C1C1F;color:#eee;border-radius:8px;font-size:12px;vertical-align:middle}.chev{opacity:.7}
+</style><body>
+<h1>Pixels 圖示設計提案（第五輪）</h1><div class="sub">以選單列為優先：單色、幾何、線條為主。App 圖示一律石墨黑底、白色線條，只用一個藍色重點。</div>
+<section>
+  <div class="hero"><img src="icons/crosshair-app.svg" width="200"><div class="label">1 · 準星像素</div><div class="desc">十字準星正中間一顆像素，<br>對應截圖時的十字線與對準。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/crosshair-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/crosshair-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/crosshair-menubar.svg" width="72"><img class="inv dk" src="icons/crosshair-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/crosshair-app.svg" width="96"><img src="icons/crosshair-app.svg" width="48"><img src="icons/crosshair-app.svg" width="32"><img src="icons/crosshair-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/crosshair-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/crosshair-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/corners-app.svg" width="200"><div class="label">2 · 對角取景</div><div class="desc">兩個對角的取景角，<br>正中間框住一顆像素。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/corners-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/corners-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/corners-menubar.svg" width="72"><img class="inv dk" src="icons/corners-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/corners-app.svg" width="96"><img src="icons/corners-app.svg" width="48"><img src="icons/corners-app.svg" width="32"><img src="icons/corners-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/corners-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/corners-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/pixel-p-app.svg" width="200"><div class="label">3 · 單線 P</div><div class="desc">一筆畫成的字母 P，<br>弧線收尾處落下一顆像素。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/pixel-p-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/pixel-p-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/pixel-p-menubar.svg" width="72"><img class="inv dk" src="icons/pixel-p-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/pixel-p-app.svg" width="96"><img src="icons/pixel-p-app.svg" width="48"><img src="icons/pixel-p-app.svg" width="32"><img src="icons/pixel-p-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/pixel-p-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/pixel-p-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/overlap-app.svg" width="200"><div class="label">4 · 疊合方框</div><div class="desc">兩個方框交疊，交集處是一格像素，<br>呼應截圖與疊圖。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/overlap-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/overlap-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/overlap-menubar.svg" width="72"><img class="inv dk" src="icons/overlap-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/overlap-app.svg" width="96"><img src="icons/overlap-app.svg" width="48"><img src="icons/overlap-app.svg" width="32"><img src="icons/overlap-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/overlap-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/overlap-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/zoom-app.svg" width="200"><div class="label">5 · 層級縮放</div><div class="desc">共用同一角的方框層層放大，<br>角落是一顆像素。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/zoom-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/zoom-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/zoom-menubar.svg" width="72"><img class="inv dk" src="icons/zoom-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/zoom-app.svg" width="96"><img src="icons/zoom-app.svg" width="48"><img src="icons/zoom-app.svg" width="32"><img src="icons/zoom-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/zoom-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/zoom-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/stairs-app.svg" width="200"><div class="label">6 · 階梯像素</div><div class="desc">斜線放大後的鋸齒階梯，<br>最後一階是藍色像素。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/stairs-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/stairs-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/stairs-menubar.svg" width="72"><img class="inv dk" src="icons/stairs-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/stairs-app.svg" width="96"><img src="icons/stairs-app.svg" width="48"><img src="icons/stairs-app.svg" width="32"><img src="icons/stairs-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/stairs-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/stairs-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/mosaic-p-app.svg" width="200"><div class="label">7 · 馬賽克 P（特別款）</div><div class="desc">馬賽克方塊底，<br>正中間一個清晰的 P。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/mosaic-p-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/mosaic-p-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/mosaic-p-menubar.svg" width="72"><img class="inv dk" src="icons/mosaic-p-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/mosaic-p-app.svg" width="96"><img src="icons/mosaic-p-app.svg" width="48"><img src="icons/mosaic-p-app.svg" width="32"><img src="icons/mosaic-p-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/mosaic-p-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/mosaic-p-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/tri-p-mono-app.svg" width="200"><div class="label">8 · 三角磚 P（單色）</div><div class="desc">三角形磚塊拼出的 P，<br>只用白色深淺變化。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/tri-p-mono-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/tri-p-mono-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/tri-p-mono-menubar.svg" width="72"><img class="inv dk" src="icons/tri-p-mono-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/tri-p-mono-app.svg" width="96"><img src="icons/tri-p-mono-app.svg" width="48"><img src="icons/tri-p-mono-app.svg" width="32"><img src="icons/tri-p-mono-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/tri-p-mono-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/tri-p-mono-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/tri-p-gradient-app.svg" width="200"><div class="label">9 · 三角磚 P（漸層）</div><div class="desc">三角形磚塊拼出的 P，<br>由淺藍經藍到紫的漸層。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/tri-p-gradient-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/tri-p-gradient-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/tri-p-gradient-menubar.svg" width="72"><img class="inv dk" src="icons/tri-p-gradient-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/tri-p-gradient-app.svg" width="96"><img src="icons/tri-p-gradient-app.svg" width="48"><img src="icons/tri-p-gradient-app.svg" width="32"><img src="icons/tri-p-gradient-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/tri-p-gradient-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/tri-p-gradient-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+<section>
+  <div class="hero"><img src="icons/tri-p-mixed-app.svg" width="200"><div class="label">10 · 幾何磚 P（混合）</div><div class="desc">三角形、方塊、四分之一圓混拼，<br>白到藍的漸層。</div></div>
+  <div class="cols">
+    <div><h3>選單列（實際大小）</h3>
+      <div class="menubar light"><img class="tpl" src="icons/tri-p-mixed-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+      <div class="menubar dark"><img class="tpl inv" src="icons/tri-p-mixed-menubar.svg"><span class="dim">Wi‑Fi</span><span>12月23日 週三 16:42</span></div>
+    </div>
+    <div><h3>選單列放大 4 倍</h3><div class="zoom"><img src="icons/tri-p-mixed-menubar.svg" width="72"><img class="inv dk" src="icons/tri-p-mixed-menubar.svg" width="72"></div></div>
+    <div class="sizes"><h3>App 圖示尺寸</h3><img src="icons/tri-p-mixed-app.svg" width="96"><img src="icons/tri-p-mixed-app.svg" width="48"><img src="icons/tri-p-mixed-app.svg" width="32"><img src="icons/tri-p-mixed-app.svg" width="16"></div>
+    <div><h3>Dock／Windows 系統匣</h3><div class="dock"><span class="app a1"></span><img src="icons/tri-p-mixed-app.svg" width="56"><span class="app a2"></span></div> <div class="tray"><span class="chev">^</span><img src="icons/tri-p-mixed-app.svg" width="18"><span class="dim">中</span><span>下午 4:42</span></div></div>
+  </div>
+</section>
+</body></html>

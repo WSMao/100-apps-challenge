@@ -1,0 +1,148 @@
+@import '../ui/theme.css';
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.overlay.picking-window {
+  cursor: default;
+}
+
+.overlay > canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* The huge shadow dims everything outside the selection. */
+.selection {
+  position: absolute;
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 1px rgb(47 91 234 / 80%), 0 0 0 100vmax rgb(16 24 40 / 40%);
+}
+
+.guide {
+  position: absolute;
+  pointer-events: none;
+  background: #fff;
+  /* Stays visible on light and dark frames alike. */
+  mix-blend-mode: difference;
+}
+
+.guide-vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.guide-horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.loupe {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.selection-size {
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: 12px/1.6 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.capture-toolbar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.capture-toolbar .divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+/* Save as and its folder menu read as one button. */
+.capture-toolbar .split {
+  position: relative;
+  display: flex;
+}
+
+.capture-toolbar .split > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.capture-toolbar .split > button[aria-expanded] {
+  width: 26px;
+  padding: 0;
+  border-left-color: rgb(255 255 255 / 30%);
+  border-color: var(--accent);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  background: var(--accent);
+  color: #fff;
+}
+
+.capture-toolbar .split > button[aria-expanded]:hover {
+  background: var(--accent-hover);
+}
+
+.capture-toolbar [role='alert'] {
+  padding: 0 6px;
+  color: var(--danger);
+}
+
+/* Upwards, so that it stays on screen under a low selection. */
+.folder-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 240px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+  white-space: normal;
+}
+
+.folder-menu p {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,222 @@
+/* The settings and palette dialogs, over the editor. */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, 100%);
+  padding: 0 28px 28px;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.settings header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -28px 4px;
+  padding: 20px 28px 16px;
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--bg);
+}
+
+.settings h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Each group of settings starts with a small, quiet heading. */
+.settings h3 {
+  margin: 16px 0 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settings p {
+  margin: 0;
+}
+
+.settings .hint {
+  margin-top: -4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* A setting: its name on the left, its control on the right. */
+.settings > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+}
+
+.settings > label > input:not([type='checkbox']) {
+  width: 260px;
+}
+
+.settings > label > select {
+  min-width: 160px;
+}
+
+.settings > label.check {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.settings .row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.settings button.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.settings .shortcuts {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  list-style: none;
+}
+
+.settings .shortcuts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 6px 4px 14px;
+}
+
+.settings .shortcuts li + li {
+  border-top: 1px solid var(--border);
+}
+
+.settings .shortcuts li > span:first-child {
+  flex: 1;
+}
+
+.settings .shortcut-key {
+  min-width: 120px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.settings .shortcut-key[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.settings [role='alert'],
+.settings .warning {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.settings .shortcuts li [role='alert'] {
+  flex-basis: 100%;
+}
+
+.settings .guide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #f0dca8;
+  border-radius: var(--radius);
+  background: #fffaf0;
+}
+
+.settings .guide h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.settings figure {
+  align-self: stretch;
+  margin: 0;
+}
+
+.settings figure ul {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--bg);
+  list-style: none;
+}
+
+.settings figure li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.settings figure kbd {
+  margin-left: auto;
+}
+
+.settings figcaption {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings .palette {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings .palette li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings .palette li + li {
+  border-top: 1px solid var(--border);
+}
+
+.settings .palette li button:not(.ghost) {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.settings .palette .ghost {
+  margin-left: auto;
+}
+
+.settings .palette .chip {
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: 6px;
+}
+
+.settings [role='status'] {
+  color: var(--text-muted);
+  font-size: 12px;
+}
