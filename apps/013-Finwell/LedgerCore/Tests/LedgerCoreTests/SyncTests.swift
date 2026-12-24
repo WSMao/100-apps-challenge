@@ -108,6 +108,48 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    func testATickAndALaterEditOfTheSameRecordBothSurvive() async throws {
+        let (phone, mac) = try await pair()
+        var lunch = expense(30)
+        try phone.edit(at: 10) { $0.save(lunch) }
+        try await phone.sync()
+        try await mac.sync()
+
+        try mac.edit(at: 20) { $0.setReconciled(true, entry: lunch.id, account: cash.id) }
+        lunch.amount = 35
+        try phone.edit(at: 30) { $0.save(lunch) }
+        try await mac.sync()
+        try await phone.sync()
+        try await mac.sync()
+
+        for device in [phone, mac] {
+            XCTAssertEqual(device.ledger.records.map(\.amount), [35])
+            XCTAssertEqual(device.ledger.reconciliations, [ReconciliationMark(entryID: lunch.id, accountID: cash.id)])
+            XCTAssertEqual(try device.store.load(), device.ledger)
+        }
+    }
+
+    func testUntickingElsewhereLaterWinsAndTickingTwiceIsOneMark() async throws {
+        let (phone, mac) = try await pair()
+        let lunch = expense(30)
+        try phone.edit(at: 10) { $0.save(lunch) }
+        try await phone.sync()
+        try await mac.sync()
+
+        try phone.edit(at: 20) { $0.setReconciled(true, entry: lunch.id, account: cash.id) }
+        try mac.edit(at: 21) { $0.setReconciled(true, entry: lunch.id, account: cash.id) }
+        try await phone.sync()
+        try await mac.sync()
+        try await phone.sync()
+        XCTAssertEqual(phone.ledger.reconciliations.count, 1)
+        XCTAssertEqual(mac.ledger.reconciliations.count, 1)
+
+        try mac.edit(at: 30) { $0.setReconciled(false, entry: lunch.id, account: cash.id) }
+        try await mac.sync()
+        try await phone.sync()
+        XCTAssertEqual(phone.ledger.reconciliations, [])
+    }
+
     func testADeletedRecordDisappearsElsewhereAndStaysDeleted() async throws {
         let (phone, mac) = try await pair()
         let lunch = expense(30)

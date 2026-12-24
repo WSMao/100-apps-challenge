@@ -14,12 +14,12 @@ public struct LedgerItem: Equatable, Sendable, Identifiable {
     }
 
     public enum Kind: String, Codable, Sendable {
-        case account, category, project, template, record, trade, stockAction, schedule
+        case account, category, project, template, record, trade, stockAction, schedule, reconciliation
     }
 
     public enum Value: Equatable, Sendable {
         case account(Account), category(Category), project(Project), template(Template), record(Record), trade(StockTrade)
-        case stockAction(StockAction), schedule(Schedule)
+        case stockAction(StockAction), schedule(Schedule), reconciliation(ReconciliationMark)
     }
 
     public let id: ID
@@ -73,6 +73,7 @@ extension LedgerItem: Codable {
             case .trade: .trade(try box.decode(StockTrade.self, forKey: .value))
             case .stockAction: .stockAction(try box.decode(StockAction.self, forKey: .value))
             case .schedule: .schedule(try box.decode(Schedule.self, forKey: .value))
+            case .reconciliation: .reconciliation(try box.decode(ReconciliationMark.self, forKey: .value))
             }
         }
         value = deleted ? nil : content
@@ -96,6 +97,7 @@ extension LedgerItem: Codable {
         case .trade(let trade): try box.encode(trade, forKey: .value)
         case .stockAction(let action): try box.encode(action, forKey: .value)
         case .schedule(let schedule): try box.encode(schedule, forKey: .value)
+        case .reconciliation(let mark): try box.encode(mark, forKey: .value)
         case nil: break
         }
     }
@@ -126,6 +128,7 @@ extension Ledger {
             + records.map { (.init(.record, $0.id), .record($0)) }
             + trades.map { (.init(.trade, $0.id), .trade($0)) }
             + stockActions.map { (.init(.stockAction, $0.id), .stockAction($0)) }
+            + reconciliations.map { (.init(.reconciliation, $0.id), .reconciliation($0)) }
     }
 
     init(itemValues: [LedgerItem.Value]) {
@@ -140,6 +143,7 @@ extension Ledger {
             case .trade(let trade): trades.append(trade)
             case .stockAction(let action): stockActions.append(action)
             case .schedule(let schedule): schedules.append(schedule)
+            case .reconciliation(let mark): reconciliations.append(mark)
             }
         }
     }
