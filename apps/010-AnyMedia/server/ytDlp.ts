@@ -84,8 +84,8 @@ const downloadArgs = [
   // HLS and DASH come in many small pieces. More at once invites sites to throttle or refuse.
   '--concurrent-fragments', '4',
   '--output', '%(title).150B.%(ext)s',
-  // Machine-readable reports on stdout: which streams will be fetched, then each one's bytes.
-  '--print', 'before_dl:anymedia-formats %(format_id)s',
+  // Machine-readable reports on stdout: which streams will be fetched and the picture's codec, then each one's bytes.
+  '--print', 'before_dl:anymedia-formats %(format_id)s %(vcodec)s',
   '--progress', '--newline',
   '--progress-template',
   'download:anymedia-progress %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s',
@@ -95,11 +95,14 @@ const downloadArgs = [
 export type OnDownloadProgress = (fraction: number, bytesPerSecond: number | null) => void;
 
 /** Reads yt-dlp's report lines. */
-function progressReader(onProgress: OnDownloadProgress) {
+function progressReader(onProgress: OnDownloadProgress, onCodec: (codec: string) => void) {
   let streams: string[] = [];
   return (line: string) => {
     const [kind, id = '', done, total, estimate, speed] = line.split(' ');
-    if (kind === 'anymedia-formats') streams = id.split('+');
+    if (kind === 'anymedia-formats') {
+      streams = id.split('+');
+      onCodec(done ?? '');
+    }
     if (kind !== 'anymedia-progress') return;
     const size = Number(total) || Number(estimate);
     const stream = streams.indexOf(id);
@@ -119,13 +122,15 @@ export interface DownloadRequest {
   sound: boolean;
   folder: string;
   onProgress: OnDownloadProgress;
+  /** Told the picture's codec before the download begins, as the site names it: "vp09.00.40.08", or "NA". */
+  onCodec: (codec: string) => void;
   /** Aborting kills yt-dlp and whatever it started. */
   signal: AbortSignal;
   /** `ffmpeg` means "whichever is on PATH", which yt-dlp finds by itself. */
   ffmpegPath: string;
 }
 
-export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleLanguage, height, sound, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
+export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleLanguage, height, sound, folder, onProgress, onCodec, signal, ffmpegPath }: DownloadRequest): Promise<void> {
   // Sorted rather than filtered: yt-dlp measures the shorter side, takes the best within the limit, and still
   // has an answer when all are larger or the site does not say.
   const sort = `${height === null ? 'res' : `res:${height}`},fps,vcodec:h264,acodec:aac`;
@@ -135,7 +140,7 @@ export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { dump, titleL
   const args = [...downloadArgs, ...languageArgs(titleLanguage), ...ffmpeg, '--format', sound ? 'bv*+ba/b' : 'bv*/b', '--format-sort', sort, '--paths', folder, '--load-info-json', details];
   const { code, stderr } = await runProcess(ytDlpPath, args, {
     signal,
-    readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress)),
+    readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress, onCodec)),
   }).catch((error: unknown) => {
     throw signal.aborted ? error : failureFrom(error, 'download_failed');
   });

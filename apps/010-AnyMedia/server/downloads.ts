@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Download, NewDownload, OutputMode } from '../shared/api.ts';
 import { isCutMode, segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { styledName, titleInFileName } from '../shared/fileName.ts';
-import { cutSegment, dropSound, joinClips } from './clip.ts';
+import { cutSegment, dropSound, joinClips, makePlayable, mustConvert } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
 import { canRunFfmpeg } from './tools.ts';
@@ -182,8 +182,8 @@ export function createDownloads(settings: DownloadSettings) {
     try {
       // 100 means saved, so the work itself stops at 99.
       const reach = (fraction: number) => (job.progress = Math.max(job.progress, Math.min(Math.floor(fraction * 100), 99)));
-      // With a cut to follow, the download is the first half.
-      const share = job.segments.length ? 0.5 : 1;
+      // With a cut or a conversion to follow, the download is the first half.
+      let share = job.segments.length ? 0.5 : 1;
       await downloadVideo(settings, {
         dump,
         titleLanguage,
@@ -192,6 +192,9 @@ export function createDownloads(settings: DownloadSettings) {
         folder: staging,
         ffmpegPath: settings.ffmpegPath,
         signal,
+        onCodec: (codec) => {
+          if (mustConvert(codec)) share = 0.5;
+        },
         onProgress: (fraction, bytesPerSecond) => {
           reach(fraction * share);
           job.bytesPerSecond = bytesPerSecond;
@@ -208,10 +211,19 @@ export function createDownloads(settings: DownloadSettings) {
       let finished: Finished[] = [{ file: path.join(staging, downloaded), name }];
       if (job.segments.length) {
         finished = await clip(job, finished[0]!, signal, (fraction) => reach(share + fraction * (1 - share)));
-      } else if (!job.sound) {
-        const silent = path.join(await mkdtemp(path.join(staging, 'silent-')), 'silent.mp4');
-        await dropSound(settings.ffmpegPath, { input: finished[0]!.file, output: silent, signal });
-        finished = [{ file: silent, name }];
+      } else {
+        // A precise cut plays in QuickTime already, and a fast one is never re-encoded.
+        let { file } = finished[0]!;
+        if (!job.sound) {
+          const silent = path.join(await mkdtemp(path.join(staging, 'silent-')), 'silent.mp4');
+          await dropSound(settings.ffmpegPath, { input: file, output: silent, signal });
+          file = silent;
+        }
+        const playable = path.join(await mkdtemp(path.join(staging, 'playable-')), 'playable.mp4');
+        const onProgress = (fraction: number) => reach(share + fraction * (1 - share));
+        // A video that cannot be converted is still worth keeping as it came.
+        if (await makePlayable(settings.ffmpegPath, { input: file, output: playable, signal, onProgress })) file = playable;
+        finished = [{ file, name }];
       }
       // Past this point the files are the user's: a cancel that comes later changes nothing.
       signal.throwIfAborted();

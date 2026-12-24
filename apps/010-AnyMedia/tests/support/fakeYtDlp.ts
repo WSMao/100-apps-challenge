@@ -15,6 +15,8 @@ export interface Scenario {
 export interface DownloadScenario {
   /** The format ids announced before downloading, e.g. ['137', '140']. */
   formatIds?: string[];
+  /** The picture's codec, announced with them. */
+  vcodec?: string;
   /** Progress reports: [format id, downloaded bytes, total bytes, bytes per second]. */
   progress?: [string, number, number, number?][];
   /** Files left in the folder given by `--paths`, by name. */
@@ -49,7 +51,7 @@ const path = require('node:path');
 const dir = __dirname;
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
 const scenario = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
-function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {}, copies = {}, hold, stderr = '', exitCode = 0, helperWrites }) {
+function playDownload({ formatIds = ['18'], vcodec = 'NA', progress = [], files = {}, links = {}, copies = {}, hold, stderr = '', exitCode = 0, helperWrites }) {
   if (helperWrites) {
     // Gives up after a few seconds so a test that fails leaves no process behind.
     const beat = "const fs = require('node:fs'); setInterval(() => fs.appendFileSync(process.argv[1], '.'), 10); setTimeout(() => process.exit(), 8000)";
@@ -59,7 +61,7 @@ function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {
   const folder = args[args.indexOf('--paths') + 1];
   // Kept for the test to read: the service removes its own copy.
   fs.copyFileSync(args[args.indexOf('--load-info-json') + 1], path.join(dir, 'details.json'));
-  process.stdout.write('anymedia-formats ' + formatIds.join('+') + '\\n');
+  process.stdout.write('anymedia-formats ' + formatIds.join('+') + ' ' + vcodec + '\\n');
   for (const [id, done, total, speed = 'NA'] of progress) process.stdout.write(['anymedia-progress', id, done, total, 'NA', speed].join(' ') + '\\n');
   const finish = () => {
     // A test that removed the fake is over, so a run still held then gives up.
