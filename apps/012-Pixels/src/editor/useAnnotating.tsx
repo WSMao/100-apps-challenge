@@ -15,7 +15,6 @@ import {
   annotationAt,
   annotationsIn,
   apply,
-  composite,
   frameOf,
   handlesOf,
   redo,
@@ -29,7 +28,7 @@ import {
   type Style,
 } from '../annotation/document';
 import { shapeOf } from '../annotation/shapes';
-import { paint } from '../ui/paint';
+import { paintBoard } from '../ui/paint';
 import { markRegion, markSelection, viewOf } from './canvasView';
 import {
   cropByEdges,
@@ -276,7 +275,7 @@ export function useAnnotating({
     if (!shown || !canvas.current) return;
     // The text being edited is in the box over the canvas, not on it as well.
     const annotations = shown.annotations.filter((a) => a.id !== draft?.id);
-    paint(canvas.current, composite({ ...shown, annotations }));
+    paintBoard(canvas.current, { ...shown, annotations });
     const marked = selection.filter((a) => a.id !== draft?.id);
     if (marked.length > 0) markSelection(canvas.current, marked.flatMap(handlesOf), origin);
     if (preview?.type === 'crop') markRegion(canvas.current, preview.from, preview.to, origin);

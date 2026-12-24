@@ -326,10 +326,26 @@ export function imageLayer(
 
 /** The board: white, the base on it, every annotation drawn over, in order, as a new bitmap. */
 export function composite(document: AnnotationDocument): PixelImage {
-  const { base } = document;
+  const { width, height } = sizeOf(document);
+  const context = createContext(width, height);
+  drawBoard(context, document);
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+
+/** The board's size in pixels. */
+export function sizeOf(document: AnnotationDocument) {
   const { left, top, right, bottom } = frameOf(document);
-  const size = { width: right - left, height: bottom - top };
-  const context = createContext(size.width, size.height);
+  return { width: right - left, height: bottom - top };
+}
+
+/**
+ * Draws the board onto `context`, which is its size, over whatever was there: straight
+ * onto the canvas on screen, with no bitmap made and copied on the way.
+ */
+export function drawBoard(context: CanvasRenderingContext2D, document: AnnotationDocument) {
+  const { base } = document;
+  const { left, top } = frameOf(document);
+  const size = sizeOf(document);
   context.fillStyle = '#ffffff';
   context.fillRect(0, 0, size.width, size.height);
   if (base.data.length > 0) putPixels(context, base, -left, -top);
@@ -350,7 +366,6 @@ export function composite(document: AnnotationDocument): PixelImage {
     shapeOf(annotation).draw(context, annotation, markerNumber({ annotations }, annotation.id));
     context.restore();
   }
-  return { ...size, data: context.getImageData(0, 0, size.width, size.height).data };
 }
 
 /** The number shown on the marker `id`: 1 for the first marker in the list. */
