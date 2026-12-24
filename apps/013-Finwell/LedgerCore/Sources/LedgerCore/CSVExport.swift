@@ -26,8 +26,9 @@ extension Ledger {
         }
 
         // 沒有資料的段落也保留標題，看得出是空的而不是漏掉。
-        let sections = CSVExport.sections.map { kind, title, header in
-            export.section(title, header, rows[kind] ?? [])
+        let sections = CSVExport.order.map { kind in
+            let layout = CSVExport.layout(kind)
+            return export.section(layout.title, layout.header, rows[kind] ?? [])
         }
         return "\u{FEFF}" + sections.joined(separator: "\r\n")
     }
@@ -61,16 +62,34 @@ private struct CSVExport {
 
     private static let contentHeader = ["類型", "金額", "帳戶", "轉入帳戶", "類別", "子類別", "專案", "名稱", "商家", "備註", "對象"]
 
-    static let sections: [(LedgerItem.Kind, String, [String])] = [
-        (.record, "紀錄", ["日期"] + contentHeader + ["排程入帳"]),
-        (.account, "帳戶", ["名稱", "類型", "初始餘額", "結帳日", "繳款日"]),
-        (.category, "類別", ["類型", "名稱", "子類別", "圖示", "顏色"]),
-        (.project, "專案", ["名稱", "每月預算"]),
-        (.template, "範本", ["範本名稱"] + contentHeader),
-        (.schedule, "排程", contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"]),
-        (.trade, "股票買賣", ["日期", "買賣", "市場", "幣別", "股票代號", "股票名稱", "股數", "成交價", "手續費", "稅", "帳戶"]),
-        (.stockAction, "股利與分割", ["日期", "種類", "市場", "幣別", "股票代號", "股利總額", "預扣稅", "入帳帳戶", "配股股數", "分割前股數", "分割後股數"]),
-    ]
+    /// 段落在檔案裡的順序。
+    static let order: [LedgerItem.Kind] = LedgerItem.Kind.allCases.sorted { position($0) < position($1) }
+
+    private static func position(_ kind: LedgerItem.Kind) -> Int {
+        switch kind {
+        case .record: 0
+        case .account: 1
+        case .category: 2
+        case .project: 3
+        case .template: 4
+        case .schedule: 5
+        case .trade: 6
+        case .stockAction: 7
+        }
+    }
+
+    static func layout(_ kind: LedgerItem.Kind) -> (title: String, header: [String]) {
+        switch kind {
+        case .record: (title: "紀錄", header: ["日期"] + contentHeader + ["排程入帳"])
+        case .account: (title: "帳戶", header: ["名稱", "類型", "初始餘額", "結帳日", "繳款日"])
+        case .category: (title: "類別", header: ["類型", "名稱", "子類別", "圖示", "顏色"])
+        case .project: (title: "專案", header: ["名稱", "每月預算"])
+        case .template: (title: "範本", header: ["範本名稱"] + contentHeader)
+        case .schedule: (title: "排程", header: contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"])
+        case .trade: (title: "股票買賣", header: ["日期", "買賣", "市場", "幣別", "股票代號", "股票名稱", "股數", "成交價", "手續費", "稅", "帳戶"])
+        case .stockAction: (title: "股利與分割", header: ["日期", "種類", "市場", "幣別", "股票代號", "股利總額", "預扣稅", "入帳帳戶", "配股股數", "分割前股數", "分割後股數"])
+        }
+    }
 
     func section(_ title: String, _ header: [String], _ rows: [[Cell]]) -> String {
         ([[.text(title)], header.map(Cell.text)] + rows)
