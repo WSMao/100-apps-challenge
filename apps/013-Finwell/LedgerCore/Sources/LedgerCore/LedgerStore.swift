@@ -28,6 +28,14 @@ public struct LedgerStore: Sendable {
         return Ledger(itemValues: try items().compactMap(\.value))
     }
 
+    /// App 啟動時用：尚未存過檔就以預設帳本開始並立刻存檔，之後刪掉預設項目才留得下刪除標記。
+    public func loadOrStart() throws -> Ledger {
+        if let ledger = try load() { return ledger }
+        let starter = Ledger.starter()
+        try save(starter)
+        return starter
+    }
+
     /// 存檔裡的所有項目，含刪除標記。尚未存過檔時是空的。
     public func items() throws -> [LedgerItem] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
@@ -39,22 +47,59 @@ public struct LedgerStore: Sendable {
             // 第 1 版是整本帳一個物件、沒有逐項目的時間；用檔案修改時間，各項目不會晚於它。
             let written = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
             return try decoder.decode(Ledger.self, from: data).itemValues
-                .map { LedgerItem(id: $0.id, modifiedAt: written ?? .distantPast, value: $0.value) }
+                .map { LedgerItem(id: $0.id, modifiedAt: written ?? .distantPast, value: $0.value, order: LedgerItem.unordered) }
+                .fillingOrder()
         }
-        return try decoder.decode(Document.self, from: data).items
+        return try decoder.decode(Document.self, from: data).items.fillingOrder()
     }
 
     /// 和存檔裡的版本比對：新增或改過的項目記為 `now` 修改，拿掉的項目留下刪除標記。
     public func save(_ ledger: Ledger, at now: Date = .now) throws {
         let previous = try items()
         var unmatched = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // 原封不動的預設項目不算任何人的修改，不可蓋掉別台裝置改過或刪掉的版本。
+        let defaults = Dictionary(uniqueKeysWithValues: Ledger.starter().itemValues.map { ($0.id, $0.value) })
+        var counts: [LedgerItem.Kind: Int] = [:]
         var items = ledger.itemValues.map { id, value in
-            if let old = unmatched.removeValue(forKey: id), old.value == value { return old }
-            return LedgerItem(id: id, modifiedAt: now, value: value)
+            let position = counts[id.kind, default: 0]
+            counts[id.kind] = position + 1
+            let old = unmatched.removeValue(forKey: id)
+            if let old, old.value == value { return old }
+            let pristine = old == nil && defaults[id] == value
+            let modifiedAt = pristine ? .distantPast : Self.stamp(now, after: old)
+            // 改過的項目留在原位；新的（含刪掉又加回來的）排在建立的時間點。
+            let kept = old?.isDeleted == false ? old : nil
+            return LedgerItem(id: id, modifiedAt: modifiedAt, value: value,
+                              createdAt: kept?.createdAt, order: kept?.order ?? position)
         }
         // 帳本裡不見了的項目留下刪除標記。
         items += previous.filter { unmatched[$0.id] != nil }
-            .map { $0.isDeleted ? $0 : LedgerItem(id: $0.id, modifiedAt: now, value: nil) }
+            .map {
+                guard !$0.isDeleted else { return $0 }
+                let modifiedAt = Self.stamp(now, after: $0)
+                guard $0.id.kind == .account else { return LedgerItem(id: $0.id, modifiedAt: modifiedAt, value: nil) }
+                return LedgerItem(id: $0.id, modifiedAt: modifiedAt, value: nil, deletedValue: $0.value,
+                                  createdAt: $0.createdAt, order: $0.order)
+            }
+        try write(items)
+    }
+
+    /// 看著舊版本改出來的版本一定比它新，即使舊版本來自時鐘較快的裝置。
+    private static func stamp(_ now: Date, after old: LedgerItem?) -> Date {
+        guard let old else { return now }
+        return max(now, old.modifiedAt.addingTimeInterval(0.001))
+    }
+
+    /// 併入別處來的項目。有改到存檔時回傳併入後的帳本。
+    func merge(_ remote: [LedgerItem]) throws -> Ledger? {
+        let local = try items()
+        let merged = LedgerItem.merge(local, remote)
+        guard merged != local else { return nil }
+        try write(merged)
+        return Ledger(itemValues: merged.compactMap(\.value))
+    }
+
+    private func write(_ items: [LedgerItem]) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(Document(version: Self.formatVersion, items: items)).write(to: url, options: .atomic)
     }
