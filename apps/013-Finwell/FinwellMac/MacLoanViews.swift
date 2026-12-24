@@ -19,7 +19,8 @@ struct MacLoanFields: View {
             ChoiceField(label: "用過的對象", selection: counterparty, options: model.ledger.counterparties.map { ($0, $0) })
         }
         if action.wrappedValue.settles != nil {
-            LabeledContent("未結", value: model.ledger.outstanding(action.wrappedValue, with: counterparty.wrappedValue).money)
+            let currency = model.ledger.currency(of: draft.accountID)
+            LabeledContent("未結", value: model.ledger.outstanding(action.wrappedValue, with: counterparty.wrappedValue, currency: currency).money(in: currency))
         }
     }
 }
@@ -36,10 +37,10 @@ struct MacLoansSection: View {
                     LabeledContent(balance.counterparty) {
                         VStack(alignment: .trailing) {
                             if balance.receivable != 0 {
-                                Text("\(balance.receivable > 0 ? "應收" : "多收") \(abs(balance.receivable).money)")
+                                Text("\(balance.receivable > 0 ? "應收" : "多收") \(abs(balance.receivable).money(in: balance.currency))")
                             }
                             if balance.payable != 0 {
-                                Text("\(balance.payable > 0 ? "應付" : "多還") \(abs(balance.payable).money)")
+                                Text("\(balance.payable > 0 ? "應付" : "多還") \(abs(balance.payable).money(in: balance.currency))")
                             }
                         }
                         .monospacedDigit()

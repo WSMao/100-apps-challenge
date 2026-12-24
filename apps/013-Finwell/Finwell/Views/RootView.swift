@@ -161,7 +161,7 @@ struct QuickTemplatesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Text(template.title).font(.subheadline)
-                    Text(template.record.amount.money)
+                    Text(template.record.amountText)
                         .font(.system(.title3, design: .rounded, weight: .semibold))
                         .foregroundStyle(Theme.color(for: template.record.kind))
                 }
@@ -173,6 +173,7 @@ struct QuickTemplatesView: View {
                     var record = template.record
                     record.id = UUID()
                     record.date = .onDay(date)
+                    record = model.ledger.repriced(record, quotes: model.quotes)
                     model.update { $0.save(record) }
                     added = template.title
                 } label: {

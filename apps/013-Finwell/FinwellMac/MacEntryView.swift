@@ -8,6 +8,7 @@ struct MacEntryView: View {
     @State private var draft = Record(kind: .expense, amount: 0, date: .now, accountID: UUID())
     @State private var amount = ""
     @State private var warning: String?
+    @State private var exchange = ExchangeInput()
     @FocusState private var amountFocused: Bool
 
     private var category: LedgerCore.Category? { model.category(draft.categoryID) }
@@ -34,13 +35,14 @@ struct MacEntryView: View {
                 TextField("金額", text: $amount, prompt: Text("可輸入算式，例如 120+35"))
                     .focused($amountFocused)
                     .accessibilityIdentifier("amount")
+                exchangeFields
                 if draft.loan != nil {
                     MacLoanFields(draft: $draft)
                     ChoiceField(label: "帳戶", selection: $draft.accountID, options: accounts)
                 } else if draft.kind == .transfer {
                     ChoiceField(label: "轉出帳戶", selection: $draft.accountID, options: accounts)
                     ChoiceField(label: "轉入帳戶", selection: $draft.toAccountID,
-                                options: model.ledger.accounts.map { (UUID?.some($0.id), $0.name) })
+                                options: accounts.map { (UUID?.some($0.value), $0.title) })
                 } else {
                     ChoiceField(label: "類別", selection: $draft.categoryID,
                                 options: model.ledger.categories.filter { $0.kind == draft.kind }.map { (UUID?.some($0.id), $0.name) })
@@ -77,13 +79,41 @@ struct MacEntryView: View {
         .onChange(of: draft.kind) { draft = model.ledger.withDefaults(draft) }
         .onChange(of: draft.loan == nil) { draft = model.ledger.withDefaults(draft) }
         .onChange(of: draft.categoryID) { draft.subcategory = nil }
+        // 換了帳戶，手填的匯率與轉入金額可能不是同一個幣別。
+        .onChange(of: [draft.accountID, draft.toAccountID]) { exchange = ExchangeInput() }
     }
 
-    private var accounts: [(value: UUID, title: String)] { model.ledger.accounts.map { ($0.id, $0.name) } }
+    private var accounts: [(value: UUID, title: String)] {
+        model.ledger.accounts.map { account in
+            (account.id, account.currencyCode.map { "\(account.name)（\($0)）" } ?? account.name)
+        }
+    }
+
+    private var typedAmount: Decimal? { AmountKeypad(typing: amount)?.value }
+
+    @ViewBuilder private var exchangeFields: some View {
+        let fields = ExchangeInput.fields(for: draft, in: model.ledger)
+        if fields.needsReceived {
+            TextField("轉入金額（\(fields.target)）", text: Binding(
+                get: { exchange.receivedText(for: draft, amount: typedAmount, in: model.ledger, quotes: model.quotes) },
+                set: { exchange.typedReceived = $0 }))
+                .accessibilityIdentifier("receivedAmount")
+        }
+        if fields.needsRate {
+            TextField("匯率（1 \(fields.source) 的台幣）", text: Binding(
+                get: { exchange.rateText(for: draft, in: model.ledger, quotes: model.quotes) },
+                set: { exchange.typedRate = $0 }))
+                .accessibilityIdentifier("rate")
+            if exchange.typedRate == nil, let suggestion = exchange.suggestion(for: draft, in: model.ledger, quotes: model.quotes) {
+                Text("帶入 \(suggestion.title)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
 
     private func save() {
         do {
-            let record = try model.ledger.validated(draft, amount: AmountKeypad(typing: amount)?.value)
+            let filled = exchange.applied(to: draft, amount: typedAmount, in: model.ledger, quotes: model.quotes)
+            let record = try model.ledger.validated(filled, amount: typedAmount)
             model.update { $0.save(record) }
             dismiss()
         } catch {

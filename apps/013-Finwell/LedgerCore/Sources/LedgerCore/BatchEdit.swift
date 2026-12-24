@@ -5,7 +5,7 @@ public enum RecordBatchEdit: Equatable, Sendable {
     case delete
     /// 只改同類型（支出或收入）的紀錄。子類別屬於原類別，一併清掉。
     case category(UUID)
-    /// 轉帳有兩個帳戶，不知道要改哪一邊，不動。
+    /// 轉帳有兩個帳戶，不知道要改哪一邊，不動。幣別不同的帳戶也不動，金額不能直接換幣別。
     case account(UUID)
     /// nil 代表移出專案。
     case project(UUID?)
@@ -56,7 +56,8 @@ extension Ledger {
             record.categoryID = id
             record.subcategory = nil
         case .account(let id):
-            guard record.kind != .transfer, accounts.contains(where: { $0.id == id }) else { break }
+            guard record.kind != .transfer, accounts.contains(where: { $0.id == id }),
+                  currency(of: id) == record.currency ?? Self.homeCurrency else { break }
             record.accountID = id
         case .project(let id):
             guard id == nil || projects.contains(where: { $0.id == id }) else { break }

@@ -6,8 +6,13 @@ struct MacAccountsView: View {
 
     var body: some View {
         List {
-            LabeledContent("淨資產", value: model.ledger.netWorth.money)
+            let net = model.netWorth
+            LabeledContent("淨資產", value: net.total.money)
                 .font(.title2.weight(.semibold))
+            ForEach(net.rates, id: \.currency) { LabeledContent("匯率", value: $0.title) }
+            if let warning = net.missingWarning {
+                Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.expense)
+            }
             let holdings = model.ledger.holdings()
             if holdings.contains(where: { $0.shares > 0 }) {
                 LabeledContent("股票持股（以成本計）", value: holdings.reduce(0) { $0 + $1.cost }.money)
@@ -19,12 +24,12 @@ struct MacAccountsView: View {
                     Section(kind.title) {
                         ForEach(accounts) { account in
                             LabeledContent {
-                                Text(model.ledger.balance(of: account.id).money).monospacedDigit()
+                                Text(model.ledger.balance(of: account.id).money(in: account.currency)).monospacedDigit()
                             } label: {
                                 Text(account.name)
                                 if let cycle = account.billingCycle(containing: .now) {
                                     let spent = model.ledger.spending(on: account.id, in: cycle)
-                                    Text("本期 \(spent.money) · \(cycle.statementDate.slashTitle) 結帳 · \(cycle.dueDate.slashTitle) 繳款")
+                                    Text("本期 \(spent.money(in: account.currency)) · \(cycle.statementDate.slashTitle) 結帳 · \(cycle.dueDate.slashTitle) 繳款")
                                 }
                             }
                         }
@@ -70,6 +75,9 @@ struct MacReportsView: View {
             LabeledContent("支出", value: totals.expense.money)
             LabeledContent("收入", value: totals.income.money)
             LabeledContent("結餘", value: totals.net.money)
+            if totals.unconverted > 0 {
+                Text("有 \(totals.unconverted) 筆外幣紀錄缺匯率，未計入").foregroundStyle(Theme.expense)
+            }
             Section {
                 ForEach(slices, id: \.categoryID) { slice in
                     LabeledContent {

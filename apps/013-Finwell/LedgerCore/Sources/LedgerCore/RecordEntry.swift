@@ -3,6 +3,8 @@ import Foundation
 /// 記帳表單送出時缺了什麼。
 public enum RecordProblem: LocalizedError, Equatable, Sendable {
     case amount, account, sameTransferAccount, counterparty
+    /// 外幣缺匯率、跨幣別轉帳缺轉入金額。
+    case rate, toAmount
     /// 收回或償還超過未結金額；附上最多可填的數字。
     case exceedsOutstanding(Decimal)
 
@@ -12,6 +14,8 @@ public enum RecordProblem: LocalizedError, Equatable, Sendable {
         case .account: "請先新增帳戶"
         case .sameTransferAccount: "轉出與轉入帳戶不能相同"
         case .counterparty: "請填寫對象"
+        case .rate: "請輸入大於 0 的匯率"
+        case .toAmount: "請輸入大於 0 的轉入金額"
         case .exceedsOutstanding(let limit): "超過未結金額，最多 \(limit.formatted(.number.precision(.fractionLength(0...2))))"
         }
     }
@@ -43,6 +47,7 @@ extension Ledger {
         guard accounts.contains(where: { $0.id == record.accountID }) else { throw RecordProblem.account }
         var record = record
         record.amount = amount
+        record = try withCurrency(record)
         if record.loan != nil { return try validatedLoan(record) }
         if record.kind == .transfer {
             guard let target = record.toAccountID, target != record.accountID else { throw RecordProblem.sameTransferAccount }

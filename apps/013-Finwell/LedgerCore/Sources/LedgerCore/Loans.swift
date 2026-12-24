@@ -53,43 +53,60 @@ extension Record {
 /// 某個對象的未結金額。收得或還得比原本多時是負數。
 public struct CounterpartyBalance: Equatable, Sendable, Identifiable {
     public let counterparty: String
+    /// 金額的幣別；不同幣別分開算，匯率變動不影響結清。
+    public let currency: String
     /// 應收：對方還沒還給自己的。
     public let receivable: Decimal
     /// 應付：自己還沒還給對方的。
     public let payable: Decimal
 
-    public var id: String { counterparty }
+    public var id: String { "\(counterparty)/\(currency)" }
 
-    public init(counterparty: String, receivable: Decimal, payable: Decimal) {
+    public init(counterparty: String, currency: String = Ledger.homeCurrency, receivable: Decimal, payable: Decimal) {
         self.counterparty = counterparty
+        self.currency = currency
         self.receivable = receivable
         self.payable = payable
     }
 }
 
 extension Ledger {
-    /// 還有未結金額的對象，依名稱排序。
+    /// 還有未結金額的對象與幣別，依名稱排序，同一對象台幣在前。
     public func outstandingLoans() -> [CounterpartyBalance] {
-        Dictionary(grouping: records.filter { $0.loan != nil }) { $0.loan!.counterparty }
-            .map { counterparty, records in
-                func sum(_ action: LoanAction) -> Decimal {
-                    records.filter { $0.loan?.action == action }.reduce(0) { $0 + $1.amount }
-                }
-                return CounterpartyBalance(counterparty: counterparty,
-                                           receivable: sum(.advance) - sum(.collect),
-                                           payable: sum(.borrow) - sum(.repay))
+        struct Key: Hashable { let counterparty: String, currency: String }
+        return Dictionary(grouping: records.filter { $0.loan != nil }) {
+            Key(counterparty: $0.loan!.counterparty, currency: $0.currency ?? Self.homeCurrency)
+        }
+        .map { key, records in
+            func sum(_ action: LoanAction) -> Decimal {
+                records.filter { $0.loan?.action == action }.reduce(0) { $0 + $1.amount }
             }
-            .filter { $0.receivable != 0 || $0.payable != 0 }
-            .sorted { $0.counterparty < $1.counterparty }
+            return CounterpartyBalance(counterparty: key.counterparty, currency: key.currency,
+                                       receivable: sum(.advance) - sum(.collect),
+                                       payable: sum(.borrow) - sum(.repay))
+        }
+        .filter { $0.receivable != 0 || $0.payable != 0 }
+        .sorted {
+            ($0.counterparty, $0.currency == Self.homeCurrency ? "" : $0.currency)
+                < ($1.counterparty, $1.currency == Self.homeCurrency ? "" : $1.currency)
+        }
+    }
+
+    /// 應收減應付換算成台幣。
+    public func netLoans(quotes: [ExchangeRate] = []) -> NetWorth {
+        converted(outstandingLoans().reduce(into: [:]) { $0[$1.currency, default: 0] += $1.receivable - $1.payable },
+                  quotes: quotes)
     }
 }
 
 extension Ledger {
     /// 某個對象在這個動作上還能收回或償還多少；`excluding` 是正在修改的紀錄。
-    public func outstanding(_ action: LoanAction, with counterparty: String, excluding recordID: UUID? = nil) -> Decimal {
+    public func outstanding(_ action: LoanAction, with counterparty: String, currency: String = Ledger.homeCurrency,
+                            excluding recordID: UUID? = nil) -> Decimal {
         guard let original = action.settles else { return 0 }
         return records.reduce(0) { sum, record in
-            guard record.id != recordID, let loan = record.loan, loan.counterparty == counterparty else { return sum }
+            guard record.id != recordID, let loan = record.loan, loan.counterparty == counterparty,
+                  (record.currency ?? Self.homeCurrency) == currency else { return sum }
             if loan.action == original { return sum + record.amount }
             return loan.action == action ? sum - record.amount : sum
         }
@@ -102,9 +119,10 @@ extension Ledger {
         loan.counterparty = loan.counterparty.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !loan.counterparty.isEmpty else { throw RecordProblem.counterparty }
         if loan.action.settles != nil {
-            var limit = max(outstanding(loan.action, with: loan.counterparty, excluding: record.id), 0)
+            var limit = max(outstanding(loan.action, with: loan.counterparty, currency: record.currency ?? Self.homeCurrency,
+                                        excluding: record.id), 0)
             // 同步後可能已經超收；不讓它變多即可，原紀錄仍要能修改。
-            if let old = records.first(where: { $0.id == record.id }), old.loan == loan { limit = max(limit, old.amount) }
+            if let old = records.first(where: { $0.id == record.id }), old.loan == loan, old.currency == record.currency { limit = max(limit, old.amount) }
             guard record.amount <= limit else { throw RecordProblem.exceedsOutstanding(limit) }
         }
         record.loan = loan

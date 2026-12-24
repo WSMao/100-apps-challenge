@@ -34,7 +34,7 @@ struct TemplatesView: View {
     var body: some View {
         List {
             ForEach(model.ledger.templates) { template in
-                LabeledContent(template.title, value: template.record.amount.money)
+                LabeledContent(template.title, value: template.record.amountText)
             }
             .onDelete { offsets in model.update { $0.templates.remove(atOffsets: offsets) } }
         }

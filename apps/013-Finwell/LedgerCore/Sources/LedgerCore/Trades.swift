@@ -12,7 +12,7 @@ public enum TradeSide: String, Codable, CaseIterable, Sendable {
 }
 
 public enum TradeError: LocalizedError, Equatable {
-    case invalidInput, insufficientShares, invalidAction, notHeld
+    case invalidInput, insufficientShares, invalidAction, notHeld, currencyMismatch
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +20,7 @@ public enum TradeError: LocalizedError, Equatable {
         case .insufficientShares: "賣出股數超過當時的持股。"
         case .invalidAction: "請填寫股票代號；股利金額需大於 0，預扣稅不可為負或超過股利；股數與分割比例需為正整數，且分割前後不同。"
         case .notHeld: "當時的持股不足，無法記錄這筆股利或分割。"
+        case .currencyMismatch: "台股的股款與股利只能使用台幣帳戶。"
         }
     }
 }
@@ -160,6 +161,7 @@ extension Ledger {
         trade.symbol = Self.normalized(trade.symbol)
         guard !trade.symbol.isEmpty, Self.isPositiveWhole(trade.shares),
               trade.price > 0, trade.fee >= 0, trade.tax >= 0 else { throw TradeError.invalidInput }
+        guard currency(of: trade.accountID) == trade.market.currencyCode else { throw TradeError.currencyMismatch }
         var changed = trades
         if let index = changed.firstIndex(where: { $0.id == trade.id }) {
             changed[index] = trade
@@ -174,6 +176,9 @@ extension Ledger {
         var action = action
         action.symbol = Self.normalized(action.symbol)
         guard !action.symbol.isEmpty else { throw TradeError.invalidAction }
+        if let accountID = action.accountID, currency(of: accountID) != action.market.currencyCode {
+            throw TradeError.currencyMismatch
+        }
         let sameStock = trades.filter { $0.market == action.market && $0.symbol == action.symbol && $0.date < action.date }
         /// 這筆生效前一刻的股數。
         var held: Decimal {

@@ -1,0 +1,122 @@
+import Foundation
+
+/// 某一天 1 單位外幣等於多少台幣。
+public struct ExchangeRate: Codable, Hashable, Sendable {
+    public var currency: String
+    public var rate: Decimal
+    public var date: Date
+
+    public init(currency: String, rate: Decimal, date: Date) {
+        self.currency = currency
+        self.rate = rate
+        self.date = date
+    }
+}
+
+/// 淨資產，以及換算的依據。
+public struct NetWorth: Equatable, Sendable {
+    public var total: Decimal
+    /// 用到的匯率，依幣別代碼排序。
+    public var rates: [ExchangeRate]
+    /// 有金額但沒有任何匯率、沒算進 `total` 的幣別。
+    public var missing: [String]
+
+    public init(total: Decimal, rates: [ExchangeRate], missing: [String]) {
+        self.total = total
+        self.rates = rates
+        self.missing = missing
+    }
+}
+
+extension Ledger {
+    /// 最新的已知匯率：手動更新的 `quotes`、各筆交易當時的匯率、帳戶的開戶匯率，取日期最新的。
+    /// 指定 `day` 時取那天（含）以前最新的；那天以前沒有就取之後最早的。
+    public func latestRate(of currency: String, quotes: [ExchangeRate] = [], on day: Date? = nil,
+                           calendar: Calendar = .current) -> ExchangeRate? {
+        // 同一時間以手動更新的為準，所以排在最後。
+        var known = accounts.compactMap { account -> ExchangeRate? in
+            guard account.currency == currency, let rate = account.openingRate else { return nil }
+            return ExchangeRate(currency: currency, rate: rate, date: account.openingRateDate ?? .distantPast)
+        }
+        for record in records {
+            if record.currency == currency, let rate = record.rate {
+                known.append(.init(currency: currency, rate: rate, date: record.date))
+            }
+            // 轉入外幣帳戶時，成交匯率要用兩邊金額回推。
+            if record.kind == .transfer, let received = record.toAmount, received > 0,
+               self.currency(of: record.toAccountID) == currency, let paid = record.homeAmount {
+                known.append(.init(currency: currency, rate: paid / received, date: record.date))
+            }
+        }
+        known += quotes.filter { $0.currency == currency }
+        let newestLast = known.enumerated().sorted { ($0.element.date, $0.offset) < ($1.element.date, $1.offset) }.map(\.element)
+        guard let day else { return newestLast.last }
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day))!
+        return newestLast.last { $0.date < end } ?? newestLast.first
+    }
+
+    /// 帳戶餘額、持股、應收減應付，外幣用最新匯率換成台幣。還沒有行情，持股以成本計。
+    public func netWorthSummary(quotes: [ExchangeRate] = []) -> NetWorth {
+        var amounts: [String: Decimal] = [:]
+        for account in accounts { amounts[account.currency, default: 0] += balance(of: account.id) }
+        // 持股的買賣只能用台幣帳戶，成本就是台幣。
+        amounts[Self.homeCurrency, default: 0] += holdings().reduce(0) { $0 + $1.cost }
+        for loan in outstandingLoans() { amounts[loan.currency, default: 0] += loan.receivable - loan.payable }
+        return converted(amounts, quotes: quotes)
+    }
+
+    /// 各幣別金額換算成台幣的合計。
+    func converted(_ amounts: [String: Decimal], quotes: [ExchangeRate]) -> NetWorth {
+        var result = NetWorth(total: amounts[Self.homeCurrency] ?? 0, rates: [], missing: [])
+        for (currency, amount) in amounts.sorted(by: { $0.key < $1.key }) where currency != Self.homeCurrency && amount != 0 {
+            guard let latest = latestRate(of: currency, quotes: quotes) else {
+                result.missing.append(currency)
+                continue
+            }
+            result.total += amount * latest.rate
+            result.rates.append(latest)
+        }
+        return result
+    }
+}
+
+/// 匯率來源。第一版還沒有選定網路來源，匯率都是手動輸入。
+public protocol ExchangeRateProvider: Sendable {
+    func rate(for currency: String) async throws -> ExchangeRate
+}
+
+/// 手動更新或抓到的最新匯率。本機快取，不進帳本、不同步。
+public struct RateCache: Sendable {
+    public let url: URL
+
+    public init(url: URL) { self.url = url }
+
+    /// 沒有檔案或讀不懂時是空的；帳本裡各筆交易的匯率仍在。
+    public func load() -> [ExchangeRate] {
+        (try? JSONDecoder().decode([ExchangeRate].self, from: Data(contentsOf: url))) ?? []
+    }
+
+    public func save(_ quotes: [ExchangeRate]) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(quotes).write(to: url, options: .atomic)
+    }
+
+    /// 換掉同幣別的匯率，依幣別代碼排序。
+    public static func replacing(_ quote: ExchangeRate, in quotes: [ExchangeRate]) -> [ExchangeRate] {
+        (quotes.filter { $0.currency != quote.currency } + [quote]).sorted { $0.currency < $1.currency }
+    }
+
+    /// 抓不到的幣別沿用最後一次的匯率（日期不變），並列在 `failed`。
+    public static func refresh(_ quotes: [ExchangeRate], currencies: [String],
+                               from provider: some ExchangeRateProvider) async -> (quotes: [ExchangeRate], failed: [String]) {
+        var quotes = quotes, failed: [String] = []
+        for currency in currencies {
+            do {
+                quotes = replacing(try await provider.rate(for: currency), in: quotes)
+            } catch {
+                failed.append(currency)
+            }
+        }
+        return (quotes, failed)
+    }
+}

@@ -202,8 +202,10 @@ struct TradeForm: View {
         _accountID = State(initialValue: editing?.accountID)
     }
 
-    /// 股款不能用信用卡付。
-    private var accounts: [Account] { model.ledger.accounts.filter { $0.kind != .creditCard } }
+    /// 股款不能用信用卡付，也只能用台幣帳戶。
+    private var accounts: [Account] {
+        model.ledger.accounts.filter { $0.kind != .creditCard && $0.currency == (editing?.market ?? .taiwan).currencyCode }
+    }
     private var selectedAccountID: UUID? { accountID ?? (accounts.first { $0.kind == .bank } ?? accounts.first)?.id }
 
     var body: some View {
