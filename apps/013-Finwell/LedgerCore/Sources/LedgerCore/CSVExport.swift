@@ -59,7 +59,7 @@ private struct CSVExport {
     let ledger: Ledger
     let calendar: Calendar
 
-    private static let contentHeader = ["類型", "金額", "帳戶", "轉入帳戶", "類別", "子類別", "專案", "名稱", "商家", "備註"]
+    private static let contentHeader = ["類型", "金額", "帳戶", "轉入帳戶", "類別", "子類別", "專案", "名稱", "商家", "備註", "對象"]
 
     static let sections: [(LedgerItem.Kind, String, [String])] = [
         (.record, "紀錄", ["日期"] + contentHeader + ["排程入帳"]),
@@ -148,7 +148,8 @@ private struct CSVExport {
     /// 紀錄、範本與排程共有的欄位。
     private func content(_ record: Record) -> [Cell] {
         [
-            .text(record.kind.csvTitle),
+            // 代墊借還不是支出或收入，類型寫它的動作。
+            .text(record.loan?.action.title ?? record.kind.csvTitle),
             number(record.amount),
             account(record.accountID),
             account(record.toAccountID),
@@ -158,6 +159,7 @@ private struct CSVExport {
             .text(record.name),
             .text(record.merchant),
             .text(record.note),
+            .text(record.loan?.counterparty ?? ""),
         ]
     }
 
