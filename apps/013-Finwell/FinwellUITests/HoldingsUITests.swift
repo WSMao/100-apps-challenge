@@ -63,4 +63,40 @@ final class HoldingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已出清"].waitForExistence(timeout: 5))
         attach("holdings")
     }
+
+    private func addAction(_ kind: String, _ fields: [(String, String)]) {
+        tapWhenItExists(app.buttons["新增股利或分割"])
+        tapWhenItExists(app.buttons[kind])
+        for (identifier, text) in fields { type(text, into: identifier) }
+        attach("action-form-\(kind)")
+        app.buttons["儲存"].tap()
+    }
+
+    private func assertValue(_ identifier: String, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        let element = app.staticTexts[identifier]
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "\(identifier) 沒有出現", file: file, line: line)
+        XCTAssertEqual(element.label, expected, file: file, line: line)
+    }
+
+    /// 範例資料 20 天前買了 2330 共 20 股，成本 20,028。
+    func testDividendsAndSplitsChangeSharesAverageCostAndIncome() {
+        app = XCUIApplication()
+        app.launchArguments = ["-sampleData"]
+        app.launch()
+        tapWhenItExists(app.buttons["帳戶"])
+        tapWhenItExists(app.buttons["holdingsLink"])
+        tapWhenItExists(app.buttons.matching(identifier: "holdingRow").matching(NSPredicate(format: "label CONTAINS '2330'")).firstMatch)
+
+        addAction("股票股利", [("actionShares", "5")])
+        assertValue("holdingShares", "股數、25")
+        assertValue("holdingAverageCost", "平均成本、801.12")
+
+        addAction("現金股利", [("actionAmount", "500"), ("actionTax", "30")])
+        assertValue("dividendIncome", "+470")
+
+        addAction("分割", [("actionSplitTo", "4")])
+        assertValue("holdingShares", "股數、100")
+        assertValue("holdingAverageCost", "平均成本、200.28")
+        attach("holding-dividends")
+    }
 }

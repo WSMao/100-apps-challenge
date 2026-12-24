@@ -343,6 +343,26 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    func testAnAccountDeletedOnOneDeviceSurvivesWhenTheOtherReceivedADividendInIt() async throws {
+        let (phone, mac) = try await pair()
+        let dividends = Account(name: "股利戶", kind: .bank)
+        try phone.edit(at: 1) { $0.accounts.append(dividends) }
+        try phone.edit(at: 2) { try! $0.saveTrade(trade(.buy, 10, day: 0)) }
+        for device in [phone, mac] { try await device.sync() }
+
+        try phone.edit(at: 20) { XCTAssertTrue($0.removeAccount(dividends.id)) }
+        try mac.edit(at: 10) {
+            try! $0.saveStockAction(StockAction(symbol: "2330", date: Date(timeIntervalSinceReferenceDate: 86_400),
+                detail: .cashDividend(amount: 80, withholdingTax: nil, accountID: dividends.id)))
+        }
+        for device in [phone, mac, phone] { try await device.sync() }
+
+        for device in [phone, mac] {
+            XCTAssertTrue(device.ledger.accounts.contains(dividends))
+            XCTAssertEqual(device.ledger.balance(of: dividends.id), 80)
+        }
+    }
+
     /// 兩台離線各自賣出同一批股票：兩筆都保留、持股不為負，刪掉一筆後恢復正常。
     func testSalesOfTheSameSharesOnTwoDevicesAreKeptAndReportedAsOversold() async throws {
         let (phone, mac) = try await pair()

@@ -14,12 +14,12 @@ public struct LedgerItem: Equatable, Sendable, Identifiable {
     }
 
     public enum Kind: String, Codable, Sendable {
-        case account, category, project, template, record, trade, schedule
+        case account, category, project, template, record, trade, stockAction, schedule
     }
 
     public enum Value: Equatable, Sendable {
         case account(Account), category(Category), project(Project), template(Template), record(Record), trade(StockTrade)
-        case schedule(Schedule)
+        case stockAction(StockAction), schedule(Schedule)
     }
 
     public let id: ID
@@ -71,6 +71,7 @@ extension LedgerItem: Codable {
             case .template: .template(try box.decode(Template.self, forKey: .value))
             case .record: .record(try box.decode(Record.self, forKey: .value))
             case .trade: .trade(try box.decode(StockTrade.self, forKey: .value))
+            case .stockAction: .stockAction(try box.decode(StockAction.self, forKey: .value))
             case .schedule: .schedule(try box.decode(Schedule.self, forKey: .value))
             }
         }
@@ -93,6 +94,7 @@ extension LedgerItem: Codable {
         case .template(let template): try box.encode(template, forKey: .value)
         case .record(let record): try box.encode(record, forKey: .value)
         case .trade(let trade): try box.encode(trade, forKey: .value)
+        case .stockAction(let action): try box.encode(action, forKey: .value)
         case .schedule(let schedule): try box.encode(schedule, forKey: .value)
         case nil: break
         }
@@ -123,6 +125,7 @@ extension Ledger {
             + schedules.map { (.init(.schedule, $0.id), .schedule($0)) }
             + records.map { (.init(.record, $0.id), .record($0)) }
             + trades.map { (.init(.trade, $0.id), .trade($0)) }
+            + stockActions.map { (.init(.stockAction, $0.id), .stockAction($0)) }
     }
 
     init(itemValues: [LedgerItem.Value]) {
@@ -135,6 +138,7 @@ extension Ledger {
             case .template(let template): templates.append(template)
             case .record(let record): records.append(record)
             case .trade(let trade): trades.append(trade)
+            case .stockAction(let action): stockActions.append(action)
             case .schedule(let schedule): schedules.append(schedule)
             }
         }
