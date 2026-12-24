@@ -63,7 +63,7 @@ extension Ledger {
         for record in records {
             var flow: Decimal?
             if record.accountID == accountID { flow = record.kind == .income ? record.amount : -record.amount }
-            if record.kind == .transfer, record.toAccountID == accountID { flow = (flow ?? 0) + record.amount }
+            if record.kind == .transfer, record.toAccountID == accountID { flow = (flow ?? 0) + (record.toAmount ?? record.amount) }
             guard let flow else { continue }
             movements.append((record.id, record.date, record.title(category: record.categoryID.flatMap { categoryByID[$0] }), flow))
         }

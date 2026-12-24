@@ -94,7 +94,7 @@ private struct CSVExport {
         case .schedule: (title: "排程", header: contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"] + currencyHeader)
         case .trade: (title: "股票買賣", header: ["日期", "買賣", "市場", "幣別", "股票代號", "股票名稱", "股數", "成交價", "手續費", "稅", "帳戶"])
         case .stockAction: (title: "股利與分割", header: ["日期", "種類", "市場", "幣別", "股票代號", "股利總額", "預扣稅", "入帳帳戶", "配股股數", "分割前股數", "分割後股數"])
-        case .reconciliation: (title: "對帳勾選", header: ["帳戶", "日期", "名稱", "金額"])
+        case .reconciliation: (title: "對帳勾選", header: ["帳戶", "日期", "名稱", "金額", "幣別"])
         }
     }
 
@@ -111,7 +111,7 @@ private struct CSVExport {
         for account in ledger.accounts {
             for entry in ledger.reconciliation(of: account.id, over: everything, calendar: calendar).entries where entry.isReconciled {
                 rows[ReconciliationMark(entryID: entry.id, accountID: account.id).id] =
-                    [.text(account.name), time(entry.date), .text(entry.title), number(entry.amount)]
+                    [.text(account.name), time(entry.date), .text(entry.title), number(entry.amount), .text(account.currency)]
             }
         }
         return rows

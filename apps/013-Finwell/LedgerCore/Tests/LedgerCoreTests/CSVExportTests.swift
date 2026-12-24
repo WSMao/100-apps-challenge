@@ -28,7 +28,7 @@ final class CSVExportTests: XCTestCase {
         // 打勾後刪掉的紀錄不再列出。
         ledger.setReconciled(true, entry: UUID(), account: bank.id)
 
-        XCTAssertEqual(rows("對帳勾選", of: ledger), ["銀行,2026-03-01 12:00,房租,-12000"])
+        XCTAssertEqual(rows("對帳勾選", of: ledger), ["銀行,2026-03-01 12:00,房租,-12000,TWD"])
     }
 
     func testRecordsCarryTheNamesOfTheirAccountCategoryAndProject() {

@@ -220,7 +220,7 @@ final class CurrencyTests: XCTestCase {
 
         XCTAssertEqual(try store.load(), ledger)
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(json?["version"] as? Int), 6)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(json?["version"] as? Int), 7)
     }
 
     func testTheFormIsPrefilledFromTheRatesKnownOnTheRecordsDay() {
@@ -247,5 +247,21 @@ final class CurrencyTests: XCTestCase {
         XCTAssertEqual(report.totals.expense, 400)
         XCTAssertEqual(report.slices.map(\.id), [usd.id, twd.id])
         XCTAssertEqual(report.slices.map(\.total), [320, 80])
+    }
+
+    func testReconciliationOfAForeignAccountUsesWhatArrivedThere() throws {
+        var ledger = ledger()
+        var exchange = Record(kind: .transfer, amount: 3200, date: date, accountID: twd.id, toAccountID: usd.id)
+        exchange.toAmount = 100
+        ledger.save(try ledger.validated(exchange, amount: 3200))
+        ledger.setReconciled(true, entry: exchange.id, account: usd.id)
+        let period = Day(2000, 1, 1)...Day(2002, 1, 1)
+
+        let onDollars = ledger.reconciliation(of: usd.id, over: period)
+        XCTAssertEqual(onDollars.entries.map(\.amount), [100])
+        XCTAssertEqual(onDollars.difference(from: 200), 0)
+        XCTAssertEqual(ledger.reconciliation(of: twd.id, over: period).entries.map(\.amount), [-3200])
+        // 備份裡的勾選金額要看得出幣別。
+        XCTAssertTrue(ledger.csv().contains(",100,USD\r\n"), ledger.csv())
     }
 }

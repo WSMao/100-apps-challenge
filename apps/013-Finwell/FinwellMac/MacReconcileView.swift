@@ -49,9 +49,10 @@ struct MacReconcileView: View {
                     .accessibilityIdentifier("statementAmount")
             }
             .padding(12)
-            summary(reconciliation, statement: Reconciliation.statementAmount(typing: amount.wrappedValue), isCard: isCard)
+            summary(reconciliation, statement: Reconciliation.statementAmount(typing: amount.wrappedValue), isCard: isCard,
+                    currency: account.currency)
             Divider()
-            table(reconciliation.entries, on: account.id)
+            table(reconciliation.entries, on: account)
                 .overlay {
                     if reconciliation.entries.isEmpty {
                         ContentUnavailableView("這段期間沒有紀錄", systemImage: "tray")
@@ -79,19 +80,19 @@ struct MacReconcileView: View {
         }
     }
 
-    private func summary(_ reconciliation: Reconciliation, statement: Decimal?, isCard: Bool) -> some View {
+    private func summary(_ reconciliation: Reconciliation, statement: Decimal?, isCard: Bool, currency: String) -> some View {
         let difference = statement.map(reconciliation.difference(from:))
         return HStack(spacing: 24) {
             if !isCard {
-                figure("期初餘額", reconciliation.openingBalance.money, id: "openingBalance")
+                figure("期初餘額", reconciliation.openingBalance.money(in: currency), id: "openingBalance")
             }
-            figure("已勾金額", reconciliation.reconciledTotal.money, id: "reconciledTotal")
+            figure("已勾金額", reconciliation.reconciledTotal.money(in: currency), id: "reconciledTotal")
             figure("未勾", "\(reconciliation.entries.filter { !$0.isReconciled }.count) 筆", id: "unreconciledCount")
             Spacer()
             if difference == 0 {
                 Label("已對上", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
             }
-            figure("差額", difference?.money ?? "—", id: "difference")
+            figure("差額", difference?.money(in: currency) ?? "—", id: "difference")
                 .font(.title3.weight(.semibold))
         }
         .padding(.horizontal, 16)
@@ -105,11 +106,11 @@ struct MacReconcileView: View {
         }
     }
 
-    private func table(_ entries: [StatementEntry], on accountID: UUID) -> some View {
+    private func table(_ entries: [StatementEntry], on account: Account) -> some View {
         Table(entries) {
             TableColumn("核對") { entry in
                 Toggle("核對 \(entry.title)", isOn: Binding(get: { entry.isReconciled }, set: { isOn in
-                    model.update { $0.setReconciled(isOn, entry: entry.id, account: accountID) }
+                    model.update { $0.setReconciled(isOn, entry: entry.id, account: account.id) }
                 }))
                 .toggleStyle(.checkbox)
                 .labelsHidden()
@@ -120,7 +121,7 @@ struct MacReconcileView: View {
                 .width(min: 80, ideal: 90)
             TableColumn("名稱") { Text($0.title) }
             TableColumn("金額") { entry in
-                Text(entry.amount.money)
+                Text(entry.amount.money(in: account.currency))
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }

@@ -115,7 +115,7 @@ final class LoanTests: XCTestCase {
         XCTAssertEqual(try store.load(), ledger)
         // 舊版不認得 `loan`，重存會把代墊變回支出，所以要讓它拒絕開檔。
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 6)
+        XCTAssertEqual(json?["version"] as? Int, 7)
     }
 
     func testAnAccountUsedOnlyByALoanCannotBeDeleted() {
