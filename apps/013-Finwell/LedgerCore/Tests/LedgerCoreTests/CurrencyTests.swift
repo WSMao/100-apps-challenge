@@ -237,4 +237,15 @@ final class CurrencyTests: XCTestCase {
         XCTAssertEqual(ledger.repriced(old, quotes: quotes).rate, 32)
         XCTAssertNil(ledger.repriced(expense(80, on: twd), quotes: quotes).rate)
     }
+
+    func testReportsByAccountCompareForeignSpendingInTaiwanDollars() throws {
+        var ledger = ledger()
+        ledger.save(try ledger.validated(expense(10, on: usd, rate: 32), amount: 10))
+        ledger.save(try ledger.validated(expense(80, on: twd), amount: 80))
+
+        let report = ledger.report(.expense, by: .account, in: .all)
+        XCTAssertEqual(report.totals.expense, 400)
+        XCTAssertEqual(report.slices.map(\.id), [usd.id, twd.id])
+        XCTAssertEqual(report.slices.map(\.total), [320, 80])
+    }
 }

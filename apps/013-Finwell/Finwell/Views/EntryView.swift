@@ -89,9 +89,7 @@ struct EntryView: View {
         }
         // 換了幣別，手填的匯率與轉入金額就不適用了。
         .onChange(of: [ExchangeInput.fields(for: draft, in: model.ledger).source,
-                       ExchangeInput.fields(for: draft, in: model.ledger).target]) { old, _ in
-            if old.first != nil { exchange = ExchangeInput() }
-        }
+                       ExchangeInput.fields(for: draft, in: model.ledger).target]) { exchange = ExchangeInput() }
         .onChange(of: draft.kind) {
             choosingCategory = true
             fillDefaults()
