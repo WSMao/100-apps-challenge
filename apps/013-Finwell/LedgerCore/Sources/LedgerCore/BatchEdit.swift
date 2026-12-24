@@ -52,7 +52,7 @@ extension Ledger {
             return nil
         case .category(let id):
             guard let category = categories.first(where: { $0.id == id }),
-                  category.kind == record.kind, record.categoryID != id else { break }
+                  category.kind == record.kind, record.loan == nil, record.categoryID != id else { break }
             record.categoryID = id
             record.subcategory = nil
         case .account(let id):

@@ -66,9 +66,10 @@ public struct Ledger: Codable, Equatable, Sendable {
         return balance
     }
 
-    /// 帳戶餘額加持股。還沒有行情，持股以成本計。
+    /// 帳戶餘額、持股、應收減應付。還沒有行情，持股以成本計。
     public var netWorth: Decimal {
         accounts.reduce(0) { $0 + balance(of: $1.id) } + holdings().reduce(0) { $0 + $1.cost }
+            + outstandingLoans().reduce(0) { $0 + $1.receivable - $1.payable }
     }
 
     public func records(onDayOf date: Date, calendar: Calendar = .current) -> [Record] {
@@ -81,6 +82,7 @@ public struct Ledger: Codable, Equatable, Sendable {
 
     public static func totals(of records: [Record]) -> Totals {
         records.reduce(into: Totals()) { totals, record in
+            guard record.loan == nil else { return }
             switch record.kind {
             case .expense: totals.expense += record.amount
             case .income: totals.income += record.amount

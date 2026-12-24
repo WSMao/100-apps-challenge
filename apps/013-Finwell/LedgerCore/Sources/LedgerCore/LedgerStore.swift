@@ -3,7 +3,7 @@ import Foundation
 /// 本機 JSON 存檔，逐項目保存。
 public struct LedgerStore: Sendable {
     /// 目前的存檔格式版本。改動資料結構時，舊檔需要轉換、或舊版 App 重存會丟資料，才加一，並在 `items()` 補上轉換。
-    public static let formatVersion = 4
+    public static let formatVersion = 5
 
     public struct NewerFormatError: LocalizedError {
         public let version: Int

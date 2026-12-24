@@ -127,4 +127,21 @@ final class ReportTests: XCTestCase {
         let years = starter.comparison(by: .year, through: .all, now: date(2026, 3, 15), calendar: calendar)
         XCTAssertEqual(years.map(\.start), [date(2025, 1, 1), date(2026, 1, 1)])
     }
+
+    func testLoansStayOutOfEveryGroupingAndComparison() {
+        var ledger = ledger
+        ledger.records += [
+            Record(loan: Loan(action: .advance, counterparty: "小明"), amount: 4000, date: date(2026, 2, 3), accountID: cash),
+            Record(loan: Loan(action: .borrow, counterparty: "小華"), amount: 6000, date: date(2026, 2, 4), accountID: bank),
+        ]
+        for dimension in ReportDimension.allCases {
+            let result = ledger.report(.expense, by: dimension, in: span, now: date(2026, 12, 1), calendar: calendar)
+            XCTAssertEqual(result.totals.expense, 500)
+            XCTAssertEqual(result.totals.income, 5000)
+            XCTAssertEqual(result.slices.reduce(0) { $0 + $1.total }, 500)
+        }
+        let months = ledger.comparison(by: .month, through: span, now: date(2026, 12, 1), calendar: calendar)
+        XCTAssertEqual(months.last?.totals.expense, 1288)
+        XCTAssertEqual(months.last?.totals.income, 5000)
+    }
 }

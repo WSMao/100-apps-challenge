@@ -129,7 +129,7 @@ final class InstallmentTests: XCTestCase {
     }
 
     /// 舊版 App 不認得分期欄位，重存會把它變成每月扣全額的週期支出，所以存檔版本要擋掉舊版。
-    func testInstallmentsAreSavedInAVersion4LedgerFile() throws {
+    func testInstallmentsNeedALedgerFileOfVersion4OrLater() throws {
         let store = LedgerStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         var plan = purchase(10000, periods: 3, fee: 90, from: Day(2026, 10, 10))
         plan.installment?.settlement = .init(day: Day(2026, 11, 1), amount: 6000)
@@ -137,6 +137,6 @@ final class InstallmentTests: XCTestCase {
         try store.save(book)
         XCTAssertEqual(try store.load(), book)
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 4)
+        XCTAssertGreaterThanOrEqual(json?["version"] as? Int ?? 0, 4)
     }
 }

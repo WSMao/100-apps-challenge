@@ -60,7 +60,7 @@ public struct RecordFilter: Equatable, Sendable {
         if let categoryID, record.categoryID != categoryID { return false }
         if let projectID, record.projectID != projectID { return false }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [record.name, record.merchant, record.note].contains { $0.localizedStandardContains(query) }
+        return query.isEmpty || [record.name, record.merchant, record.note, record.loan?.counterparty ?? ""].contains { $0.localizedStandardContains(query) }
     }
 }
 
@@ -78,7 +78,7 @@ extension Ledger {
             return RecordRow(
                 record: record,
                 title: record.title(category: category),
-                categoryName: isTransfer ? "轉帳" : category?.name ?? "未分類",
+                categoryName: record.loan?.action.title ?? (isTransfer ? "轉帳" : category?.name ?? "未分類"),
                 accountName: isTransfer ? "\(account) → \(record.toAccountID.flatMap { accountNames[$0] } ?? "")" : account,
                 projectName: record.projectID.flatMap { projectNames[$0] } ?? "")
         }
