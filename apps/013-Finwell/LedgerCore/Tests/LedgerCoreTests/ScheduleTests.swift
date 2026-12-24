@@ -91,7 +91,8 @@ final class ScheduleTests: XCTestCase {
         try store.save(Ledger(accounts: [bank], schedules: [rent(from: Day(2026, 12, 5))]))
         var book = try reopen(store, on: noon(2026, 12, 25))
         let posted = try XCTUnwrap(try store.items().first { $0.id.kind == .record })
-        XCTAssertEqual(posted.modifiedAt, .distantPast)
+        // 遠早於任何實際時間。
+        XCTAssertLessThan(posted.modifiedAt, noon(1900, 1, 1))
 
         book.records[0].amount = 11000
         try store.save(book, at: noon(2026, 12, 26))
@@ -270,6 +271,63 @@ final class ScheduleSyncTests: XCTestCase {
         for store in [phone, mac] {
             XCTAssertEqual(try store.load()?.records, [])
             XCTAssertEqual(try store.items().filter { $0.id.kind == .record }.count, 1)
+        }
+    }
+
+    /// 一台改了排程、另一台還沒同步到就用舊條件入帳：新條件的那一筆勝出，和金額大小、合併方向無關。
+    func testThePostingFromTheNewerScheduleTermsWins() throws {
+        for newAmount: Decimal in [100, 900] {
+            let phone = newStore(), mac = newStore()
+            var terms = schedule()
+            let shared = Ledger(accounts: [bank], schedules: [terms])
+            try phone.save(shared, at: now)
+            try mac.save(shared, at: now)
+
+            terms.record.amount = newAmount
+            var onPhone = shared
+            onPhone.schedules = [terms]
+            try phone.save(onPhone, at: now.addingTimeInterval(10))
+            onPhone.postDueRecords(on: now.addingTimeInterval(10), deleted: [])
+            try phone.save(onPhone, at: now.addingTimeInterval(10))
+
+            // Mac 比較晚入帳，但用的是舊條件。
+            var onMac = shared
+            onMac.postDueRecords(on: now.addingTimeInterval(20), deleted: [])
+            try mac.save(onMac, at: now.addingTimeInterval(20))
+
+            let fromMac = try mac.items()
+            _ = try mac.merge(try phone.items())
+            _ = try phone.merge(fromMac)
+            for store in [phone, mac] {
+                XCTAssertEqual(try store.load()?.records.map(\.amount), [newAmount])
+            }
+        }
+    }
+
+    /// 較新的排程條件仍然輸給使用者對那一筆的修改與刪除。
+    func testAUserChangeBeatsAPostingFromNewerScheduleTerms() throws {
+        for deletes in [false, true] {
+            let phone = newStore(), mac = newStore()
+            var terms = schedule()
+            let shared = Ledger(accounts: [bank], schedules: [terms])
+            try phone.save(shared, at: now)
+            try mac.save(shared, at: now)
+
+            var onPhone = shared
+            onPhone.postDueRecords(on: now, deleted: [])
+            try phone.save(onPhone, at: now)
+            if deletes { onPhone.removeRecord(onPhone.records[0].id) } else { onPhone.records[0].amount = 1 }
+            try phone.save(onPhone, at: now.addingTimeInterval(1))
+
+            terms.record.amount = 500
+            var onMac = shared
+            onMac.schedules = [terms]
+            try mac.save(onMac, at: now.addingTimeInterval(100))
+            onMac.postDueRecords(on: now.addingTimeInterval(100), deleted: [])
+            try mac.save(onMac, at: now.addingTimeInterval(100))
+
+            _ = try mac.merge(try phone.items())
+            XCTAssertEqual(try mac.load()?.records.map(\.amount), deletes ? [] : [1])
         }
     }
 
