@@ -1,7 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 const MIN = 0.25;
-const MAX = 8;
+/** At most this many screen pixels to one picture pixel, near enough to see each one. */
+const MAX_PIXEL = 64;
+/** From this many on, pixels are drawn as sharp squares rather than smoothed. */
+const SHARP_FROM = 2;
+
+/** The size that fits the picture in the stage, as screen pixels per picture pixel. */
+function fitOf(stage: HTMLElement, canvas: HTMLCanvasElement) {
+  const padding = 48;
+  const room = [stage.clientWidth - padding, stage.clientHeight - padding];
+  return room[0] > 0 && room[1] > 0
+    ? Math.min(1, room[0] / canvas.width, room[1] / canvas.height)
+    : 1;
+}
 
 /**
  * Zooms the picture on screen with the scroll wheel, toward the pointer; the
@@ -30,7 +42,8 @@ export function useZoom(key: unknown) {
         clientX: event.clientX,
         clientY: event.clientY,
       };
-      setZoom((now) => Math.min(MAX, Math.max(MIN, now * Math.exp(-event.deltaY * 0.002))));
+      const max = MAX_PIXEL / fitOf(element, canvas);
+      setZoom((now) => Math.min(max, Math.max(MIN, now * Math.exp(-event.deltaY * 0.002))));
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
@@ -65,10 +78,9 @@ export function useZoom(key: unknown) {
     const canvas = element?.querySelector('canvas');
     if (zoom === 1 || !element || !canvas) return undefined;
     const { width, height } = canvas;
-    const padding = 48;
-    const room = [element.clientWidth - padding, element.clientHeight - padding];
-    const fit = room[0] > 0 && room[1] > 0 ? Math.min(1, room[0] / width, room[1] / height) : 1;
+    const fit = fitOf(element, canvas);
     return {
+      imageRendering: fit * zoom >= SHARP_FROM ? 'pixelated' : undefined,
       width: width * fit * zoom,
       height: height * fit * zoom,
       maxWidth: 'none',

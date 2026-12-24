@@ -598,6 +598,11 @@ describe('Editor zoom', () => {
     fireEvent.wheel(stage, { deltaY: 200, clientX: 10, clientY: 10 });
     expect(parseFloat(shown().style.width)).toBeLessThan(width);
 
+    // Far in, each picture pixel is a sharp square, up to 64 screen pixels wide.
+    for (let i = 0; i < 40; i++) fireEvent.wheel(stage, { deltaY: -400, clientX: 10, clientY: 10 });
+    expect(parseFloat(shown().style.width)).toBe(200 * 64);
+    expect(shown().style.imageRendering).toBe('pixelated');
+
     fireEvent.keyDown(window, { key: '0', metaKey: true });
     expect(shown().style.width).toBe('');
   });
