@@ -19,17 +19,20 @@ public struct Ledger: Codable, Equatable, Sendable {
     public var projects: [Project]
     public var templates: [Template]
     public var records: [Record]
+    public var trades: [StockTrade]
     public var schedules: [Schedule]
 
-    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], schedules: [Schedule] = []) {
+    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], trades: [StockTrade] = [], schedules: [Schedule] = []) {
         self.accounts = accounts
         self.categories = categories
         self.projects = projects
         self.templates = templates
         self.records = records
+        self.trades = trades
         self.schedules = schedules
     }
 
+    /// 第 1 版存檔沒有後來加入的集合。
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         accounts = try box.decode([Account].self, forKey: .accounts)
@@ -37,7 +40,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         projects = try box.decode([Project].self, forKey: .projects)
         templates = try box.decode([Template].self, forKey: .templates)
         records = try box.decode([Record].self, forKey: .records)
-        // 第 1 版的帳本沒有排程。
+        trades = try box.decodeIfPresent([StockTrade].self, forKey: .trades) ?? []
         schedules = try box.decodeIfPresent([Schedule].self, forKey: .schedules) ?? []
     }
 
@@ -51,11 +54,15 @@ public struct Ledger: Codable, Equatable, Sendable {
                 balance += record.amount
             }
         }
+        for trade in trades where trade.accountID == accountID {
+            balance += trade.cashFlow
+        }
         return balance
     }
 
+    /// 帳戶餘額加持股。還沒有行情，持股以成本計。
     public var netWorth: Decimal {
-        accounts.reduce(0) { $0 + balance(of: $1.id) }
+        accounts.reduce(0) { $0 + balance(of: $1.id) } + holdings().reduce(0) { $0 + $1.cost }
     }
 
     public func records(onDayOf date: Date, calendar: Calendar = .current) -> [Record] {
@@ -138,10 +145,11 @@ public struct Ledger: Codable, Equatable, Sendable {
         records.removeAll { $0.id == id }
     }
 
-    /// 仍有紀錄或排程使用的帳戶不可刪除。
+    /// 仍有紀錄、股票買賣或排程使用的帳戶不可刪除。
     @discardableResult
     public mutating func removeAccount(_ id: UUID) -> Bool {
         guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }),
+              !trades.contains(where: { $0.accountID == id }),
               !schedules.contains(where: { $0.record.accountID == id }) else { return false }
         accounts.removeAll { $0.id == id }
         templates.removeAll { $0.record.accountID == id || $0.record.toAccountID == id }

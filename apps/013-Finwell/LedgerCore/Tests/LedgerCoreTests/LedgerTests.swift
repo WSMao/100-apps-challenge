@@ -207,7 +207,7 @@ final class LedgerStoreFormatTests: XCTestCase {
     }
 
     /// 目前 App 寫出的第 1 版檔案帶有 `"version":1`，更早的沒有這個欄位。
-    func testVersion1FilesConvertToVersion2KeepingEveryField() throws {
+    func testVersion1FilesConvertKeepingEveryField() throws {
         let stamped = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":1,\"accounts\"")
         for contents in [version1, stamped] {
             let store = LedgerStore(url: try file(contents))

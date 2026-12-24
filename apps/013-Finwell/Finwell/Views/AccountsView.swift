@@ -13,7 +13,24 @@ struct AccountsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("淨資產").font(.subheadline).foregroundStyle(.secondary)
                     Text(model.ledger.netWorth.money).font(.system(size: 36, weight: .bold, design: .rounded))
+                    if model.ledger.holdings().contains(where: { $0.shares > 0 }) {
+                        Text("股票以持股成本計入").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+                .listRowBackground(Theme.card)
+
+                NavigationLink {
+                    HoldingsView()
+                } label: {
+                    HStack(spacing: 12) {
+                        IconCircle(symbol: "chart.line.uptrend.xyaxis", color: Theme.accent)
+                        Text("股票持股")
+                        Spacer()
+                        Text(model.ledger.holdings().reduce(0) { $0 + $1.cost }.money)
+                            .font(.system(.body, design: .rounded, weight: .semibold))
+                    }
+                }
+                .accessibilityIdentifier("holdingsLink")
                 .listRowBackground(Theme.card)
 
                 ForEach(AccountKind.allCases, id: \.self) { kind in
@@ -22,7 +39,7 @@ struct AccountsView: View {
                         Section {
                             ForEach(collapsed.contains(kind) ? [] : accounts) { account in
                                 NavigationLink {
-                                    RecordListView(title: account.name) { $0.accountID == account.id || $0.toAccountID == account.id }
+                                    RecordListView(title: account.name, tradeAccountID: account.id) { $0.accountID == account.id || $0.toAccountID == account.id }
                                 } label: {
                                     row(account)
                                 }
@@ -49,7 +66,7 @@ struct AccountsView: View {
             .navigationTitle("帳戶")
             .toolbar { Button("新增帳戶", systemImage: "plus") { adding = true } }
             .sheet(isPresented: $adding) { AccountForm() }
-            .alert("這個帳戶還有紀錄或週期收支，無法刪除", isPresented: $refused) {
+            .alert("這個帳戶還有紀錄、股票買賣或週期收支，無法刪除", isPresented: $refused) {
                 Button("好", role: .cancel) {}
             }
         }
