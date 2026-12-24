@@ -730,3 +730,25 @@ describe('the style of a layered image', () => {
     expect(apply(document, { type: 'restyle', id: 1, style: { color: '#000000' } })).toBe(document);
   });
 });
+
+describe('batches', () => {
+  it('applies several edits as one undo step', () => {
+    const two = added(arrow, { ...arrow, from: { x: 10, y: 50 }, to: { x: 80, y: 50 } });
+    const moved = apply(two, {
+      type: 'batch',
+      commands: [
+        { type: 'move', id: 1, dx: 5, dy: 0 },
+        { type: 'move', id: 2, dx: 5, dy: 0 },
+      ],
+    });
+
+    expect(moved.annotations.map((a) => (a.kind === 'arrow' ? a.from.x : 0))).toEqual([15, 15]);
+    expect(undo(moved).annotations).toEqual(two.annotations);
+    expect(moved.past).toHaveLength(two.past.length + 1);
+  });
+
+  it('changes nothing when none of its edits does', () => {
+    const one = added(arrow);
+    expect(apply(one, { type: 'batch', commands: [{ type: 'delete', id: 9 }] })).toBe(one);
+  });
+});

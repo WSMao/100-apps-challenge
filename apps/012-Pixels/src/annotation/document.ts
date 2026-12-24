@@ -106,7 +106,9 @@ export type Command =
    * Keeps the region between two opposite corners, within what is left of the image, and
    * removes the annotations wholly outside it.
    */
-  | { readonly type: 'crop'; readonly from: Point; readonly to: Point };
+  | { readonly type: 'crop'; readonly from: Point; readonly to: Point }
+  /** Several edits as one undo step, e.g. to every annotation of a multiple selection. */
+  | { readonly type: 'batch'; readonly commands: readonly Command[] };
 
 /** What one undo step restores. A new editable property of the document goes here. */
 export interface Content {
@@ -206,6 +208,8 @@ function cropped(document: AnnotationDocument, from: Point, to: Point): Annotati
 function edit(document: AnnotationDocument, command: Command): AnnotationDocument {
   const { annotations, nextId } = document;
   switch (command.type) {
+    case 'batch':
+      return command.commands.reduce(edit, document);
     case 'crop':
       return cropped(document, command.from, command.to);
     case 'add': {
@@ -316,6 +320,28 @@ export function annotationAt(
   { annotations }: AnnotationDocument,
   point: Point,
   tolerance: number,
+  /** Which annotations may be found; all of them unless said otherwise. */
+  allowed: (annotation: Annotation) => boolean = () => true,
 ): Annotation | undefined {
-  return annotations.findLast((a) => shapeOf(a).distance(a, point) <= tolerance);
+  return annotations.findLast((a) => allowed(a) && shapeOf(a).distance(a, point) <= tolerance);
+}
+
+/** The annotations that `allowed` lets through and that touch the box between two corners. */
+export function annotationsIn(
+  { annotations }: AnnotationDocument,
+  from: Point,
+  to: Point,
+  allowed: (annotation: Annotation) => boolean = () => true,
+): Annotation[] {
+  const box = {
+    left: Math.min(from.x, to.x),
+    top: Math.min(from.y, to.y),
+    right: Math.max(from.x, to.x),
+    bottom: Math.max(from.y, to.y),
+  };
+  return annotations.filter((a) => {
+    if (!allowed(a)) return false;
+    const { left, top, right, bottom } = shapeOf(a).bounds(a);
+    return left <= box.right && right >= box.left && top <= box.bottom && bottom >= box.top;
+  });
 }

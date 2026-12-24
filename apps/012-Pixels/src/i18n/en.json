@@ -165,5 +165,10 @@
   "error.shortcutTaken": "Another action already uses this shortcut",
   "error.openSettings": "Could not open System Settings: {reason}",
   "error.shareUnsupported": "Sharing is not supported on this system",
-  "error.internal": "Internal error: {detail}"
+  "error.internal": "Internal error: {detail}",
+  "select.filter": "Selectable objects",
+  "select.filterTitle": "Select only these",
+  "select.image": "Layered images",
+  "select.all": "All",
+  "select.none": "None"
 }

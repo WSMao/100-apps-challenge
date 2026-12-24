@@ -233,3 +233,81 @@ kbd {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* The select tool's filter: a small arrow tucked into its corner, and its menu. */
+.select-filter {
+  position: relative;
+  display: inline-flex;
+  margin-left: -10px;
+  align-self: flex-end;
+}
+
+.select-filter .filter-toggle {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.select-filter .filter-toggle .icon {
+  width: 10px;
+  height: 10px;
+}
+
+.select-filter .filter-toggle[data-filtered='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.filter-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -20px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.filter-menu p {
+  margin: 2px 6px 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.filter-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.filter-menu label:hover {
+  background: var(--surface-hover);
+}
+
+.filter-menu .filter-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.filter-menu .filter-actions button {
+  flex: 1;
+  height: 26px;
+}

@@ -165,5 +165,10 @@
   "error.shortcutTaken": "另一個動作已使用這個快捷鍵",
   "error.openSettings": "無法打開系統設定：{reason}",
   "error.shareUnsupported": "這個系統不支援分享",
-  "error.internal": "內部錯誤：{detail}"
+  "error.internal": "內部錯誤：{detail}",
+  "select.filter": "可選取的物件",
+  "select.filterTitle": "選取時只選這些物件",
+  "select.image": "疊圖",
+  "select.all": "全選",
+  "select.none": "全不選"
 }

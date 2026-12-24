@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   annotationAt,
+  annotationsIn,
   apply,
   composite,
   frameOf,
@@ -38,7 +39,7 @@ import {
   type Edges,
 } from './gestures';
 import { TextBox } from './TextBox';
-import { COLORS, FONT_SIZES, TOOL_KEYS, WIDTHS, type Tool } from './Toolbar';
+import { ALL_KINDS, COLORS, FONT_SIZES, TOOL_KEYS, WIDTHS, type Tool } from './Toolbar';
 
 /** How close, in screen pixels, the pointer must be to grab ink, a handle or an edge. */
 const REACH = 8;
@@ -49,9 +50,12 @@ const DUPLICATE_OFFSET = 16;
 type Drag =
   /** `points` collects the pointer's path, for the freehand tools. */
   | { kind: 'draw'; from: Point; points: Point[] }
-  | { kind: 'move'; id: number; from: Point }
-  /** Dragging a copy of `source` away, with Option held; the source stays. */
-  | { kind: 'copy'; source: Annotation; from: Point }
+  /** `pressed` is the one pressed on, which a click without moving selects alone. */
+  | { kind: 'move'; ids: readonly number[]; pressed: number; from: Point }
+  /** A box dragged out over empty space to select what it touches; `adds` keeps the rest. */
+  | { kind: 'marquee'; from: Point; adds: boolean }
+  /** Dragging copies of `sources` away, with Option held; the sources stay. */
+  | { kind: 'copy'; sources: readonly Annotation[]; from: Point }
   | { kind: 'resize'; id: number; handle: string }
   /** Cropping by dragging edges of what is in view. */
   | { kind: 'edges'; edges: Edges; frame: Box };
@@ -103,17 +107,26 @@ function dragCommand(drag: Drag, to: Point, tool: Tool, style: Style, held: Held
           };
       }
     }
-    case 'move':
-      return { type: 'move', id: drag.id, ...offset(drag.from) };
+    case 'move': {
+      const by = offset(drag.from);
+      return batch(drag.ids.map((id) => ({ type: 'move', id, ...by })));
+    }
     case 'copy': {
       const { dx, dy } = offset(drag.from);
-      return { type: 'add', annotation: copyOf(drag.source, dx, dy) };
+      return batch(drag.sources.map((a) => ({ type: 'add', annotation: copyOf(a, dx, dy) })));
     }
     case 'resize':
       return { type: 'resize', id: drag.id, handle: drag.handle, to };
     case 'edges':
       return { type: 'crop', ...cropByEdges(drag.frame, drag.edges, to) };
+    case 'marquee':
+      return null;
   }
+}
+
+/** One edit as itself, several as one undo step. */
+function batch(commands: Command[]): Command {
+  return commands.length === 1 ? commands[0] : { type: 'batch', commands };
 }
 
 /** The pointer over the canvas with each tool. */
@@ -185,18 +198,27 @@ export function useAnnotating({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>(initialTool);
   const [style, setStyle] = useState<Style>({ color: COLORS[0][1], width: WIDTHS[2], fontSize: 24 });
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  // Several with Cmd (Windows Ctrl) held while clicking.
+  const [selectedIds, setSelectedIds] = useState<readonly number[]>([]);
+  const setSelectedId = (one: number | null) => setSelectedIds(one === null ? [] : [one]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [preview, setPreview] = useState<Command | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
+  /** The kinds the select tool picks up, by click or box. */
+  const [selectable, setSelectable] = useState<readonly Annotation['kind'][]>(ALL_KINDS);
+  const allowed = (annotation: Annotation) => selectable.includes(annotation.kind);
+  /** The box being dragged out to select, from corner to corner. */
+  const [marquee, setMarquee] = useState<{ from: Point; to: Point } | null>(null);
 
   // While dragging, the edit is shown but not yet part of the history.
   // A crop is only outlined: applying it would move the picture from under the pointer.
   const shown = current && preview && preview.type !== 'crop' ? apply(current, preview) : current;
   const added = preview?.type === 'add' && shown !== current ? shown?.annotations.at(-1) : null;
-  const shownId = added && staysSelected(added.kind) ? added.id : selectedId;
-  const selected = shown?.annotations.find((a) => a.id === shownId);
+  const shownIds = added && staysSelected(added.kind) ? [added.id] : selectedIds;
+  const selection = shown?.annotations.filter((a) => shownIds.includes(a.id)) ?? [];
+  // Handles, resizing and the toolbar's style are for one annotation at a time.
+  const selected = selection.length === 1 ? selection[0] : undefined;
   // The image point at the canvas's top left corner.
   const frame = shown && frameOf(shown);
   const origin = { x: frame?.left ?? 0, y: frame?.top ?? 0 };
@@ -220,11 +242,11 @@ export function useAnnotating({
     // The text being edited is in the box over the canvas, not on it as well.
     const annotations = shown.annotations.filter((a) => a.id !== draft?.id);
     paint(canvas.current, composite({ ...shown, annotations }));
-    if (selected && selected.id !== draft?.id) {
-      markSelection(canvas.current, handlesOf(selected), origin);
-    }
+    const marked = selection.filter((a) => a.id !== draft?.id);
+    if (marked.length > 0) markSelection(canvas.current, marked.flatMap(handlesOf), origin);
     if (preview?.type === 'crop') markRegion(canvas.current, preview.from, preview.to, origin);
-  }, [current, preview, selectedId, draft?.id]);
+    if (marquee) markRegion(canvas.current, marquee.from, marquee.to, origin);
+  }, [current, preview, selectedIds, draft?.id, marquee]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -247,7 +269,7 @@ export function useAnnotating({
       else if (letterTool) chooseTool(letterTool);
       else if (key === 'escape' && escapeSelects && tool !== 'select' && !drag) chooseTool('select');
       else if (key === '[' || key === ']') stepStyle(key === ']');
-      else if (nudge && selectedId !== null) {
+      else if (nudge && selectedIds.length > 0) {
         const by = event.shiftKey ? 10 : 1;
         move(nudge.dx * by, nudge.dy * by);
       } else return;
@@ -261,7 +283,7 @@ export function useAnnotating({
     if (!current || drag) return;
     const next = travel(current);
     write(next);
-    if (!next.annotations.some((a) => a.id === selectedId)) setSelectedId(null);
+    setSelectedIds(selectedIds.filter((id) => next.annotations.some((a) => a.id === id)));
   }
 
   function chooseTool(next: Tool) {
@@ -269,18 +291,32 @@ export function useAnnotating({
     if (next !== 'select') setSelectedId(null);
   }
 
-  function move(dx: number, dy: number) {
-    if (!current || drag || selectedId === null) return;
-    write(apply(current, { type: 'move', id: selectedId, dx, dy }));
+  /** Applies `edit` to every selected annotation, as one undo step. */
+  function eachSelected(edit: (id: number) => Command) {
+    if (!current || drag || selectedIds.length === 0) return null;
+    const next = apply(current, batch(selectedIds.map(edit)));
+    if (next !== current) write(next);
+    return next;
   }
 
+  function move(dx: number, dy: number) {
+    eachSelected((id) => ({ type: 'move', id, dx, dy }));
+  }
+
+  /** The annotations last added by `next`, `count` of them, to select. */
+  const newest = (next: AnnotationDocument, count: number) =>
+    next.annotations.slice(-count).map((a) => a.id);
+
   function duplicate() {
-    if (!current || drag || !selected) return;
-    const annotation = copyOf(selected, DUPLICATE_OFFSET, DUPLICATE_OFFSET);
-    const next = apply(current, { type: 'add', annotation });
+    if (!current || drag || selection.length === 0) return;
+    const adds = selection.map((a): Command => ({
+      type: 'add',
+      annotation: copyOf(a, DUPLICATE_OFFSET, DUPLICATE_OFFSET),
+    }));
+    const next = apply(current, batch(adds));
     if (next === current) return;
     write(next);
-    setSelectedId(next.annotations.at(-1)!.id);
+    setSelectedIds(newest(next, adds.length));
   }
 
   /** One step thicker or thinner; the font size for what holds text. */
@@ -295,17 +331,13 @@ export function useAnnotating({
   }
 
   function remove() {
-    if (!current || drag || selectedId === null) return;
-    write(apply(current, { type: 'delete', id: selectedId }));
-    setSelectedId(null);
+    if (eachSelected((id) => ({ type: 'delete', id }))) setSelectedIds([]);
   }
 
   function restyle(change: Partial<Style>) {
     setStyle({ ...style, ...change });
     remember({ ...style, ...change });
-    if (current && selectedId !== null) {
-      write(apply(current, { type: 'restyle', id: selectedId, style: change }));
-    }
+    eachSelected((id) => ({ type: 'restyle', id, style: change }));
   }
 
   function select(annotation: Annotation | undefined) {
@@ -380,10 +412,28 @@ export function useAnnotating({
       setSelectedId(null);
       setDrag({ kind: 'edges', edges, frame: frameOf(current) });
     } else if (tool === 'select') {
-      const hit = annotationAt(current, point, reach);
-      select(hit);
-      if (hit && event.altKey) setDrag({ kind: 'copy', source: hit, from: point });
-      else if (hit) setDrag({ kind: 'move', id: hit.id, from: point });
+      const hit = annotationAt(current, point, reach, allowed);
+      const adds = event.metaKey || event.ctrlKey;
+      if (!hit) {
+        // A drag over empty space selects what its box touches.
+        if (!adds) setSelectedIds([]);
+        setDrag({ kind: 'marquee', from: point, adds });
+        return;
+      }
+      if (adds) {
+        // Cmd-click adds to the selection, or takes away what is already in it.
+        setSelectedIds(
+          selectedIds.includes(hit.id)
+            ? selectedIds.filter((id) => id !== hit.id)
+            : [...selectedIds, hit.id],
+        );
+        return;
+      }
+      // Pressing on one of several selected drags them all.
+      const group = selectedIds.includes(hit.id) ? selection : [hit];
+      if (group.length < 2) select(hit);
+      if (event.altKey) setDrag({ kind: 'copy', sources: group, from: point });
+      else setDrag({ kind: 'move', ids: group.map((a) => a.id), pressed: hit.id, from: point });
     } else {
       setSelectedId(null);
       setDrag({ kind: 'draw', from: point, points: [point] });
@@ -399,6 +449,10 @@ export function useAnnotating({
       setCursor(edges ? cursorFor(edges) : null);
       return;
     }
+    if (drag.kind === 'marquee') {
+      setMarquee({ from: drag.from, to: point });
+      return;
+    }
     setPreview(dragCommand(drag, point, tool, style, { shift: event.shiftKey }));
     if (drag.kind === 'draw') drag.points.push(point);
   }
@@ -410,6 +464,12 @@ export function useAnnotating({
     const command = dragCommand(drag, point, tool, style, { shift: event.shiftKey });
     setDrag(null);
     setPreview(null);
+    setMarquee(null);
+    if (drag.kind === 'marquee') {
+      const touched = annotationsIn(current, drag.from, point, allowed).map((a) => a.id);
+      setSelectedIds(drag.adds ? [...new Set([...selectedIds, ...touched])] : touched);
+      return;
+    }
     // The text box opens on release: opened on press, the press would take its focus.
     if (drag.kind === 'draw' && tool === 'text') {
       openText(view, point, annotationAt(current, point, REACH / view.scale));
@@ -417,14 +477,18 @@ export function useAnnotating({
     }
     if (!command) return;
     const next = apply(current, command);
-    if (next === current) return;
+    if (next === current) {
+      // A click on one of several selected, without moving, selects it alone.
+      if (drag.kind === 'move' && drag.ids.length > 1) select(current.annotations.find((a) => a.id === drag.pressed));
+      return;
+    }
     write(next);
     if (command.type === 'crop') {
       // The handles of what was selected may now be out of sight.
       setSelectedId(null);
       setTool('select');
-    } else if (command.type === 'add' && drag.kind === 'copy') {
-      setSelectedId(next.annotations.at(-1)!.id);
+    } else if (drag.kind === 'copy') {
+      setSelectedIds(newest(next, drag.sources.length));
     } else if (command.type === 'add') {
       const { id, kind } = next.annotations.at(-1)!;
       if (staysSelected(kind)) setSelectedId(id);
@@ -457,7 +521,15 @@ export function useAnnotating({
       onTool: chooseTool,
       style,
       onStyle: restyle,
-      onDelete: selected ? remove : null,
+      onDelete: selection.length > 0 ? remove : null,
+      selectable,
+      onSelectable: (kinds: readonly Annotation['kind'][]) => {
+        setSelectable(kinds);
+        setSelectedIds(selectedIds.filter((id) => {
+          const a = current?.annotations.find((x) => x.id === id);
+          return a && kinds.includes(a.kind);
+        }));
+      },
       onUndo: current && current.past.length > 0 ? () => step(undo) : null,
       onRedo: current && current.future.length > 0 ? () => step(redo) : null,
     },
@@ -471,6 +543,7 @@ export function useAnnotating({
       onPointerCancel: () => {
         setDrag(null);
         setPreview(null);
+        setMarquee(null);
       },
     },
     textBox: draft && draft.documentId === id && (

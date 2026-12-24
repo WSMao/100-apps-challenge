@@ -444,6 +444,90 @@ describe('Editor shortcuts and modifier keys', () => {
     expect(hitAt([30, 10])).toBe(false);
   });
 
+  /** Two level lines, at screen y 10 and 30, the select tool taken up. */
+  async function twoLines() {
+    const opened = await open();
+    press('直線');
+    drag([10, 10], [60, 10]);
+    press('直線');
+    drag([10, 30], [60, 30]);
+    press('選取');
+    return opened;
+  }
+  const click = (at: [number, number], init: { metaKey?: boolean } = {}) => {
+    const point = { clientX: at[0], clientY: at[1], button: 0, ...init };
+    fireEvent.pointerDown(shown(), point);
+    fireEvent.pointerUp(shown(), point);
+  };
+
+  it('adds to and takes from the selection with Cmd-click, then deletes both in one step', async () => {
+    await twoLines();
+    click([30, 10]);
+    click([30, 30], { metaKey: true });
+    click([30, 10], { metaKey: true });
+    click([30, 10], { metaKey: true });
+
+    key({ key: 'Backspace' });
+    expect(hitAt([30, 10])).toBe(false);
+    expect(hitAt([30, 30])).toBe(false);
+    press('復原');
+    expect(hitAt([30, 10])).toBe(true);
+    expect(hitAt([30, 30])).toBe(true);
+  });
+
+  it('drags every selected annotation together', async () => {
+    await twoLines();
+    click([30, 10]);
+    click([30, 30], { metaKey: true });
+    drag([30, 10], [80, 10]);
+
+    expect(hitAt([90, 10])).toBe(true);
+    expect(hitAt([90, 30])).toBe(true);
+    expect(hitAt([20, 30])).toBe(false);
+  });
+
+  it('a plain click on something else selects only that', async () => {
+    await twoLines();
+    click([30, 10]);
+    click([30, 30], { metaKey: true });
+    click([30, 30]);
+    key({ key: 'Backspace' });
+    expect(hitAt([30, 10])).toBe(true);
+  });
+
+  it('selects what a box dragged over empty space touches', async () => {
+    await twoLines();
+    // From well clear of both lines, which grab within reach of their ends.
+    drag([2, 45], [90, 2]);
+    key({ key: 'Backspace' });
+    expect(hitAt([30, 10])).toBe(false);
+    expect(hitAt([30, 30])).toBe(false);
+  });
+
+  it('selects only the kinds left ticked in the select filter', async () => {
+    await twoLines();
+    press('矩形');
+    drag([70, 5], [95, 45]);
+    press('選取');
+    press('可選取的物件');
+    fireEvent.click(screen.getByRole('checkbox', { name: '直線' }));
+
+    drag([2, 2], [98, 48]);
+    key({ key: 'Backspace' });
+    // The lines stay; the rectangle is gone.
+    expect(hitAt([30, 10])).toBe(false);
+    // The menu closed with the press on the picture.
+    press('可選取的物件');
+    fireEvent.click(screen.getByRole('button', { name: '全選' }));
+    expect(hitAt([30, 10])).toBe(true);
+    expect(hitAt([95, 25])).toBe(false);
+  });
+
+  it('shows the shortcut in the tooltips of undo and redo', async () => {
+    await open();
+    expect(button('復原').title).toMatch(/^復原 \((⌘Z|Ctrl\+Z)\)$/);
+  });
+
   it('steps the width with [ and ]', async () => {
     await open();
     const width = () => (screen.getByLabelText('粗細') as HTMLSelectElement).value;

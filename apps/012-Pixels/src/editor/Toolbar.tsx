@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { Annotation, Style } from '../annotation/document';
 import { DEFAULT_STRENGTH } from '../annotation/shapes';
 import { useT, type Key } from '../i18n';
@@ -19,6 +20,29 @@ const TOOLS: Tool[] = [
   'blur',
   'crop',
 ];
+
+/** Every kind of annotation, in the order the select filter lists them. */
+export const ALL_KINDS: readonly Annotation['kind'][] = [
+  'arrow',
+  'line',
+  'rectangle',
+  'pen',
+  'highlighter',
+  'text',
+  'marker',
+  'mosaic',
+  'blur',
+  'image',
+];
+
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
+
+/** The keys shown in the tooltips of delete, undo and redo. */
+const ACTION_KEYS = {
+  'edit.delete': 'Delete',
+  'edit.undo': MAC ? '⌘Z' : 'Ctrl+Z',
+  'edit.redo': MAC ? '⇧⌘Z' : 'Ctrl+Y',
+} as const;
 
 /** The letter that takes up each tool. */
 export const TOOL_KEYS: Record<Tool, string> = {
@@ -64,9 +88,23 @@ interface Props {
   onDelete: (() => void) | null;
   onUndo: (() => void) | null;
   onRedo: (() => void) | null;
+  /** The kinds the select tool picks up; the filter is left out without these. */
+  selectable?: readonly Annotation['kind'][];
+  onSelectable?(kinds: readonly Annotation['kind'][]): void;
 }
 
-export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete, onUndo, onRedo }: Props) {
+export function Toolbar({
+  tools = TOOLS,
+  tool,
+  onTool,
+  style,
+  onStyle,
+  onDelete,
+  onUndo,
+  onRedo,
+  selectable,
+  onSelectable,
+}: Props) {
   const t = useT();
   const actions = [
     ['edit.delete', onDelete],
@@ -76,7 +114,7 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
 
   return (
     <div className="toolbar" role="toolbar" aria-label={t('toolbar.annotate')}>
-      {tools.map((value) => (
+      {tools.map((value) => [
         <button
           key={value}
           className="icon-button"
@@ -86,8 +124,11 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
           onClick={() => onTool(value)}
         >
           <Icon name={value} />
-        </button>
-      ))}
+        </button>,
+        value === 'select' && selectable && onSelectable && (
+          <SelectFilter key="filter" kinds={selectable} onChange={onSelectable} />
+        ),
+      ])}
       <span className="divider" />
       {COLORS.map(([name, color]) => (
         <button
@@ -126,7 +167,7 @@ export function Toolbar({ tools = TOOLS, tool, onTool, style, onStyle, onDelete,
           key={key}
           className="icon-button"
           aria-label={t(key)}
-          title={t(key)}
+          title={`${t(key)} (${ACTION_KEYS[key]})`}
           disabled={!action}
           onClick={() => action?.()}
         >
@@ -158,5 +199,75 @@ function NumberSelect({ label, options, value, onChange }: NumberSelectProps) {
         ))}
       </select>
     </label>
+  );
+}
+
+interface SelectFilterProps {
+  kinds: readonly Annotation['kind'][];
+  onChange(kinds: readonly Annotation['kind'][]): void;
+}
+
+/** The kinds the select tool may pick up, in a menu under a small arrow by the tool. */
+function SelectFilter({ kinds, onChange }: SelectFilterProps) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+
+  // Closes on a press anywhere else, or Esc.
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', away);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  const label = (kind: Annotation['kind']) => t(kind === 'image' ? 'select.image' : `tool.${kind}`);
+  const toggle = (kind: Annotation['kind'], on: boolean) =>
+    onChange(on ? ALL_KINDS.filter((k) => k === kind || kinds.includes(k)) : kinds.filter((k) => k !== kind));
+
+  return (
+    <span className="select-filter" ref={root}>
+      <button
+        type="button"
+        className="filter-toggle"
+        aria-label={t('select.filter')}
+        title={t('select.filter')}
+        aria-expanded={open}
+        data-filtered={kinds.length < ALL_KINDS.length}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="chevron" />
+      </button>
+      {open && (
+        <div className="filter-menu" role="group" aria-label={t('select.filter')}>
+          <p>{t('select.filterTitle')}</p>
+          {ALL_KINDS.map((kind) => (
+            <label key={kind}>
+              <input
+                type="checkbox"
+                checked={kinds.includes(kind)}
+                onChange={(event) => toggle(kind, event.target.checked)}
+              />
+              {label(kind)}
+            </label>
+          ))}
+          <div className="filter-actions">
+            <button type="button" onClick={() => onChange(ALL_KINDS)}>
+              {t('select.all')}
+            </button>
+            <button type="button" onClick={() => onChange([])}>
+              {t('select.none')}
+            </button>
+          </div>
+        </div>
+      )}
+    </span>
   );
 }
