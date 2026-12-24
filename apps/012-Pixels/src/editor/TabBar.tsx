@@ -9,9 +9,11 @@ interface Props {
   onSelect(id: number): void;
   onClose(id: number): void;
   onNew(): void;
+  /** A right click on a tab, for the menu of all tabs. */
+  onMenu?(at: { clientX: number; clientY: number }): void;
 }
 
-export function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Props) {
+export function TabBar({ tabs, activeId, onSelect, onClose, onNew, onMenu }: Props) {
   const t = useT();
   return (
     // The whole bar takes dropped files, the empty part too.
@@ -20,7 +22,15 @@ export function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Props) {
         {tabs.map(({ id, document }) => {
           const title = t('tabs.title', { number: id });
           return (
-            <span key={id} className="tab" data-unsaved={!!document && !isSaved(document)}>
+            <span
+              key={id}
+              className="tab"
+              data-unsaved={!!document && !isSaved(document)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                onMenu?.({ clientX: event.clientX, clientY: event.clientY });
+              }}
+            >
               <button role="tab" aria-selected={id === activeId} onClick={() => onSelect(id)}>
                 {title}
               </button>

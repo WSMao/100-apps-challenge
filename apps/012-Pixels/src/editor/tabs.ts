@@ -80,6 +80,11 @@ export function closeTab(state: Tabs, id: number): Tabs {
   return { ...state, tabs, activeId };
 }
 
+/** No tabs left. */
+export function closeAllTabs(state: Tabs): Tabs {
+  return { ...state, tabs: [], activeId: null };
+}
+
 /** Changes one tab's document; a closed tab is left alone. */
 export function updateTab(
   state: Tabs,

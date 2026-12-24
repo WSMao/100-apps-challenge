@@ -200,5 +200,10 @@
   "align.spaceAcross": "Distribute horizontally",
   "align.spaceDown": "Distribute vertically",
   "board.copyPicture": "Copy picture",
-  "board.copyBoard": "Copy whole board"
+  "board.copyBoard": "Copy whole board",
+  "tabs.closeAll": "Close all",
+  "confirm.closeAll": "Close all",
+  "confirm.closeAllDiscard": "Close all without saving",
+  "confirm.closeAllMessage": "Close all {count} tabs?",
+  "confirm.closeAllUnsaved": "Close all {count} tabs? {unsaved} of them are not saved, and closing discards them."
 }

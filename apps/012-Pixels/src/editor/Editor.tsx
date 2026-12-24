@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   composite,
   createBoard,
+  createDocument,
   isSaved,
   pictureOf,
   type Annotation,
@@ -20,6 +21,7 @@ import { Palette } from './Palette';
 import { TabBar } from './TabBar';
 import {
   activeTab,
+  closeAllTabs,
   closeTab,
   importImages,
   markTabSaved,
@@ -43,12 +45,17 @@ interface Props {
   decode?: (file: File) => Promise<PixelImage>;
 }
 
+/** What the greyed-out output bar holds while no picture is in view. */
+const NOTHING = createDocument({ width: 1, height: 1, data: new Uint8ClampedArray(4) });
+
 export function Editor({ api, decode = decodeImage }: Props) {
   const t = useT();
   const [tabs, setTabs] = useState(NO_TABS);
   const tab = activeTab(tabs);
   const current = tab?.document ?? null;
-  const [confirming, setConfirming] = useState<{ close: number } | 'quit' | null>(null);
+  const [confirming, setConfirming] = useState<{ close: number } | 'quit' | 'closeAll' | null>(null);
+  /** Where the tabs' menu was opened, by a right click on a tab. */
+  const [tabMenu, setTabMenu] = useState<{ left: number; top: number } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [importFailure, setImportFailure] = useState<Message | null>(null);
   // Decoding takes a while: what follows it must see the tabs of that moment.
@@ -82,13 +89,14 @@ export function Editor({ api, decode = decodeImage }: Props) {
 
   const { stage, zoom, canvasStyle } = useZoom(tab?.id, boardSize);
 
-  // The board's menu closes on a press anywhere else, or Esc.
+  // A menu closes on a press anywhere else, or Esc.
   useEffect(() => {
-    if (!boardMenu) return;
+    if (!boardMenu && !tabMenu) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
       if (event.target instanceof Element && event.target.closest('.context-menu')) return;
       setBoardMenu(null);
+      setTabMenu(null);
     };
     window.addEventListener('pointerdown', close);
     window.addEventListener('keydown', close);
@@ -96,7 +104,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
       window.removeEventListener('pointerdown', close);
       window.removeEventListener('keydown', close);
     };
-  }, [boardMenu]);
+  }, [boardMenu, tabMenu]);
 
   // The style last drawn with, once the file is read.
   useEffect(() => {
@@ -224,21 +232,27 @@ export function Editor({ api, decode = decodeImage }: Props) {
           onSelect={(id) => setTabs((now) => selectTab(now, id))}
           onClose={requestClose}
           onNew={() => setTabs(openBlankTab)}
+          onMenu={({ clientX, clientY }) => setTabMenu({ left: clientX, top: clientY })}
         />
         {/* Not before the file is read, which says where to save. */}
-        {current && settings && (
-          <OutputBar
-            api={api}
-            document={current}
-            settings={settings}
-            keys={!(confirming || showSettings || showPalette)}
-            // Another tab may be in view by the time the file is written.
-            onSaved={(written, path) => setTabs((now) => markTabSaved(now, written, path))}
-          />
+        {/* With no picture in view the bar stays, greyed out. */}
+        {settings && (
+          <fieldset className="idle" disabled={!current}>
+            <OutputBar
+              api={api}
+              document={current ?? NOTHING}
+              settings={settings}
+              keys={!!current && !(confirming || showSettings || showPalette)}
+              // Another tab may be in view by the time the file is written.
+              onSaved={(written, path) => setTabs((now) => markTabSaved(now, written, path))}
+            />
+          </fieldset>
         )}
       </header>
       <div className="editor-tools">
-        {current && <Toolbar {...toolbar} />}
+        <fieldset className="idle" disabled={!current}>
+          <Toolbar {...toolbar} />
+        </fieldset>
         {settings && (
           <button
             type="button"
@@ -267,7 +281,36 @@ export function Editor({ api, decode = decodeImage }: Props) {
           onCancel={() => setConfirming(null)}
         />
       )}
-      {confirming && confirming !== 'quit' && (
+      {tabMenu && (
+        <div className="context-menu" role="menu" style={tabMenu}>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setTabMenu(null);
+              setConfirming('closeAll');
+            }}
+          >
+            {t('tabs.closeAll')}
+          </button>
+        </div>
+      )}
+      {confirming === 'closeAll' && (
+        <ConfirmDialog
+          message={
+            unsaved > 0
+              ? t('confirm.closeAllUnsaved', { count: tabs.tabs.length, unsaved })
+              : t('confirm.closeAllMessage', { count: tabs.tabs.length })
+          }
+          action={t(unsaved > 0 ? 'confirm.closeAllDiscard' : 'confirm.closeAll')}
+          onConfirm={() => {
+            setTabs(closeAllTabs);
+            setConfirming(null);
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
+      {confirming && typeof confirming === 'object' && (
         <ConfirmDialog
           message={t('confirm.closeMessage', {
             title: t('tabs.title', { number: confirming.close }),

@@ -464,3 +464,14 @@ kbd {
 .align-group {
   display: contents;
 }
+
+/* Wraps a bar so that it can be greyed out whole, while no picture is in view. */
+fieldset.idle {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}

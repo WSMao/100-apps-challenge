@@ -101,6 +101,42 @@ describe('Editor tabs', () => {
     expect(screen.getByText('尚無截圖')).toBeTruthy();
   });
 
+  it('moves between the two buttons of a confirmation with the arrow keys', async () => {
+    await open(image(40, 40));
+    await press('關閉 圖片 1');
+    const focused = () => document.activeElement?.textContent;
+    expect(focused()).toBe('取消');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(focused()).toBe('不存檔並關閉');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(focused()).toBe('取消');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    await act(async () => void fireEvent.click(document.activeElement!));
+    expect(tabs()).toEqual([]);
+  });
+
+  it('closes all tabs from a tab\'s menu, after asking, saying how many are unsaved', async () => {
+    await open(image(40, 40), image(50, 50));
+    fireEvent.contextMenu(screen.getByRole('tab', { name: '圖片 1' }), { clientX: 5, clientY: 5 });
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '全部關閉' })));
+    expect(dialog()!.textContent).toContain('其中 2 個尚未存檔');
+    await press('取消');
+    expect(tabs()).toEqual(['圖片 1', '圖片 2']);
+
+    fireEvent.contextMenu(screen.getByRole('tab', { name: '圖片 2' }), { clientX: 5, clientY: 5 });
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '全部關閉' })));
+    await press('不存檔並全部關閉');
+    expect(tabs()).toEqual([]);
+  });
+
+  it('keeps the toolbars, greyed out, with no picture to edit', async () => {
+    await open();
+    expect(tabs()).toEqual([]);
+    // Greyed out by the fieldset around them, as the browser counts it.
+    expect(button('矩形').matches(':disabled')).toBe(true);
+    expect(button('另存新檔').matches(':disabled')).toBe(true);
+  });
+
   it('closes a saved tab at once', async () => {
     await open(image(40, 40), image(50, 50));
     await press('更多存檔方式');

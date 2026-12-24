@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { useT } from '../i18n';
 
 interface Props {
@@ -9,21 +9,35 @@ interface Props {
   onCancel(): void;
 }
 
-/** Asks before something is lost. `Esc` cancels, and cancelling is what has the focus. */
+/**
+ * Asks before something is lost. `Esc` cancels, and cancelling is what has the focus;
+ * the left and right arrow keys move it between the two buttons, Enter presses it.
+ */
 export function ConfirmDialog({ message, action, onConfirm, onCancel }: Props) {
   const t = useT();
   const cancel = useRef<HTMLButtonElement>(null);
+  const proceed = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
 
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') onCancel();
+    else if (event.key === 'ArrowRight') proceed.current?.focus();
+    else if (event.key === 'ArrowLeft') cancel.current?.focus();
+    else return;
+    event.preventDefault();
+  }
+
   return (
-    <div className="backdrop" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+    <div className="backdrop" onKeyDown={onKeyDown}>
       <div role="alertdialog" aria-modal="true" aria-label={message}>
         <p>{message}</p>
         <div className="toolbar">
           <button ref={cancel} onClick={onCancel}>
             {t('confirm.cancel')}
           </button>
-          <button className="primary" onClick={onConfirm}>{action}</button>
+          <button ref={proceed} className="primary" onClick={onConfirm}>
+            {action}
+          </button>
         </div>
       </div>
     </div>
