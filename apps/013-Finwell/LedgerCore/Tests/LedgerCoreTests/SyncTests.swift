@@ -435,6 +435,32 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    /// 排程入帳的紀錄刪掉再復原：不可被另一台的自動入帳或刪除標記蓋掉，也不可多一筆。
+    func testAnUndoneDeleteOfAScheduledRecordComesBackOnce() async throws {
+        let (phone, mac) = try await pair()
+        let now = Date(timeIntervalSinceReferenceDate: 500)
+        let schedule = Schedule(record: expense(30), frequency: .monthly, start: Day(now))
+        try phone.edit(at: 5) {
+            $0.saveSchedule(schedule, on: now)
+            $0.postDueRecords(on: now, deleted: [])
+        }
+        for device in [phone, mac] { try await device.sync() }
+        let posted = mac.ledger.records
+        XCTAssertEqual(posted.count, 1)
+
+        var revision = RecordRevision()
+        try mac.edit(at: 10) { revision = $0.apply(.delete, to: [posted[0].id]) }
+        for device in [mac, phone] { try await device.sync() }
+        try mac.edit(at: 20) { $0.revert(revision) }
+        for device in [mac, phone] { try await device.sync() }
+
+        for device in [phone, mac] {
+            let deleted = try device.store.deletedRecordIDs()
+            try device.edit(at: 30) { $0.postDueRecords(on: now, deleted: deleted) }
+            XCTAssertEqual(device.ledger.records, posted)
+        }
+    }
+
     /// 加入順位欄位之前存的第 2 版檔案。這段不可改。
     func testAVersion2FileWithoutOrderKeepsItsListOrderWhenMerged() async throws {
         let phone = Device(cloud)
