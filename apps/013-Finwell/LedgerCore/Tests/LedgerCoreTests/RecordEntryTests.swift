@@ -19,6 +19,17 @@ extension TypedAmountTests {
     }
 }
 
+extension TypedAmountTests {
+    /// 逗號只能是千分位；「1,5」不能默默讀成 15。
+    func testACommaIsOnlyAcceptedAsAThousandsSeparator() {
+        XCTAssertEqual(AmountKeypad(typing: "1,200")?.value, 1200)
+        XCTAssertEqual(AmountKeypad(typing: "1,234,567.5+1,000")?.value, Decimal(string: "1235567.5"))
+        for text in ["1,5", "12,00", "1,2000", ",500", "1,,200", "0.1,234", "1,200,", "1234,567"] {
+            XCTAssertNil(AmountKeypad(typing: text), text)
+        }
+    }
+}
+
 final class RecordEntryTests: XCTestCase {
     private let ledger = Ledger.starter()
     private var cash: UUID { ledger.accounts[0].id }
