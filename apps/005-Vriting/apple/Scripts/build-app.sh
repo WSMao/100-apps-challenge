@@ -25,6 +25,9 @@ mkdir -p "$CONTENTS/Resources"
 
 cp "$MAC_PKG/.build/release/Vriting" "$CONTENTS/MacOS/Vriting"
 cp "$MAC_PKG/Resources/Info.plist" "$CONTENTS/Info.plist"
+if [[ -f "$MAC_PKG/Resources/AppIcon.icns" ]]; then
+  cp "$MAC_PKG/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+fi
 
 if [[ -n "$RESOLVED_API_KEY" && "$RESOLVED_API_KEY" != "your_gemini_api_key_here" ]]; then
   /usr/libexec/PlistBuddy -c "Set :GEMINI_API_KEY $RESOLVED_API_KEY" "$CONTENTS/Info.plist"

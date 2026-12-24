@@ -39,18 +39,10 @@ public final class MenuBarController: NSObject {
         lastTargetLanguage = targetLanguage
 
         if let button = statusItem.button {
-            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            if let image = NSImage(systemSymbolName: presentation.symbolName, accessibilityDescription: "Vriting — \(presentation.statusTitle)")?.withSymbolConfiguration(config) {
-                image.isTemplate = !presentation.isHighlighted
-                button.image = image
-            }
-            if case .recording = state {
-                button.contentTintColor = .systemRed
-            } else if case .failed = state {
-                button.contentTintColor = .systemOrange
-            } else {
-                button.contentTintColor = nil
-            }
+            button.image = VritingBrandIcon.menuBarImage(
+                accessibilityDescription: "Vriting — \(presentation.statusTitle)"
+            )
+            button.contentTintColor = nil
             button.toolTip = "Vriting: \(presentation.statusTitle)"
         }
 

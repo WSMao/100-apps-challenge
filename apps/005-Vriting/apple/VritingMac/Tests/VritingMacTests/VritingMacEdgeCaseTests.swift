@@ -423,4 +423,38 @@ struct VritingMacEdgeCaseTests {
             #expect(rowHost.fittingSize.height > 40)
         }
     }
+
+    @Test("VritingBrandIcon renders 18x18 non-template Origami V Menu Bar icon with coral-pink sparkle")
+    func brandMenuBarIconRendersExpectedGeometryAndSparkle() throws {
+        let image = VritingBrandIcon.menuBarImage(accessibilityDescription: "Vriting — Idle")
+        #expect(image.size == NSSize(width: 18, height: 18))
+        #expect(image.isTemplate == false)
+        #expect(image.accessibilityDescription == "Vriting — Idle")
+
+        // Render into a 2x bitmap (36x36) and verify the #EC4899 sparkle pixel at (18.8, 17.2) in 24x24 space
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 36,
+            pixelsHigh: 36,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        rep.size = NSSize(width: 18, height: 18)
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: 18, height: 18))
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Sparkle center in 36x36 flipped coordinates: x = 18.8/24*36 ≈ 28, y = 17.2/24*36 ≈ 26
+        let sparklePixel = try #require(rep.colorAt(x: 28, y: 26)?.usingColorSpace(.sRGB))
+        #expect(sparklePixel.alphaComponent > 0.9)
+        #expect(sparklePixel.redComponent > 0.8)
+        #expect(sparklePixel.blueComponent > 0.45)
+    }
 }
