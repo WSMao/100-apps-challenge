@@ -8,6 +8,10 @@ struct MacAccountsView: View {
         List {
             LabeledContent("淨資產", value: model.ledger.netWorth.money)
                 .font(.title2.weight(.semibold))
+            let holdings = model.ledger.holdings()
+            if holdings.contains(where: { $0.shares > 0 }) {
+                LabeledContent("股票持股（以成本計）", value: holdings.reduce(0) { $0 + $1.cost }.money)
+            }
             ForEach(AccountKind.allCases, id: \.self) { kind in
                 let accounts = model.ledger.accounts.filter { $0.kind == kind }
                 if !accounts.isEmpty {
