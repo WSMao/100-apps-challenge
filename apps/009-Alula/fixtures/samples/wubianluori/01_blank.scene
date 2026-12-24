@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<scene><version>14</version><software_branch_uid>win_maytec_maycad_64</software_branch_uid><software_version>12.10</software_version><isparamsample>0</isparamsample><settings_market>1</settings_market><settings_vendor_idx>1</settings_vendor_idx><settings_currency>1</settings_currency><settings_bom_lang>0</settings_bom_lang><vendors>MAYTEC</vendors><metric>1</metric><enable_parallels>1</enable_parallels><objects>
+</objects>
+<connection_data>
+</connection_data>
+<variable_manager></variable_manager>
+<AuthorName><![CDATA[]]></AuthorName><AuthorLastName><![CDATA[]]></AuthorLastName><AuthorEmail><![CDATA[]]></AuthorEmail><AuthorCompany><![CDATA[]]></AuthorCompany><AuthorPhone><![CDATA[]]></AuthorPhone><AuthorAddress><![CDATA[]]></AuthorAddress><AuthorUUID><![CDATA[{00000000-0000-0000-0000-000000000000}]]></AuthorUUID><design_title><![CDATA[01 Blank Scene]]></design_title><design_description><![CDATA[Minimal empty MayCAD scene]]></design_description><revision_level><![CDATA[]]></revision_level><approved_by><![CDATA[]]></approved_by></scene>
