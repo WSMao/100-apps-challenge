@@ -602,6 +602,24 @@ describe('Editor shortcuts and modifier keys', () => {
     expect(screen.queryByRole('menuitem')).toBeNull();
   });
 
+  it('lets go of the selection on a press beside the picture, then grabs the edge from outside', async () => {
+    await open();
+    press('矩形');
+    drag([20, 10], [60, 30]);
+    press('選取');
+    expect(Number(shown().dataset.selection)).toBe(1);
+    const stage = shown().parentElement!;
+    // Beside the picture, away from its edges.
+    fireEvent.pointerDown(stage, { clientX: 150, clientY: 25, button: 0 });
+    expect(shown().dataset.selection).toBe('0');
+    // Just outside the right edge, dragged further out by 20 screen pixels.
+    stage.setPointerCapture = () => {};
+    fireEvent.pointerDown(stage, { clientX: 103, clientY: 25, button: 0 });
+    fireEvent.pointerMove(stage, { clientX: 123, clientY: 25, button: 0 });
+    fireEvent.pointerUp(stage, { clientX: 123, clientY: 25, button: 0 });
+    expect(shown().width).toBe(240);
+  });
+
   it('leaves the board alone while something is selected', async () => {
     await open();
     press('直線');

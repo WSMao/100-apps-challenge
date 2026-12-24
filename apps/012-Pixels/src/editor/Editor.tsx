@@ -61,7 +61,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
   const { settings, update } = preferences;
   const lastStyle = settings?.style;
 
-  const { toolbar, canvas, textBox, style, setStyle, pick, pointOn, boardSize, resizeBoard } = useAnnotating({
+  const { toolbar, canvas, stage: around, textBox, style, setStyle, pick, pointOn, boardSize, resizeBoard } = useAnnotating({
     id: tabs.activeId,
     current,
     documentOf: (id) => tabs.tabs.find((t) => t.id === id)?.document ?? undefined,
@@ -269,7 +269,11 @@ export function Editor({ api, decode = decodeImage }: Props) {
           onCancel={() => setConfirming(null)}
         />
       )}
-      <div className={zoom === 1 ? 'editor-stage' : 'editor-stage zoomed'} ref={stage}>
+      <div
+        {...(current ? around : {})}
+        className={zoom === 1 ? 'editor-stage' : 'editor-stage zoomed'}
+        ref={stage}
+      >
         {failure && (
           <p className="banner" role="alert">
             {t('editor.captureFailed', { reason: failure })}

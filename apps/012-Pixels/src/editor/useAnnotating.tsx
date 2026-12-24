@@ -436,11 +436,12 @@ export function useAnnotating({
     return edgesAt(frameOf(current), point, reach);
   }
 
-  function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+  // The pointer handlers serve the canvas and the stage around it alike, measuring on the canvas.
+  function onPointerDown(event: ReactPointerEvent<Element>) {
     // A press outside the text box only commits it, by taking its focus.
-    if (event.button !== 0 || !current || draft) return;
+    if (event.button !== 0 || !current || draft || !canvas.current) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    const { toImage, scale } = viewOf(event.currentTarget, origin);
+    const { toImage, scale } = viewOf(canvas.current, origin);
     const point = toImage(event);
     const reach = REACH / scale;
     const handle =
@@ -489,8 +490,9 @@ export function useAnnotating({
     }
   }
 
-  function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
-    const view = viewOf(event.currentTarget, origin);
+  function onPointerMove(event: ReactPointerEvent<Element>) {
+    if (!canvas.current) return;
+    const view = viewOf(canvas.current, origin);
     const point = view.toImage(event);
     if (!drag) {
       const edges = edgesFor(point, REACH / view.scale);
@@ -506,9 +508,9 @@ export function useAnnotating({
     if (drag.kind === 'draw') drag.points.push(point);
   }
 
-  function onPointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!drag || !current) return;
-    const view = viewOf(event.currentTarget, origin);
+  function onPointerUp(event: ReactPointerEvent<Element>) {
+    if (!drag || !current || !canvas.current) return;
+    const view = viewOf(canvas.current, origin);
     const point = drag.kind === 'edges' ? drag.toImage(event) : view.toImage(event);
     const command = dragCommand(drag, point, tool, style, { shift: event.shiftKey });
     setDrag(null);
@@ -588,6 +590,25 @@ export function useAnnotating({
       },
       onUndo: current && current.past.length > 0 ? () => step(undo) : null,
       onRedo: current && current.future.length > 0 ? () => step(redo) : null,
+    },
+    /**
+     * For the stage around the canvas: a press there near the picture's edge grabs it, and
+     * elsewhere, selecting, lets go of what is selected.
+     */
+    stage: {
+      style: { cursor: cursor ?? undefined },
+      onPointerDown(event: ReactPointerEvent<Element>) {
+        if (event.target === canvas.current || event.button !== 0 || !current || !canvas.current) return;
+        const view = viewOf(canvas.current, origin);
+        if (edgesFor(view.toImage(event), REACH / view.scale)) onPointerDown(event);
+        else if (tool === 'select' && !(event.metaKey || event.ctrlKey)) setSelectedIds([]);
+      },
+      onPointerMove(event: ReactPointerEvent<Element>) {
+        if (event.target !== canvas.current) onPointerMove(event);
+      },
+      onPointerUp(event: ReactPointerEvent<Element>) {
+        if (event.target !== canvas.current) onPointerUp(event);
+      },
     },
     canvas: {
       ref: canvas,
