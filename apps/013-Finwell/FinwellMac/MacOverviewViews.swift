@@ -57,43 +57,6 @@ struct MacProjectsView: View {
     }
 }
 
-struct MacReportsView: View {
-    @Environment(AppModel.self) private var model
-    @State private var month = Date.now
-    @State private var kind = RecordKind.expense
-
-    var body: some View {
-        let slices = model.ledger.breakdown(kind, inMonthOf: month)
-        let totals = model.ledger.totals(inMonthOf: month)
-        List {
-            MacMonthSwitcher(month: $month)
-            LabeledContent("支出", value: totals.expense.money)
-            LabeledContent("收入", value: totals.income.money)
-            LabeledContent("結餘", value: totals.net.money)
-            Section {
-                ForEach(slices, id: \.categoryID) { slice in
-                    LabeledContent {
-                        Text(slice.total.money).monospacedDigit()
-                    } label: {
-                        Text(model.category(slice.categoryID)?.name ?? "未分類")
-                        Text(slice.share.formatted(.percent.precision(.fractionLength(0))))
-                    }
-                }
-                if slices.isEmpty {
-                    Text("這個月沒有資料").foregroundStyle(.secondary)
-                }
-            } header: {
-                Picker("類型", selection: $kind) {
-                    Text("支出").tag(RecordKind.expense)
-                    Text("收入").tag(RecordKind.income)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-        }
-    }
-}
-
 struct MacMonthSwitcher: View {
     @Binding var month: Date
 
