@@ -104,9 +104,23 @@ final class CSVExportTests: XCTestCase {
         let ledger = Ledger(accounts: [bank], records: [posted], schedules: [schedule])
 
         XCTAssertEqual(rows("排程", of: ledger), [
-            "支出,12000,銀行,,,,,房租,,,每月,2,2026-01-31,2027-01-31,2026-02-01~2026-03-01、2026-04-01~,2026-01-31",
+            "支出,12000,銀行,,,,,房租,,,每月,2,2026-01-31,2027-01-31,2026-02-01~2026-03-01、2026-04-01~,2026-01-31,,,,",
         ])
         XCTAssertEqual(rows("紀錄", of: ledger), ["2026-01-31 12:00,支出,12000,銀行,,,,,房租,,,是"])
+    }
+
+    func testAnInstallmentKeepsItsPeriodsFeeAndEarlySettlement() {
+        let card = Account(name: "信用卡", kind: .creditCard)
+        let purchase = Record(kind: .expense, amount: 30000, date: .now, accountID: card.id)
+        var schedule = Schedule(record: purchase, frequency: .monthly, start: Day(2026, 1, 10))
+        schedule.installment = Installment(periods: 12, fee: 360)
+        var settled = schedule
+        settled.installment?.settlement = .init(day: Day(2026, 4, 2), amount: 22000)
+
+        XCTAssertEqual(rows("排程", of: Ledger(accounts: [card], schedules: [schedule, settled])), [
+            "支出,30000,信用卡,,,,,,,,每月,1,2026-01-10,,,,12,360,,",
+            "支出,30000,信用卡,,,,,,,,每月,1,2026-01-10,,,,12,360,2026-04-02,22000",
+        ])
     }
 
     /// 試算表會把這些開頭的儲存格當公式執行。前面加單引號讓它保持文字。

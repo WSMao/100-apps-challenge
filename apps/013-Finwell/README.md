@@ -68,4 +68,4 @@ swift test --package-path apps/013-Finwell/LedgerCore # 核心單元測試
 安裝到實機時，在 Signing & Capabilities 選擇自己的 Team。
 
 ### 尚未支援
-iPad 版面、iCloud 同步、多幣別、分期、發票載具、匯入。
+iPad 版面、iCloud 同步、多幣別、發票載具、匯入。

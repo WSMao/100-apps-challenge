@@ -67,7 +67,7 @@ private struct CSVExport {
         (.category, "類別", ["類型", "名稱", "子類別", "圖示", "顏色"]),
         (.project, "專案", ["名稱", "每月預算"]),
         (.template, "範本", ["範本名稱"] + contentHeader),
-        (.schedule, "排程", contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到"]),
+        (.schedule, "排程", contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"]),
         (.trade, "股票買賣", ["日期", "買賣", "市場", "幣別", "股票代號", "股票名稱", "股數", "成交價", "手續費", "稅", "帳戶"]),
         (.stockAction, "股利與分割", ["日期", "種類", "市場", "幣別", "股票代號", "股利總額", "預扣稅", "入帳帳戶", "配股股數", "分割前股數", "分割後股數"]),
     ]
@@ -110,6 +110,8 @@ private struct CSVExport {
         return content(schedule.record) + [
             .text(frequency), number(schedule.interval), .text(text(schedule.start)), .text(text(schedule.end)),
             .text(pauses), .text(text(schedule.settledThrough)),
+            number(schedule.installment?.periods), number(schedule.installment?.fee),
+            .text(text(schedule.installment?.settlement?.day)), number(schedule.installment?.settlement?.amount),
         ]
     }
 
