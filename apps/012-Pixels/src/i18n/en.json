@@ -181,5 +181,13 @@
   "board.height": "Height",
   "board.rotate": "Swap portrait and landscape",
   "board.invalid": "Use whole numbers from 1 to {max}",
-  "board.apply": "Apply"
+  "board.apply": "Apply",
+  "error.emptyRegion": "The selected area is empty",
+  "whiteboard.capture": "Capture",
+  "whiteboard.captureMenu": "What to capture",
+  "whiteboard.captureScreen": "Full screen",
+  "whiteboard.captureRegion": "Region",
+  "whiteboard.pickRegion": "Drag over the area to capture; Esc cancels",
+  "whiteboard.captured": "Sent to the editor",
+  "whiteboard.captureFailed": "Could not capture: {reason}"
 }

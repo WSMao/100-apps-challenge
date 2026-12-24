@@ -49,6 +49,13 @@ export interface ShortcutFailure {
   error: string;
 }
 
+/** Mirrors `WhiteboardCapture` in `commands.rs`. */
+export interface WhiteboardCapture {
+  /** `[left, top, right, bottom]` in the layer's pixels; the whole screen if absent. */
+  part?: [number, number, number, number];
+  keepOpen?: boolean;
+}
+
 export interface PixelsApi {
   readonly platform: Platform;
   /** Puts the tray menu in this language and tells every window. */
@@ -120,7 +127,11 @@ export interface PixelsApi {
    * Whiteboard: closes it and opens the screen with `layer`, the drawings on
    * transparency, over it in the editor. It stays open if this fails.
    */
-  saveWhiteboard(layer: PixelImage): Promise<void>;
+  /**
+   * The screen with the whiteboard's drawings, or `part` of it in the layer's pixels,
+   * into the editor. With `keepOpen` the whiteboard stays up to be drawn on.
+   */
+  saveWhiteboard(layer: PixelImage, capture?: WhiteboardCapture): Promise<void>;
   /** Overlay: close the color picker and hand the color (`#RRGGBB`) to the editor. */
   pickColor(color: string): Promise<void>;
   /** Editor: opens the color picker. */
@@ -164,7 +175,7 @@ async function image(command: string): Promise<PixelImage | null> {
 /** The length of the JSON (u32 LE), the JSON, then the image as `image` reads it. */
 function imageBody(
   { width, height, data }: PixelImage,
-  meta: (SaveTarget & { anchor?: Anchor }) | { path: string } | null,
+  meta: (SaveTarget & { anchor?: Anchor }) | { path: string } | WhiteboardCapture | null,
 ): Uint8Array {
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const body = new Uint8Array(12 + json.length + data.length);
@@ -220,7 +231,7 @@ export const tauriPixels: PixelsApi = {
   onWhiteboardOpened: (listener) => on('whiteboard-opened', listener),
   revealWhiteboard: () => invoke('reveal_whiteboard'),
   closeWhiteboard: () => invoke('close_whiteboard'),
-  saveWhiteboard: (layer) => invoke('save_whiteboard', imageBody(layer, null)),
+  saveWhiteboard: (layer, capture) => invoke('save_whiteboard', imageBody(layer, capture ?? null)),
   pickColor: (color) => invoke('pick_color', { color }),
   startColorPicker: () => invoke('start_color_picker'),
   onColorPicked: (listener) => on('color-picked', listener),

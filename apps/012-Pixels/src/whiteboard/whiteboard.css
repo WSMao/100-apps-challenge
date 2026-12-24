@@ -58,3 +58,39 @@ body {
   color: var(--danger);
   text-align: center;
 }
+
+.whiteboard-bar [role='status'] {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* The capture menu opens upward: the bar sits at the bottom of the screen. */
+.whiteboard-bar .split-menu.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* Choosing the region to capture, over the drawings. */
+.whiteboard-region {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.whiteboard-region .chip-label {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+}
+
+.region-mark {
+  position: fixed;
+  border: 1.5px solid var(--accent);
+  background: rgb(47 91 234 / 8%);
+}

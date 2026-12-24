@@ -151,7 +151,13 @@ impl<S: ScreenSource> CaptureService<S> {
 
     /// The whiteboard's screen as it looks now, with `layer`, the drawings on
     /// transparency, over it. The whiteboard window must be out of sight by now.
-    pub fn composite_whiteboard(&self, layer: &RgbaImage) -> Result<RgbaImage, CaptureError> {
+    /// The screen under the whiteboard with `layer` drawn over it, cut to `part` if given:
+    /// `[left, top, right, bottom]` in the layer's pixels.
+    pub fn composite_whiteboard(
+        &self,
+        layer: &RgbaImage,
+        part: Option<[u32; 4]>,
+    ) -> Result<RgbaImage, CaptureError> {
         let id = self
             .whiteboard
             .ok_or_else(|| message("error.noWhiteboard", &[]))?;
@@ -167,7 +173,19 @@ impl<S: ScreenSource> CaptureService<S> {
             let stretched = imageops::resize(layer, width, height, filter);
             imageops::overlay(&mut image, &stretched, 0, 0);
         }
-        Ok(image)
+        let Some([left, top, right, bottom]) = part else {
+            return Ok(image);
+        };
+        // The layer may be smaller than the screen it was stretched over.
+        let (layer_width, layer_height) = layer.dimensions();
+        let x = |v: u32| (u64::from(v) * u64::from(width) / u64::from(layer_width.max(1))) as u32;
+        let y = |v: u32| (u64::from(v) * u64::from(height) / u64::from(layer_height.max(1))) as u32;
+        let (left, top) = (x(left).min(width), y(top).min(height));
+        let (right, bottom) = (x(right).min(width), y(bottom).min(height));
+        if right <= left || bottom <= top {
+            return Err(CaptureError::Failed(message("error.emptyRegion", &[])));
+        }
+        Ok(imageops::crop_imm(&image, left, top, right - left, bottom - top).to_image())
     }
 
     pub fn close_whiteboard(&mut self) {

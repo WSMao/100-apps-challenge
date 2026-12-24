@@ -181,5 +181,13 @@
   "board.height": "高",
   "board.rotate": "直式／橫式互換",
   "board.invalid": "寬高請填 1 到 {max} 的整數",
-  "board.apply": "套用"
+  "board.apply": "套用",
+  "error.emptyRegion": "選取的範圍是空的",
+  "whiteboard.capture": "截圖",
+  "whiteboard.captureMenu": "截圖範圍",
+  "whiteboard.captureScreen": "全螢幕",
+  "whiteboard.captureRegion": "範圍",
+  "whiteboard.pickRegion": "拖出要截的範圍，Esc 取消",
+  "whiteboard.captured": "已送到編輯器",
+  "whiteboard.captureFailed": "截圖失敗：{reason}"
 }

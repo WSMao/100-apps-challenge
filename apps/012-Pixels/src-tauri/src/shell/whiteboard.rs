@@ -61,7 +61,14 @@ pub fn close(app: &AppHandle) -> Result<(), String> {
 
 /// Opens the screen with `layer` over it in a new editor tab. Blocks while the screen
 /// settles, so never call it on the main thread. On failure the whiteboard comes back.
-pub fn save(app: &AppHandle, layer: &RgbaImage) -> Result<(), String> {
+/// Puts the screen with the drawings, or `part` of it, in the editor. With `keep_open`
+/// the whiteboard comes back to be drawn on further and the editor stays where it is.
+pub fn save(
+    app: &AppHandle,
+    layer: &RgbaImage,
+    part: Option<[u32; 4]>,
+    keep_open: bool,
+) -> Result<(), String> {
     windows::hide(app, WHITEBOARD)?;
     thread::sleep(SETTLE);
     let composed = app
@@ -70,13 +77,17 @@ pub fn save(app: &AppHandle, layer: &RgbaImage) -> Result<(), String> {
         .map_err(|e| e.to_string())
         .and_then(|capture| {
             capture
-                .composite_whiteboard(layer)
+                .composite_whiteboard(layer, part)
                 .map_err(|error| match error {
                     CaptureError::PermissionDenied => message("error.permissionDenied", &[]),
                     CaptureError::Failed(message) => message,
                 })
         });
     match composed {
+        Ok(image) if keep_open => {
+            windows::show(app, WHITEBOARD)?;
+            editor::add_image(app, image)
+        }
         Ok(image) => {
             close(app)?;
             windows::show_editor(app);

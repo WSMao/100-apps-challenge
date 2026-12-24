@@ -333,7 +333,7 @@ fn a_whiteboard_is_composited_over_the_screen_it_was_opened_on() {
     layer.put_pixel(5, 2, Rgba([255, 255, 255, 51]));
     // Another capture in between must not change which screen is read.
     service.capture_screen((1, 1)).unwrap();
-    let image = service.composite_whiteboard(&layer).unwrap();
+    let image = service.composite_whiteboard(&layer, None).unwrap();
 
     assert_eq!(image.dimensions(), (10, 5));
     assert_eq!(image.get_pixel(0, 0).0, [0, 0, 2, 255]);
@@ -349,7 +349,7 @@ fn a_whiteboard_layer_is_stretched_to_the_captured_size() {
     assert_eq!(size, (16, 12));
 
     let layer = RgbaImage::from_pixel(8, 6, Rgba([9, 8, 7, 255]));
-    let image = service.composite_whiteboard(&layer).unwrap();
+    let image = service.composite_whiteboard(&layer, None).unwrap();
 
     assert_eq!(image.dimensions(), (16, 12));
     assert_eq!(image.get_pixel(15, 11).0, [9, 8, 7, 255]);
@@ -362,6 +362,19 @@ fn a_closed_whiteboard_cannot_be_composited() {
     service.close_whiteboard();
 
     assert!(service
-        .composite_whiteboard(&RgbaImage::from_pixel(16, 12, CLEAR))
+        .composite_whiteboard(&RgbaImage::from_pixel(16, 12, CLEAR), None)
         .is_err());
+}
+
+#[test]
+fn a_whiteboard_capture_can_be_cut_to_a_part_given_in_layer_pixels() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.open_whiteboard((1, 1)).unwrap();
+    // A layer half the screen's size: its part (1, 1)-(4, 3) is (2, 2)-(8, 6) on screen.
+    let layer = RgbaImage::from_pixel(8, 6, Rgba([9, 8, 7, 255]));
+
+    let image = service.composite_whiteboard(&layer, Some([1, 1, 4, 3])).unwrap();
+
+    assert_eq!(image.dimensions(), (6, 4));
+    assert!(service.composite_whiteboard(&layer, Some([3, 3, 3, 5])).is_err());
 }

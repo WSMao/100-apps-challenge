@@ -41,7 +41,7 @@ const alphaAt = (layer: PixelImage, x: number, y: number) =>
  */
 async function saved(api: ReturnType<typeof fakePixels>['api']) {
   api.saveWhiteboard.mockRejectedValueOnce('only looking');
-  await press('存檔');
+  await press('截圖');
   const [layer] = api.saveWhiteboard.mock.lastCall!;
   return {
     size: [layer.width, layer.height],
@@ -136,18 +136,48 @@ describe('Whiteboard', () => {
 
     // A real press on the button takes the focus from the box first.
     await act(async () => void fireEvent.blur(box));
-    await press('存檔');
+    await press('截圖');
 
     const [layer] = api.saveWhiteboard.mock.lastCall!;
     expect(layer.data.some((value, i) => i % 4 === 3 && value > 0)).toBe(true);
   });
 
-  it('closes after saving', async () => {
-    await open();
+  it('captures the whole screen and stays up to be drawn on further', async () => {
+    const { api } = await open();
+    draw();
 
-    await press('存檔');
+    await press('截圖');
 
-    expect(screen.queryByLabelText('白板')).toBeNull();
+    expect(api.saveWhiteboard.mock.lastCall![1]).toEqual({ part: undefined, keepOpen: true });
+    expect(screen.getByLabelText('白板')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('已送到編輯器');
+  });
+
+  it('captures a region dragged out after choosing Region, in the drawing\'s pixels', async () => {
+    const { api } = await open();
+    await press('截圖範圍');
+    await press('範圍');
+    const area = screen.getByLabelText('拖出要截的範圍，Esc 取消');
+    // Shown at half size: screen (10, 5)-(60, 30) is (20, 10)-(120, 60) in pixels.
+    fireEvent.pointerDown(area, { clientX: 60, clientY: 30, button: 0 });
+    fireEvent.pointerMove(area, { clientX: 30, clientY: 20, button: 0 });
+    await act(async () => void fireEvent.pointerUp(area, { clientX: 10, clientY: 5, button: 0 }));
+
+    expect(api.saveWhiteboard.mock.lastCall![1]).toEqual({ part: [20, 10, 120, 60], keepOpen: true });
+    expect(screen.queryByLabelText('拖出要截的範圍，Esc 取消')).toBeNull();
+  });
+
+  it('stops choosing a region on Esc, leaving the whiteboard up', async () => {
+    const { api } = await open();
+    await press('截圖範圍');
+    await press('範圍');
+
+    await key({ key: 'Escape' });
+
+    expect(screen.queryByLabelText('拖出要截的範圍，Esc 取消')).toBeNull();
+    expect(screen.getByLabelText('白板')).toBeTruthy();
+    expect(api.saveWhiteboard).not.toHaveBeenCalled();
+    expect(api.closeWhiteboard).not.toHaveBeenCalled();
   });
 
   it('keeps the drawings and says why when saving fails', async () => {
@@ -155,9 +185,9 @@ describe('Whiteboard', () => {
     api.saveWhiteboard.mockRejectedValueOnce('screen 1 is gone');
     draw();
 
-    await press('存檔');
+    await press('截圖');
 
-    expect(screen.getByRole('alert').textContent).toBe('存檔失敗：screen 1 is gone');
+    expect(screen.getByRole('alert').textContent).toBe('截圖失敗：screen 1 is gone');
     expect((await saved(api)).onLine).toBe(255);
   });
 });

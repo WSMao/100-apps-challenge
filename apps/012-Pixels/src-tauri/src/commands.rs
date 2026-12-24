@@ -72,12 +72,22 @@ pub fn close_whiteboard(app: AppHandle) -> Result<(), String> {
     shell::whiteboard::close(&app)
 }
 
-/// The body is as for `copy_image`; the image is the drawings on transparency. Async
-/// because it waits for the screen.
+/// Mirrors `WhiteboardCapture` in `src/ipc/pixels.ts`.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct WhiteboardCapture {
+    part: Option<[u32; 4]>,
+    keep_open: bool,
+}
+
+/// The body is as for `copy_image`, with a `WhiteboardCapture` or `null`; the image is
+/// the drawings on transparency. Async because it waits for the screen.
 #[tauri::command]
 pub async fn save_whiteboard(app: AppHandle, request: Request<'_>) -> Result<(), String> {
-    let (_, layer) = output::split_request(raw(&request)?)?;
-    shell::whiteboard::save(&app, &output::from_wire(layer)?)
+    let (meta, layer) = output::split_request(raw(&request)?)?;
+    let options: Option<WhiteboardCapture> = serde_json::from_slice(meta).map_err(text)?;
+    let WhiteboardCapture { part, keep_open } = options.unwrap_or_default();
+    shell::whiteboard::save(&app, &output::from_wire(layer)?, part, keep_open)
 }
 
 /// Opens the color picker from the editor, e.g. from an empty palette.
