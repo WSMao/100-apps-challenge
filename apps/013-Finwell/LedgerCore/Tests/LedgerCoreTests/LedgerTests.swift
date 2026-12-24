@@ -192,7 +192,7 @@ final class LedgerStoreFormatTests: XCTestCase {
         let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 2)
+        XCTAssertEqual(json?["version"] as? Int, 3)
     }
 
     func testEachItemIsStoredWithItsIdentifierAndModificationTime() throws {
@@ -207,7 +207,7 @@ final class LedgerStoreFormatTests: XCTestCase {
     }
 
     /// 目前 App 寫出的第 1 版檔案帶有 `"version":1`，更早的沒有這個欄位。
-    func testVersion1FilesConvertToVersion2KeepingEveryField() throws {
+    func testVersion1FilesConvertKeepingEveryField() throws {
         let stamped = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":1,\"accounts\"")
         for contents in [version1, stamped] {
             let store = LedgerStore(url: try file(contents))
@@ -225,9 +225,9 @@ final class LedgerStoreFormatTests: XCTestCase {
     }
 
     func testFileFromANewerVersionIsRefused() throws {
-        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":3,\"accounts\"")
+        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":4,\"accounts\"")
         XCTAssertThrowsError(try LedgerStore(url: file(newer)).load()) {
-            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 3)
+            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 4)
         }
     }
 
