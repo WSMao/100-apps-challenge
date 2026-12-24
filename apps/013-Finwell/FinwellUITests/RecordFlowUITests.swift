@@ -5,9 +5,15 @@ final class RecordFlowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-emptyData"]
         app.launch()
-        app.buttons["addButton"].tap()
+        tapWhenItExists(app.buttons["addButton"])
         XCTAssertTrue(app.buttons["saveButton"].waitForExistence(timeout: 5))
         return app
+    }
+
+    /// 轉場後才出現的元素要先等到它存在，雲端建置較慢時直接點會找不到。
+    private func tapWhenItExists(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) 沒有出現", file: file, line: line)
+        element.tap()
     }
 
     func testAddingAnExpenseThenDeletingItFromItsDetailCard() {
@@ -22,8 +28,8 @@ final class RecordFlowUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("1,200"), row.label)
 
         row.tap()
-        app.buttons["刪除紀錄"].tap()
-        app.alerts.buttons["刪除"].tap()
+        tapWhenItExists(app.buttons["刪除紀錄"])
+        tapWhenItExists(app.alerts.buttons["刪除"])
         XCTAssertTrue(app.staticTexts["這天還沒有紀錄"].waitForExistence(timeout: 5))
     }
 
