@@ -273,41 +273,17 @@ struct EntryView: View {
     // MARK: - 儲存
 
     private func fillDefaults() {
-        let accounts = model.ledger.accounts
-        if model.account(draft.accountID) == nil, let first = accounts.first { draft.accountID = first.id }
-        if draft.kind == .transfer {
-            if model.account(draft.toAccountID) == nil {
-                draft.toAccountID = accounts.first { $0.id != draft.accountID }?.id
-            }
-        } else if selectedCategory == nil {
-            draft.categoryID = categories.first?.id
-            draft.subcategory = nil
-        }
+        draft = model.ledger.withDefaults(draft)
     }
 
     /// 整理成可存檔的紀錄；資料不完整時顯示原因並回傳 nil。
     private func validated() -> Record? {
-        guard let amount = keypad.value, amount > 0 else {
-            warning = "請輸入大於 0 的金額"
+        do {
+            return try model.ledger.validated(draft, amount: keypad.value)
+        } catch {
+            warning = error.localizedDescription
             return nil
         }
-        var record = draft
-        record.amount = amount
-        guard model.account(record.accountID) != nil else {
-            warning = "請先新增帳戶"
-            return nil
-        }
-        if record.kind == .transfer {
-            guard let target = record.toAccountID, target != record.accountID else {
-                warning = "轉出與轉入帳戶不能相同"
-                return nil
-            }
-            record.categoryID = nil
-            record.subcategory = nil
-        } else {
-            record.toAccountID = nil
-        }
-        return record
     }
 
     private func save(andContinue: Bool) {

@@ -26,7 +26,12 @@ final class AppModel {
         if DebugOptions.useSampleData { return .ready(AppModel(ledger: .sample(), store: nil)) }
         if DebugOptions.useEmptyData { return .ready(AppModel(ledger: .starter(), store: nil)) }
         #endif
+        #if os(macOS)
+        // Mac 沒有沙盒時 Application Support 是所有 App 共用的，要有自己的子資料夾。
+        let standard = URL.applicationSupportDirectory.appending(path: "com.wsmao.finwell/ledger.json")
+        #else
         let standard = URL.applicationSupportDirectory.appending(path: "ledger.json")
+        #endif
         #if DEBUG
         let store = LedgerStore(url: DebugOptions.ledgerFile ?? standard)
         #else

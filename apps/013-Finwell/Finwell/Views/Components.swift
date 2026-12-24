@@ -49,14 +49,6 @@ struct Pill: View {
     }
 }
 
-extension Record {
-    func title(category: LedgerCore.Category?) -> String {
-        if !name.isEmpty { return name }
-        if kind == .transfer { return "轉帳" }
-        return subcategory ?? category?.name ?? "未分類"
-    }
-}
-
 struct RecordRow: View {
     @Environment(AppModel.self) private var model
     let record: Record
