@@ -12,7 +12,7 @@
 		AA0000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = FinwellMac; sourceTree = "<group>"; };
 		AA0000000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = FinwellMacUITests; sourceTree = "<group>"; };
 		/* Mac 目標沒有整個納入 Finwell 資料夾，下列是它額外共用的檔案。 */
-		AA0000000000000000000008 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (AppModel.swift, Assets.xcassets, DebugOptions.swift, Theme.swift, Views/UnreadableLedgerView.swift); target = AA0000000000000000000022; };
+		AA0000000000000000000008 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (AppModel.swift, Assets.xcassets, DebugOptions.swift, LedgerExport.swift, Theme.swift, Views/UnreadableLedgerView.swift); target = AA0000000000000000000022; };
 		AA0000000000000000000010 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Finwell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FinwellUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000012 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Finwell.app; sourceTree = BUILT_PRODUCTS_DIR; };
