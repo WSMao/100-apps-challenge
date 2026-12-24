@@ -116,7 +116,8 @@ test('a region selected after the shortcut reaches the editor and can be saved',
   near(green!, (from.y * 600) / viewHeight);
   near(blue!, 128);
 
-  await session.click(`//button[normalize-space()="${strings['output.save']}"]`);
+  // The e2e build saves where Save As suggests, without the system dialog.
+  await session.click(`//button[normalize-space()="${strings['output.saveAs']}"]`);
   const status = await until('the saved message', () =>
     session.run<string | null>(
       `return document.querySelector('[role="status"]')?.textContent ?? null`,

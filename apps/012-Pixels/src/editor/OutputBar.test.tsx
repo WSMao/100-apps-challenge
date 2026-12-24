@@ -48,14 +48,15 @@ describe('Editor output', () => {
     expect(screen.getByRole('status').textContent).toBe('已複製到剪貼簿');
   });
 
-  it('saves to the default folder under a name that is still free, and marks it saved', async () => {
+  it('saves a new picture with Save As, suggesting the default folder and a free name', async () => {
     const { api } = await annotated();
     api.savedFileNames.mockResolvedValue(['Pixels_2026-01-05_09-07-03_1.png']);
     expect(screen.getByText('未存檔')).toBeTruthy();
 
+    await press('更多存檔方式');
     await press('存檔');
 
-    const [written, target] = api.saveImage.mock.calls[0];
+    const [written, target] = api.saveImageAs.mock.calls[0];
     expect(pixelAt(written.data, 20, 20)).toEqual([229, 72, 77, 255]);
     expect(api.savedFileNames).toHaveBeenCalledWith(null);
     expect(target).toEqual({
@@ -65,17 +66,31 @@ describe('Editor output', () => {
     });
     expect(screen.getByText('已存檔')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe(
-      '已存到 /pictures/Pixels/Pixels_2026-01-05_09-07-03_2.png',
+      '已存到 /elsewhere/Pixels_2026-01-05_09-07-03_2.png',
     );
+  });
+
+  it('saves again over the same file once it has one', async () => {
+    const { api } = await annotated();
+    await press('另存新檔');
+    draw(30);
+
+    await press('更多存檔方式');
+    await press('存檔');
+
+    expect(api.saveImageAs).toHaveBeenCalledOnce();
+    expect(api.overwriteImage.mock.calls[0][1]).toBe('/elsewhere/Pixels_2026-01-05_09-07-03_1.png');
+    expect(screen.getByText('已存檔')).toBeTruthy();
   });
 
   it('saves as JPG when that is chosen', async () => {
     const { api } = await annotated();
     fireEvent.change(screen.getByLabelText('格式'), { target: { value: 'jpg' } });
 
+    await press('更多存檔方式');
     await press('存檔');
 
-    expect(api.saveImage.mock.calls[0][1]).toMatchObject({
+    expect(api.saveImageAs.mock.calls[0][1]).toMatchObject({
       name: 'Pixels_2026-01-05_09-07-03_1.jpg',
       format: 'jpg',
     });
@@ -99,8 +114,9 @@ describe('Editor output', () => {
 
   it('reports a failed save and leaves the document unsaved', async () => {
     const { api } = await annotated();
-    api.saveImage.mockRejectedValue('disk full');
+    api.saveImageAs.mockRejectedValue('disk full');
 
+    await press('更多存檔方式');
     await press('存檔');
 
     expect(screen.getByRole('alert').textContent).toBe('存檔失敗：disk full');
@@ -110,13 +126,14 @@ describe('Editor output', () => {
   it('does not start a second save while one is being written', async () => {
     const { api } = await annotated();
     let written = (_path: string) => {};
-    api.saveImage.mockReturnValue(new Promise((resolve) => (written = resolve)));
+    api.saveImageAs.mockReturnValue(new Promise((resolve) => (written = resolve)));
 
-    await press('存檔');
-    await press('存檔');
-    expect(api.saveImage).toHaveBeenCalledOnce();
+    await press('另存新檔');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '另存新檔' }).disabled).toBe(true);
+    await press('另存新檔');
+    expect(api.saveImageAs).toHaveBeenCalledOnce();
 
     await act(async () => written('/pictures/a.png'));
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: '存檔' }).disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '另存新檔' }).disabled).toBe(false);
   });
 });

@@ -35,7 +35,6 @@
   "style.width": "Width",
   "style.fontSize": "Font size",
   "style.strength": "Strength",
-  "edit.delete": "Delete",
   "edit.undo": "Undo",
   "edit.redo": "Redo",
   "output.toolbar": "Output",
@@ -170,5 +169,6 @@
   "select.filterTitle": "Select only these",
   "select.image": "Layered images",
   "select.all": "All",
-  "select.none": "None"
+  "select.none": "None",
+  "output.saveMenu": "More ways to save"
 }

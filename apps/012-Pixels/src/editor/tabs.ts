@@ -93,9 +93,9 @@ export function updateTab(
 }
 
 /** Records that `written`, a value of one tab's document, is now in a file. */
-export function markTabSaved(state: Tabs, written: AnnotationDocument): Tabs {
+export function markTabSaved(state: Tabs, written: AnnotationDocument, path?: string): Tabs {
   const of = state.tabs.find((t) => t.document?.base === written.base);
-  return of ? updateTab(state, of.id, (d) => markSaved(d, written)) : state;
+  return of ? updateTab(state, of.id, (d) => markSaved(d, written, path)) : state;
 }
 
 export function activeTab({ tabs, activeId }: Tabs): Tab | null {

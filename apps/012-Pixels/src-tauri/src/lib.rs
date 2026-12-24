@@ -28,6 +28,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Capture::new(CaptureService::new(Screens)))
         .manage(Images::default())
+        .manage(output::Written::default())
         .manage(shell::shortcuts::Bound::default())
         .plugin(shell::shortcuts::plugin())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -66,6 +67,7 @@ pub fn run() {
             commands::save_whiteboard,
             commands::pick_color,
             commands::start_color_picker,
+            commands::overwrite_image,
             commands::copy_text,
             commands::open_screen_recording_settings,
             commands::copy_image,

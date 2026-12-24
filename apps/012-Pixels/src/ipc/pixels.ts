@@ -146,6 +146,8 @@ export interface PixelsApi {
   saveImage(image: PixelImage, target: SaveTarget): Promise<string>;
   /** Asks for the place with the system dialog, suggesting `target`. `null` if cancelled. */
   saveImageAs(image: PixelImage, target: SaveTarget): Promise<string | null>;
+  /** Writes over `path`, which must be a file this run saved; returns the path. */
+  overwriteImage(image: PixelImage, path: string): Promise<string>;
 }
 
 async function image(command: string): Promise<PixelImage | null> {
@@ -160,7 +162,10 @@ async function image(command: string): Promise<PixelImage | null> {
 }
 
 /** The length of the JSON (u32 LE), the JSON, then the image as `image` reads it. */
-function imageBody({ width, height, data }: PixelImage, meta: (SaveTarget & { anchor?: Anchor }) | null): Uint8Array {
+function imageBody(
+  { width, height, data }: PixelImage,
+  meta: (SaveTarget & { anchor?: Anchor }) | { path: string } | null,
+): Uint8Array {
   const json = new TextEncoder().encode(JSON.stringify(meta));
   const body = new Uint8Array(12 + json.length + data.length);
   const header = new DataView(body.buffer);
@@ -231,4 +236,5 @@ export const tauriPixels: PixelsApi = {
   savedFileNames: (folder) => invoke('saved_file_names', { folder }),
   saveImage: (image, target) => invoke('save_image', imageBody(image, target)),
   saveImageAs: (image, target) => invoke('save_image_as', imageBody(image, target)),
+  overwriteImage: (image, path) => invoke('overwrite_image', imageBody(image, { path })),
 };

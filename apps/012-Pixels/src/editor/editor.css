@@ -246,3 +246,45 @@ body {
 .permission-guide li + li {
   margin-top: 6px;
 }
+
+/* Save as with plain save in a menu under the arrow beside it. */
+.split-button {
+  position: relative;
+  display: inline-flex;
+}
+
+.split-button > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.split-button > .split-toggle {
+  width: 26px;
+  padding: 0;
+  border-left-color: rgb(255 255 255 / 35%);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.split-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 160px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.split-menu button {
+  justify-content: space-between;
+  width: 100%;
+  border-color: transparent;
+}
+
+.split-menu kbd {
+  color: var(--text-muted);
+}

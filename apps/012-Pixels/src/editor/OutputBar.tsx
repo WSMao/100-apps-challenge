@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { composite, isSaved, type AnnotationDocument } from '../annotation/document';
 import { useT, type Key, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
@@ -9,8 +9,8 @@ import { Icon } from '../ui/icons';
 interface Props {
   api: PixelsApi;
   document: AnnotationDocument;
-  /** `written` is the value of the document that is now in a file. */
-  onSaved(written: AnnotationDocument): void;
+  /** `written` is the value of the document that is now in the file at `path`. */
+  onSaved(written: AnnotationDocument, path: string): void;
   settings: Pick<Settings, 'saveFolder' | 'filenamePattern' | 'format'>;
   /** Whether Cmd+C, Cmd+S and Cmd+Shift+S are ours; not while a dialog is up. */
   keys?: boolean;
@@ -30,6 +30,17 @@ export function OutputBar({ api, document, onSaved, settings, keys = true }: Pro
   const [format, setFormat] = useState(settings.format);
   useEffect(() => setFormat(settings.format), [settings.format]);
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const split = useRef<HTMLSpanElement>(null);
+  // The save menu closes on a press anywhere else.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: PointerEvent) => {
+      if (!split.current?.contains(event.target as Node)) setMenu(false);
+    };
+    window.addEventListener('pointerdown', away);
+    return () => window.removeEventListener('pointerdown', away);
+  }, [menu]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const shown = outcome?.of === document.annotations ? outcome : null;
 
@@ -58,13 +69,25 @@ export function OutputBar({ api, document, onSaved, settings, keys = true }: Pro
       return ['output.copied'];
     });
 
-  const save = (write: (...args: Parameters<PixelsApi['saveImageAs']>) => Promise<string | null>) =>
+  /** Asks where, with the default folder and name suggested. */
+  const saveAs = () =>
     run('output.saveFailed', async () => {
-      const path = await write(composite(document), await target());
+      const path = await api.saveImageAs(composite(document), await target());
       if (path === null) return null;
-      onSaved(document);
+      onSaved(document, path);
       return ['output.savedTo', { path }];
     });
+
+  /** Writes over the file it was saved to; asks where if it has none yet. */
+  const save = () => {
+    const path = document.savedPath;
+    if (!path) return saveAs();
+    return run('output.saveFailed', async () => {
+      await api.overwriteImage(composite(document), path);
+      onSaved(document, path);
+      return ['output.savedTo', { path }];
+    });
+  };
 
   useEffect(() => {
     if (!keys) return;
@@ -75,7 +98,7 @@ export function OutputBar({ api, document, onSaved, settings, keys = true }: Pro
       if (!(event.metaKey || event.ctrlKey) || event.altKey || busy) return;
       const key = event.key.toLowerCase();
       if (key === 'c' && !event.shiftKey) void copy();
-      else if (key === 's') void save(event.shiftKey ? api.saveImageAs : api.saveImage);
+      else if (key === 's') void (event.shiftKey ? saveAs() : save());
       else return;
       event.preventDefault();
     }
@@ -93,7 +116,8 @@ export function OutputBar({ api, document, onSaved, settings, keys = true }: Pro
 
   return (
     <div className="toolbar output-bar" role="toolbar" aria-label={t('output.toolbar')}>
-      <span className={isSaved(document) ? 'save-state saved' : 'save-state'}>
+      {/* Shown by the dot on the tab; said for screen readers. */}
+      <span className="visually-hidden">
         {t(isSaved(document) ? 'output.saved' : 'output.unsaved')}
       </span>
       {shown && (
@@ -116,13 +140,36 @@ export function OutputBar({ api, document, onSaved, settings, keys = true }: Pro
         <Icon name="copy" />
         {t('output.copy')}
       </button>
-      <button disabled={busy} onClick={() => save(api.saveImageAs)}>
-        {t('output.saveAs')}
-      </button>
-      <button className="primary" disabled={busy} onClick={() => save(api.saveImage)}>
-        <Icon name="save" />
-        {t('output.save')}
-      </button>
+      {/* Save as up front; plain save, also Cmd+S, under the arrow beside it. */}
+      <span className="split-button" ref={split}>
+        <button className="primary" disabled={busy} onClick={() => void saveAs()}>
+          <Icon name="save" />
+          {t('output.saveAs')}
+        </button>
+        <button
+          className="primary split-toggle"
+          aria-label={t('output.saveMenu')}
+          title={t('output.saveMenu')}
+          aria-expanded={menu}
+          disabled={busy}
+          onClick={() => setMenu(!menu)}
+        >
+          <Icon name="chevron" />
+        </button>
+        {menu && (
+          <div className="split-menu">
+            <button
+              onClick={() => {
+                setMenu(false);
+                void save();
+              }}
+            >
+              {t('output.save')}
+              <kbd aria-hidden="true">{navigator.userAgent.includes('Mac') ? '⌘S' : 'Ctrl+S'}</kbd>
+            </button>
+          </div>
+        )}
+      </span>
     </div>
   );
 }

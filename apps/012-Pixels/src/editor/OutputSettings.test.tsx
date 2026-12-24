@@ -27,10 +27,11 @@ describe('Editor output follows the settings', () => {
   it('saves with the folder, file name pattern and format of the settings file', async () => {
     const { api } = await editor({ saveFolder: '/shots', filenamePattern: 'Shot_{n}', format: 'jpg' });
 
+    await press('更多存檔方式');
     await press('存檔');
 
     expect(api.savedFileNames).toHaveBeenCalledWith('/shots');
-    expect(api.saveImage.mock.calls[0][1]).toEqual({
+    expect(api.saveImageAs.mock.calls[0][1]).toEqual({
       folder: '/shots',
       name: 'Shot_1.jpg',
       format: 'jpg',
@@ -47,9 +48,10 @@ describe('Editor output follows the settings', () => {
     fireEvent.change(screen.getByLabelText('檔名規則'), { target: { value: 'New_{date}' } });
     fireEvent.change(screen.getByLabelText('預設格式'), { target: { value: 'jpg' } });
     await press('完成');
+    await press('更多存檔方式');
     await press('存檔');
 
-    expect(api.saveImage.mock.calls[0][1]).toEqual({
+    expect(api.saveImageAs.mock.calls[0][1]).toEqual({
       folder: '/picked',
       name: 'New_2026-01-05.jpg',
       format: 'jpg',

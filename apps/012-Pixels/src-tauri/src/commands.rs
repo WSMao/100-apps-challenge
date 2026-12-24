@@ -191,6 +191,25 @@ pub async fn save_image(app: AppHandle, request: Request<'_>) -> Result<String, 
     let folder = shell::output::save_folder(&app, target.folder)?;
     let bytes = output::encode(&image, target.format)?;
     let path = output::write_new(&folder, &target.name, &bytes)?;
+    app.state::<output::Written>().remember(&path);
+    Ok(path.display().to_string())
+}
+
+/// Mirrors `overwriteImage` in `src/ipc/pixels.ts`.
+#[derive(serde::Deserialize)]
+struct OverwriteTarget {
+    path: String,
+}
+
+/// Saves again over a file this run saved; no other.
+#[tauri::command]
+pub async fn overwrite_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+    let (target, image) = output::split_request(raw(&request)?)?;
+    let OverwriteTarget { path } = serde_json::from_slice(target).map_err(text)?;
+    let path = std::path::PathBuf::from(path);
+    let format = Format::of(&path).ok_or_else(|| internal("not a PNG or JPG file"))?;
+    let bytes = output::encode(&output::from_wire(image)?, format)?;
+    app.state::<output::Written>().overwrite(&path, &bytes)?;
     Ok(path.display().to_string())
 }
 
@@ -202,12 +221,18 @@ pub async fn save_image_as(
     let (target, image) = save_request(&request)?;
     let folder = shell::output::save_folder(window.app_handle(), target.folder)?;
     let name = output::checked_name(&target.name)?;
-    let Some(path) = shell::output::ask_path(&window, folder, name, target.format)? else {
+    // The end-to-end test cannot answer a system dialog: it saves where suggested.
+    #[cfg(feature = "e2e")]
+    let path = Some(folder.join(name));
+    #[cfg(not(feature = "e2e"))]
+    let path = shell::output::ask_path(&window, folder, name, target.format)?;
+    let Some(path) = path else {
         return Ok(None);
     };
     let bytes = output::encode(&image, Format::of(&path).unwrap_or(target.format))?;
     // The dialog has already asked about replacing an existing file.
     std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    window.state::<output::Written>().remember(&path);
     Ok(Some(path.display().to_string()))
 }
 

@@ -80,9 +80,9 @@ describe('pasting', () => {
     await paste(file('20x20.png'));
 
     expect(shown().width).toBe(100);
-    expect([button('復原').disabled, button('刪除').disabled]).toEqual([false, false]);
-    await press('刪除');
-    expect(button('刪除').disabled).toBe(true);
+    expect([button('復原').disabled, shown().dataset.selection]).toEqual([false, '1']);
+    await act(async () => void fireEvent.keyDown(window, { key: 'Backspace' }));
+    expect(shown().dataset.selection).toBe('0');
     await press('復原');
     // It sits in the middle, from 40 to 60: dragging it is one more step.
     dragFrom([50, 50], [70, 70]);
@@ -143,12 +143,12 @@ describe('dropping files', () => {
     atOwnSize();
 
     await drop(shown(), [file('10x10.png')], { clientX: 20, clientY: 20 });
-    await press('刪除');
+    await act(async () => void fireEvent.keyDown(window, { key: 'Backspace' }));
     await press('復原');
     dragFrom([90, 90], [90, 90]);
-    expect(button('刪除').disabled).toBe(true);
+    expect(shown().dataset.selection).toBe('0');
     dragFrom([20, 20], [20, 20]);
-    expect(button('刪除').disabled).toBe(false);
+    expect(shown().dataset.selection).toBe('1');
   });
 
   it('keeps the files it can read and names those it cannot', async () => {

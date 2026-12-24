@@ -153,3 +153,20 @@ fn a_relative_save_folder_is_refused() {
     assert!(absolute_folder("../elsewhere".into()).is_err());
     assert!(absolute_folder(std::env::temp_dir().display().to_string()).is_ok());
 }
+
+#[test]
+fn overwrites_only_a_file_it_wrote_itself() {
+    let dir = folder("overwrite");
+    fs::create_dir_all(&dir).unwrap();
+    let mine = dir.join("mine.png");
+    let other = dir.join("other.png");
+    fs::write(&mine, b"old").unwrap();
+    fs::write(&other, b"theirs").unwrap();
+    let written = pixels_lib::output::Written::default();
+    written.remember(&mine);
+
+    written.overwrite(&mine, b"new").unwrap();
+    assert_eq!(fs::read(&mine).unwrap(), b"new");
+    assert!(written.overwrite(&other, b"new").is_err());
+    assert_eq!(fs::read(&other).unwrap(), b"theirs");
+}

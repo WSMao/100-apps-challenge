@@ -34,6 +34,8 @@ pub fn save_folder(app: &AppHandle, chosen: Option<String>) -> Result<PathBuf, S
 }
 
 /// Asks where to save. Blocks until answered, so never call it on the main thread.
+// The e2e build saves where suggested instead.
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 pub fn ask_path(
     window: &WebviewWindow,
     folder: PathBuf,

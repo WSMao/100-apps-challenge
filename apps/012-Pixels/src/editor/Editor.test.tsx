@@ -86,7 +86,7 @@ describe('Editor annotating', () => {
   const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
   // Each enabled history button is a step that can be taken.
   const history = () => [!button('復原').disabled, !button('重做').disabled];
-  const selected = () => !button('刪除').disabled;
+  const selected = () => Number(shown().dataset.selection) > 0;
 
   it.each(['箭頭', '直線', '矩形'])('draws with the %s tool and undoes it', async (tool) => {
     await open();
@@ -190,7 +190,7 @@ describe('Editor annotating', () => {
     click(60, 25);
     expect(selected()).toBe(true);
     press('藍色');
-    press('刪除');
+    fireEvent.keyDown(window, { key: 'Backspace' });
     press('復原');
     press('復原');
     press('復原');
@@ -302,7 +302,7 @@ describe('Editor shortcuts and modifier keys', () => {
   const press = (name: string) => fireEvent.click(button(name));
   const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
   const pressed = (name: string) => button(name).getAttribute('aria-pressed') === 'true';
-  const selected = () => !button('刪除').disabled;
+  const selected = () => Number(shown().dataset.selection) > 0;
   /** Clicks at a screen point with the select tool and says whether something is there. */
   const hitAt = (at: [number, number]) => {
     press('選取');
@@ -543,10 +543,14 @@ describe('Editor shortcuts and modifier keys', () => {
     const { api } = await open();
     await act(async () => key({ key: 'c', metaKey: true }));
     expect(api.copyImage).toHaveBeenCalledOnce();
+    // Not saved yet: Cmd+S asks where.
     await act(async () => key({ key: 's', metaKey: true }));
-    expect(api.saveImage).toHaveBeenCalledOnce();
-    await act(async () => key({ key: 's', metaKey: true, shiftKey: true }));
     expect(api.saveImageAs).toHaveBeenCalledOnce();
+    // Saved: Cmd+S writes over that file, Cmd+Shift+S asks again.
+    await act(async () => key({ key: 's', metaKey: true }));
+    expect(api.overwriteImage.mock.lastCall![1]).toMatch(/^\/elsewhere\/Pixels_.*\.png$/);
+    await act(async () => key({ key: 's', metaKey: true, shiftKey: true }));
+    expect(api.saveImageAs).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -578,12 +582,12 @@ describe('Editor redacting and cropping', () => {
     await open();
     press(tool);
     drag([10, 10], [60, 40]);
-    expect(button('刪除').disabled).toBe(false);
+    expect(shown().dataset.selection).not.toBe('0');
 
     fireEvent.change(screen.getByLabelText('強度'), { target: { value: '32' } });
     press('選取');
     drag([30, 20], [40, 20]);
-    press('刪除');
+    fireEvent.keyDown(window, { key: 'Backspace' });
 
     for (let i = 0; i < 4; i++) press('復原');
     expect(button('復原').disabled).toBe(true);
@@ -612,10 +616,10 @@ describe('Editor redacting and cropping', () => {
     press('裁切');
     drag([10, 10], [60, 40]);
     place();
-    expect(button('刪除').disabled).toBe(true);
+    expect(shown().dataset.selection).toBe('0');
 
     // Image (60, 40) is now (20, 10) on screen.
     drag([20, 10], [20, 10]);
-    expect(button('刪除').disabled).toBe(false);
+    expect(shown().dataset.selection).not.toBe('0');
   });
 });

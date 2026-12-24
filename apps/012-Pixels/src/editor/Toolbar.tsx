@@ -37,9 +37,8 @@ export const ALL_KINDS: readonly Annotation['kind'][] = [
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
 
-/** The keys shown in the tooltips of delete, undo and redo. */
+/** The keys shown in the tooltips of undo and redo. */
 const ACTION_KEYS = {
-  'edit.delete': 'Delete',
   'edit.undo': MAC ? '⌘Z' : 'Ctrl+Z',
   'edit.redo': MAC ? '⇧⌘Z' : 'Ctrl+Y',
 } as const;
@@ -85,7 +84,6 @@ interface Props {
   style: Style;
   onStyle(change: Partial<Style>): void;
   /** `null` where the action has nothing to act on. */
-  onDelete: (() => void) | null;
   onUndo: (() => void) | null;
   onRedo: (() => void) | null;
   /** The kinds the select tool picks up; the filter is left out without these. */
@@ -99,21 +97,33 @@ export function Toolbar({
   onTool,
   style,
   onStyle,
-  onDelete,
   onUndo,
   onRedo,
   selectable,
   onSelectable,
 }: Props) {
   const t = useT();
+  // Delete is the Delete key: a button for it only took room.
   const actions = [
-    ['edit.delete', onDelete],
     ['edit.undo', onUndo],
     ['edit.redo', onRedo],
   ] as const;
 
   return (
     <div className="toolbar" role="toolbar" aria-label={t('toolbar.annotate')}>
+      {actions.map(([key, action]) => (
+        <button
+          key={key}
+          className="icon-button"
+          aria-label={t(key)}
+          title={`${t(key)} (${ACTION_KEYS[key]})`}
+          disabled={!action}
+          onClick={() => action?.()}
+        >
+          <Icon name={key === 'edit.undo' ? 'undo' : 'redo'} />
+        </button>
+      ))}
+      <span className="divider" />
       {tools.map((value) => [
         <button
           key={value}
@@ -161,19 +171,6 @@ export function Toolbar({
           onChange={(strength) => onStyle({ strength })}
         />
       )}
-      <span className="divider" />
-      {actions.map(([key, action]) => (
-        <button
-          key={key}
-          className="icon-button"
-          aria-label={t(key)}
-          title={`${t(key)} (${ACTION_KEYS[key]})`}
-          disabled={!action}
-          onClick={() => action?.()}
-        >
-          <Icon name={key === 'edit.delete' ? 'delete' : key === 'edit.undo' ? 'undo' : 'redo'} />
-        </button>
-      ))}
     </div>
   );
 }

@@ -1,9 +1,11 @@
 //! Turns an image into a file. Only the file system is reached from here.
 
 use std::{
+    collections::HashSet,
     fs,
     io::{Cursor, ErrorKind, Write},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage};
@@ -129,4 +131,25 @@ pub fn file_names(folder: &Path) -> Result<Vec<String>, String> {
         }
     }
     Ok(names)
+}
+
+/// The files this run has saved, which plain save may write over again; no other file.
+#[derive(Default)]
+pub struct Written(Mutex<HashSet<PathBuf>>);
+
+impl Written {
+    pub fn remember(&self, path: &Path) {
+        if let Ok(mut paths) = self.0.lock() {
+            paths.insert(path.to_path_buf());
+        }
+    }
+
+    /// Writes `bytes` over `path`, which must be one this run saved.
+    pub fn overwrite(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        let known = self.0.lock().map_err(|e| internal(&e.to_string()))?.contains(path);
+        if !known {
+            return Err(internal("not a file Pixels saved"));
+        }
+        fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+    }
 }

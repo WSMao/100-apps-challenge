@@ -521,7 +521,6 @@ export function useAnnotating({
       onTool: chooseTool,
       style,
       onStyle: restyle,
-      onDelete: selection.length > 0 ? remove : null,
       selectable,
       onSelectable: (kinds: readonly Annotation['kind'][]) => {
         setSelectable(kinds);
@@ -536,6 +535,8 @@ export function useAnnotating({
     canvas: {
       ref: canvas,
       style: { cursor: cursor ?? cursorOf(tool) },
+      /** How many annotations are selected. */
+      'data-selection': selection.length,
       onPointerDown,
       onPointerMove,
       onPointerUp,

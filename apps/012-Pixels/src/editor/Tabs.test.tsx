@@ -49,7 +49,7 @@ describe('Editor tabs', () => {
     await open(image(40, 40), image(50, 50));
     await draw();
     await show('圖片 1');
-    expect([button('復原').disabled, button('刪除').disabled]).toEqual([true, true]);
+    expect(button('復原').disabled).toBe(true);
     await draw();
     await press('復原');
 
@@ -103,6 +103,7 @@ describe('Editor tabs', () => {
 
   it('closes a saved tab at once', async () => {
     await open(image(40, 40), image(50, 50));
+    await press('更多存檔方式');
     await press('存檔');
 
     await press('關閉 圖片 2');
@@ -127,6 +128,7 @@ describe('Editor quitting', () => {
     const { api } = await open(image(40, 40));
     expect(api.setUnsaved).toHaveBeenLastCalledWith(true);
 
+    await press('更多存檔方式');
     await press('存檔');
 
     expect(api.setUnsaved).toHaveBeenLastCalledWith(false);
@@ -148,6 +150,7 @@ describe('Editor quitting', () => {
 
   it('quits straight away if everything has been saved meanwhile', async () => {
     const { api, listeners } = await open(image(40, 40));
+    await press('更多存檔方式');
     await press('存檔');
 
     await act(async () => listeners.quitRequested());

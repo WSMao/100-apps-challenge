@@ -126,6 +126,7 @@ export function fakePixels() {
     savedFileNames: vi.fn<PixelsApi['savedFileNames']>(async () => []),
     saveImage: vi.fn<PixelsApi['saveImage']>(async (_, { name }) => `/pictures/Pixels/${name}`),
     saveImageAs: vi.fn<PixelsApi['saveImageAs']>(async (_, { name }) => `/elsewhere/${name}`),
+    overwriteImage: vi.fn<PixelsApi['overwriteImage']>(async (_, path) => path),
   } satisfies PixelsApi;
   return { api, listeners, inbox };
 }

@@ -126,6 +126,8 @@ export interface AnnotationDocument extends Content {
   readonly future: readonly Content[];
   /** What was last written to a file; see `isSaved`. */
   readonly savedContent?: Content;
+  /** The file it was last written to, which plain save writes over; unknown if absent. */
+  readonly savedPath?: string;
 }
 
 export function createDocument(base: PixelImage): AnnotationDocument {
@@ -165,8 +167,9 @@ export function redo(document: AnnotationDocument): AnnotationDocument {
 export function markSaved(
   document: AnnotationDocument,
   written: AnnotationDocument,
+  path?: string,
 ): AnnotationDocument {
-  return { ...document, savedContent: contentOf(written) };
+  return { ...document, savedContent: contentOf(written), savedPath: path ?? document.savedPath };
 }
 
 /** Whether the document looks the way it did when it was last written to a file. */
