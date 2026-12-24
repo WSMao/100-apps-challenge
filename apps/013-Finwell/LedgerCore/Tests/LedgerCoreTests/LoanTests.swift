@@ -148,4 +148,13 @@ final class LoanTests: XCTestCase {
         let ledger = Ledger(records: [old, loan(.borrow, 1, "阿華"), loan(.repay, 1, "阿華")])
         XCTAssertEqual(ledger.counterparties, ["阿華", "老王"])
     }
+
+    func testBatchCategoryChangeSkipsLoanRecords() {
+        var ledger = Ledger.starter()
+        var record = loan(.advance, 1)
+        record.accountID = ledger.accounts[0].id
+        ledger.save(record)
+        XCTAssertEqual(ledger.apply(.category(ledger.categories[0].id), to: [record.id]).count, 0)
+        XCTAssertNil(ledger.records[0].categoryID)
+    }
 }

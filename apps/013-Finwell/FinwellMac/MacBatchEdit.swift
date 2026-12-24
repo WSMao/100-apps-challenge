@@ -52,8 +52,10 @@ struct MacBatchActions: View {
 
     var body: some View {
         let kinds = Set(model.ledger.records.filter { ids.contains($0.id) }.map(\.kind))
+        // 代墊借還沒有類別。
+        let categorized = Set(model.ledger.records.filter { ids.contains($0.id) && $0.loan == nil }.map(\.kind))
         Menu("修改類別") {
-            ForEach([RecordKind.expense, .income].filter(kinds.contains), id: \.self) { kind in
+            ForEach([RecordKind.expense, .income].filter(categorized.contains), id: \.self) { kind in
                 Section(kind.title) {
                     ForEach(model.ledger.categories.filter { $0.kind == kind }) { category in
                         Button(category.name) { perform(.category(category.id), ids) }
@@ -62,7 +64,7 @@ struct MacBatchActions: View {
             }
         }
         // 轉帳沒有類別，帳戶有兩個，都不能批次改。
-        .disabled(kinds.isSubset(of: [.transfer]))
+        .disabled(categorized.isSubset(of: [.transfer]))
         .accessibilityIdentifier("batch-category")
         Menu("修改帳戶") {
             ForEach(model.ledger.accounts) { account in
