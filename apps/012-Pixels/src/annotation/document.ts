@@ -107,13 +107,21 @@ export type Command =
    * removes the annotations wholly outside it.
    */
   | { readonly type: 'crop'; readonly from: Point; readonly to: Point }
+  /**
+   * Makes the board the region between two opposite corners, which may reach past the
+   * base, where the board is white; removes the annotations wholly outside it.
+   */
+  | { readonly type: 'board'; readonly from: Point; readonly to: Point }
   /** Several edits as one undo step, e.g. to every annotation of a multiple selection. */
   | { readonly type: 'batch'; readonly commands: readonly Command[] };
 
 /** What one undo step restores. A new editable property of the document goes here. */
 export interface Content {
   readonly annotations: readonly Annotation[];
-  /** The part of the base that is output, in whole image pixels; all of it if absent. */
+  /**
+   * The board: what is output, in whole image pixels, the base where it lies within and
+   * white elsewhere; just the base if absent.
+   */
   readonly crop?: Box;
 }
 
@@ -193,6 +201,14 @@ function cropped(document: AnnotationDocument, from: Point, to: Point): Annotati
     Math.round(Math.max(low, Math.min(high, value)));
   const xs = [from.x, to.x].map((x) => within(x, frame.left, frame.right));
   const ys = [from.y, to.y].map((y) => within(y, frame.top, frame.bottom));
+  return boarded(document, { x: xs[0], y: ys[0] }, { x: xs[1], y: ys[1] });
+}
+
+/** The board set to the region between `from` and `to`, wherever they are. */
+function boarded(document: AnnotationDocument, from: Point, to: Point): AnnotationDocument {
+  const frame = frameOf(document);
+  const xs = [from.x, to.x].map(Math.round);
+  const ys = [from.y, to.y].map(Math.round);
   const crop = {
     left: Math.min(...xs),
     top: Math.min(...ys),
@@ -215,6 +231,8 @@ function edit(document: AnnotationDocument, command: Command): AnnotationDocumen
       return command.commands.reduce(edit, document);
     case 'crop':
       return cropped(document, command.from, command.to);
+    case 'board':
+      return boarded(document, command.from, command.to);
     case 'add': {
       const annotation = { ...command.annotation, id: nextId };
       if (shapeOf(annotation).isEmpty(annotation)) return document;
@@ -284,12 +302,19 @@ export function imageLayer(
   return { kind: 'image', style, image, from, to };
 }
 
-/** The base with every annotation drawn on it, in order, cut to the crop, as a new bitmap. */
+/** The board: white, the base on it, every annotation drawn over, in order, as a new bitmap. */
 export function composite(document: AnnotationDocument): PixelImage {
-  const { base, annotations } = document;
-  const { width, height } = base;
-  const context = createContext(width, height);
-  putPixels(context, base);
+  const { base } = document;
+  const { left, top, right, bottom } = frameOf(document);
+  const size = { width: right - left, height: bottom - top };
+  const context = createContext(size.width, size.height);
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, size.width, size.height);
+  putPixels(context, base, -left, -top);
+  // Drawn moved to the board's corner, so that a redaction reads the pixels it lies on.
+  const annotations = document.annotations.map((a) =>
+    left === 0 && top === 0 ? a : { ...shapeOf(a).translate(a, -left, -top), id: a.id },
+  );
   for (const annotation of annotations) {
     const { color, width: lineWidth } = annotation.style;
     context.save();
@@ -303,10 +328,7 @@ export function composite(document: AnnotationDocument): PixelImage {
     shapeOf(annotation).draw(context, annotation, markerNumber({ annotations }, annotation.id));
     context.restore();
   }
-  // Cut last, so that everything drawn, whatever its kind, is clipped alike.
-  const { left, top, right, bottom } = frameOf(document);
-  const size = { width: right - left, height: bottom - top };
-  return { ...size, data: context.getImageData(left, top, size.width, size.height).data };
+  return { ...size, data: context.getImageData(0, 0, size.width, size.height).data };
 }
 
 /** The number shown on the marker `id`: 1 for the first marker in the list. */

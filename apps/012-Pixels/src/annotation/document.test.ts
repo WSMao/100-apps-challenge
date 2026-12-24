@@ -752,3 +752,42 @@ describe('batches', () => {
     expect(apply(one, { type: 'batch', commands: [{ type: 'delete', id: 9 }] })).toBe(one);
   });
 });
+
+describe('board', () => {
+  const boardTo = (from: { x: number; y: number }, to: { x: number; y: number }): Command => ({
+    type: 'board',
+    from,
+    to,
+  });
+
+  it('grows past the base, white where the base does not reach, pixels where they were', () => {
+    const grown = apply(onGradient(), boardTo({ x: -10, y: -5 }, { x: 50, y: 25 }));
+
+    const image = composite(grown);
+
+    expect([image.width, image.height]).toEqual([60, 30]);
+    expect(pixel(image, 0, 0)).toEqual([255, 255, 255, 255]);
+    expect(pixel(image, 59, 29)).toEqual([255, 255, 255, 255]);
+    expect(pixel(image, 10, 5)).toEqual(pixel(composite(onGradient()), 0, 0));
+    expect(pixel(image, 49, 24)).toEqual(pixel(composite(onGradient()), 39, 19));
+    expect(undo(grown).crop).toBeUndefined();
+  });
+
+  it('draws annotations where they lie on a board that starts left of and above the base', () => {
+    const document = added({ kind: 'line', style, from: { x: 0, y: 10 }, to: { x: 40, y: 10 } });
+    const grown = apply(document, boardTo({ x: -20, y: -20 }, { x: 40, y: 20 }));
+    expect(pixel(composite(grown), 30, 30)).toEqual(RED);
+    expect(pixel(composite(grown), 30, 10)).toEqual([255, 255, 255, 255]);
+  });
+
+  it('snaps to whole pixels and records no step when nothing changes or nothing is left', () => {
+    const document = onGradient();
+    expect(apply(document, boardTo({ x: -2.4, y: 0 }, { x: 40, y: 20.6 })).crop).toEqual({
+      left: -2,
+      top: 0,
+      right: 40,
+      bottom: 21,
+    });
+    expect(apply(document, boardTo({ x: 0, y: 0 }, { x: 0.2, y: 20 }))).toBe(document);
+  });
+});

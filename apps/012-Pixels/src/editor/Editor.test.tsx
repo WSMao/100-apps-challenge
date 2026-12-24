@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakePixels, image } from '../test/fakePixels';
 import { Editor } from './Editor';
@@ -353,14 +353,14 @@ describe('Editor shortcuts and modifier keys', () => {
   it('crops by dragging an edge, and both edges at a corner', async () => {
     const { place } = await open();
     press('裁切');
-    // The right edge (screen 100 = image 200) dragged in to image 160.
-    drag([99, 25], [80, 25]);
+    // The right edge (screen 100 = image 200) dragged in by 20 screen pixels: 40 image pixels.
+    drag([99, 25], [79, 25]);
     place();
     expect([shown().width, shown().height]).toEqual([160, 100]);
 
     press('裁切');
-    // The top left corner of what is left dragged to image (40, 20).
-    drag([1, 1], [20, 10]);
+    // The top left corner of what is left dragged in by image (40, 20).
+    drag([1, 1], [21, 11]);
     place();
     expect([shown().width, shown().height]).toEqual([120, 80]);
   });
@@ -554,6 +554,63 @@ describe('Editor shortcuts and modifier keys', () => {
     const before = width();
     key({ key: '【', code: 'BracketLeft' });
     expect(width()).not.toBe(before);
+  });
+
+  it('resizes the board by its edges when selecting with nothing selected', async () => {
+    const { place } = await open();
+    // The right edge, dragged out by 20 screen pixels: 40 picture pixels.
+    drag([99, 25], [119, 25]);
+    expect([shown().width, shown().height]).toEqual([240, 100]);
+    place();
+    // The bottom left corner, dragged in.
+    drag([1, 49], [11, 39]);
+    expect([shown().width, shown().height]).toEqual([220, 80]);
+    press('復原');
+    press('復原');
+    expect([shown().width, shown().height]).toEqual([200, 100]);
+  });
+
+  it('sizes the board from its right-click menu, to a paper size or typed in', async () => {
+    await open();
+    fireEvent.contextMenu(shown(), { clientX: 50, clientY: 25 });
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '調整白板大小…' })));
+    const dialog = screen.getByRole('dialog', { name: '白板大小' });
+    // The board is wider than tall, so the paper is offered lying down.
+    fireEvent.click(within(dialog).getByRole('button', { name: /A4/ }));
+    expect(within(dialog).getByLabelText<HTMLInputElement>('寬').value).toBe('1754');
+    await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: '套用' })));
+    expect([shown().width, shown().height]).toEqual([1754, 1240]);
+
+    fireEvent.contextMenu(shown(), { clientX: 10, clientY: 10 });
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '調整白板大小…' })));
+    const typed = screen.getByRole('dialog', { name: '白板大小' });
+    fireEvent.change(within(typed).getByLabelText('寬'), { target: { value: '300' } });
+    fireEvent.change(within(typed).getByLabelText('高'), { target: { value: '0' } });
+    expect(within(typed).getByRole<HTMLButtonElement>('button', { name: '套用' }).disabled).toBe(true);
+    fireEvent.change(within(typed).getByLabelText('高'), { target: { value: '150' } });
+    await act(async () => void fireEvent.click(within(typed).getByRole('button', { name: '套用' })));
+    expect([shown().width, shown().height]).toEqual([300, 150]);
+    press('復原');
+    expect([shown().width, shown().height]).toEqual([1754, 1240]);
+  });
+
+  it('offers no board menu over an annotation', async () => {
+    await open();
+    press('直線');
+    drag([20, 10], [80, 10]);
+    fireEvent.contextMenu(shown(), { clientX: 50, clientY: 10 });
+    expect(screen.queryByRole('menuitem')).toBeNull();
+  });
+
+  it('leaves the board alone while something is selected', async () => {
+    await open();
+    press('直線');
+    drag([20, 10], [80, 10]);
+    press('選取');
+    drag([50, 10], [50, 10]);
+    expect(Number(shown().dataset.selection)).toBe(1);
+    drag([99, 40], [119, 40]);
+    expect(shown().width).toBe(200);
   });
 
   it('shows the shortcut in the tooltips of undo and redo', async () => {

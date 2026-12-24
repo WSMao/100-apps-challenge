@@ -28,6 +28,7 @@ import {
   updateTab,
 } from './tabs';
 import { Toolbar } from './Toolbar';
+import { BoardSizeDialog } from './BoardSizeDialog';
 import { useZoom } from './useZoom';
 import { Icon } from '../ui/icons';
 import { useAnnotating } from './useAnnotating';
@@ -53,18 +54,38 @@ export function Editor({ api, decode = decodeImage }: Props) {
   latestTabs.current = tabs;
   const [showSettings, setShowSettings] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
+  /** Where the board's menu was opened, by a right click where nothing is. */
+  const [boardMenu, setBoardMenu] = useState<{ left: number; top: number } | null>(null);
+  const [sizingBoard, setSizingBoard] = useState(false);
   const preferences = useSettings(api);
   const { settings, update } = preferences;
   const lastStyle = settings?.style;
 
-  const { toolbar, canvas, textBox, style, setStyle, pick, pointOn } = useAnnotating({
+  const { toolbar, canvas, textBox, style, setStyle, pick, pointOn, boardSize, resizeBoard } = useAnnotating({
     id: tabs.activeId,
     current,
     documentOf: (id) => tabs.tabs.find((t) => t.id === id)?.document ?? undefined,
     write: (id, next) => setTabs((now) => updateTab(now, id, () => next)),
-    keys: !(confirming || showSettings || showPalette),
+    keys: !(confirming || showSettings || showPalette || sizingBoard),
     remember: (style) => update({ style }),
+    onBoardMenu: ({ clientX, clientY }) => setBoardMenu({ left: clientX, top: clientY }),
   });
+
+  // The board's menu closes on a press anywhere else, or Esc.
+  useEffect(() => {
+    if (!boardMenu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event.target instanceof Element && event.target.closest('.context-menu')) return;
+      setBoardMenu(null);
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', close);
+    };
+  }, [boardMenu]);
 
   // The style last drawn with, once the file is read.
   useEffect(() => {
@@ -281,6 +302,30 @@ export function Editor({ api, decode = decodeImage }: Props) {
           )
         )}
       </div>
+      {boardMenu && (
+        <div className="context-menu" role="menu" style={boardMenu}>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setBoardMenu(null);
+              setSizingBoard(true);
+            }}
+          >
+            {t('board.menu')}
+          </button>
+        </div>
+      )}
+      {sizingBoard && boardSize && (
+        <BoardSizeDialog
+          {...boardSize}
+          onApply={(width, height) => {
+            resizeBoard(width, height);
+            setSizingBoard(false);
+          }}
+          onCancel={() => setSizingBoard(false)}
+        />
+      )}
       {showPalette && settings && (
         <Palette
           api={api}

@@ -24,8 +24,9 @@ export function useCanvasFactory(next: CanvasFactory): CanvasFactory {
   return previous;
 }
 
-export function putPixels(context: CanvasRenderingContext2D, image: PixelImage) {
+/** Puts `image` with its top left corner at `x`, `y`, replacing what is there. */
+export function putPixels(context: CanvasRenderingContext2D, image: PixelImage, x = 0, y = 0) {
   const pixels = context.createImageData(image.width, image.height);
   pixels.data.set(image.data);
-  context.putImageData(pixels, 0, 0);
+  context.putImageData(pixels, x, y);
 }

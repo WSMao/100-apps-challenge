@@ -168,5 +168,18 @@
   "select.filterTitle": "選取時只選這些物件",
   "select.image": "疊圖",
   "select.all": "全部",
-  "output.saveMenu": "更多存檔方式"
+  "output.saveMenu": "更多存檔方式",
+  "board.menu": "調整白板大小…",
+  "board.title": "白板大小",
+  "board.a4": "A4",
+  "board.a5": "A5",
+  "board.letter": "Letter",
+  "board.wide": "16:9",
+  "board.standard": "4:3",
+  "board.square": "1:1",
+  "board.width": "寬",
+  "board.height": "高",
+  "board.rotate": "直式／橫式互換",
+  "board.invalid": "寬高請填 1 到 {max} 的整數",
+  "board.apply": "套用"
 }

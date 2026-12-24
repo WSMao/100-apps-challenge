@@ -168,5 +168,18 @@
   "select.filterTitle": "Select only these",
   "select.image": "Layered images",
   "select.all": "All",
-  "output.saveMenu": "More ways to save"
+  "output.saveMenu": "More ways to save",
+  "board.menu": "Board size…",
+  "board.title": "Board size",
+  "board.a4": "A4",
+  "board.a5": "A5",
+  "board.letter": "Letter",
+  "board.wide": "16:9",
+  "board.standard": "4:3",
+  "board.square": "1:1",
+  "board.width": "Width",
+  "board.height": "Height",
+  "board.rotate": "Swap portrait and landscape",
+  "board.invalid": "Use whole numbers from 1 to {max}",
+  "board.apply": "Apply"
 }

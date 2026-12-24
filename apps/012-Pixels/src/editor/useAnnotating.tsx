@@ -59,7 +59,17 @@ type Drag =
   | { kind: 'copy'; sources: readonly Annotation[]; from: Point }
   | { kind: 'resize'; id: number; handle: string }
   /** Cropping by dragging edges of what is in view. */
-  | { kind: 'edges'; edges: Edges; frame: Box };
+  /** Edges of the picture dragged: to crop it, or with `board` to resize the board either way. */
+  | {
+      kind: 'edges';
+      edges: Edges;
+      frame: Box;
+      board: boolean;
+      /** Where it was pressed: the edges move as far as the pointer, not to it. */
+      from: Point;
+      /** The screen as it was at the press: the board resizing rescales it under the pointer. */
+      toImage: (at: { clientX: number; clientY: number }) => Point;
+    };
 
 /** The modifier keys held while dragging. */
 interface Held {
@@ -118,8 +128,15 @@ function dragCommand(drag: Drag, to: Point, tool: Tool, style: Style, held: Held
     }
     case 'resize':
       return { type: 'resize', id: drag.id, handle: drag.handle, to };
-    case 'edges':
-      return { type: 'crop', ...cropByEdges(drag.frame, drag.edges, to) };
+    case 'edges': {
+      const { frame, edges } = drag;
+      const by = offset(drag.from);
+      const edge = {
+        x: (edges.left ? frame.left : frame.right) + by.dx,
+        y: (edges.top ? frame.top : frame.bottom) + by.dy,
+      };
+      return { type: drag.board ? 'board' : 'crop', ...cropByEdges(frame, edges, edge) };
+    }
     case 'marquee':
       return null;
   }
@@ -183,6 +200,8 @@ interface Options {
   tools?: readonly Tool[];
   /** Whether Esc goes back to selecting; the whiteboard keeps Esc for closing. */
   escapeSelects?: boolean;
+  /** A right click on the board where nothing is, to offer the board's own menu. */
+  onBoardMenu?(at: { clientX: number; clientY: number }): void;
 }
 
 export function useAnnotating({
@@ -195,6 +214,7 @@ export function useAnnotating({
   remember = () => {},
   tools = Object.keys(TOOL_KEYS) as Tool[],
   escapeSelects = true,
+  onBoardMenu,
 }: Options) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>(initialTool);
@@ -403,6 +423,19 @@ export function useAnnotating({
     if (hit?.kind === 'text') openText(view, point, hit);
   }
 
+  /**
+   * The edges of the picture that a press at `point` would drag: to crop with the crop
+   * tool, or, selecting with nothing selected, to resize the board.
+   */
+  function edgesFor(point: Point, reach: number) {
+    if (!current) return null;
+    const board = tool === 'select' && selectedIds.length === 0;
+    if (tool !== 'crop' && !board) return null;
+    // An annotation at the edge is picked up rather than the board.
+    if (board && annotationAt(current, point, reach, allowed)) return null;
+    return edgesAt(frameOf(current), point, reach);
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     // A press outside the text box only commits it, by taking its focus.
     if (event.button !== 0 || !current || draft) return;
@@ -413,13 +446,20 @@ export function useAnnotating({
     const handle =
       selected &&
       handlesOf(selected).find((h) => Math.hypot(h.at.x - point.x, h.at.y - point.y) <= reach);
-    const edges = tool === 'crop' && edgesAt(frameOf(current), point, reach);
+    const edges = edgesFor(point, reach);
     // With the text tool a press on text edits it, even next to a handle.
     if (selected && handle && !(tool === 'text' && selected.kind === 'text')) {
       setDrag({ kind: 'resize', id: selected.id, handle: handle.id });
     } else if (edges) {
       setSelectedId(null);
-      setDrag({ kind: 'edges', edges, frame: frameOf(current) });
+      setDrag({
+        kind: 'edges',
+        edges,
+        frame: frameOf(current),
+        board: tool !== 'crop',
+        from: point,
+        toImage,
+      });
     } else if (tool === 'select') {
       const hit = annotationAt(current, point, reach, allowed);
       const adds = event.metaKey || event.ctrlKey;
@@ -453,8 +493,7 @@ export function useAnnotating({
     const view = viewOf(event.currentTarget, origin);
     const point = view.toImage(event);
     if (!drag) {
-      // An edge of the picture can be dragged to crop.
-      const edges = tool === 'crop' && current && edgesAt(frameOf(current), point, REACH / view.scale);
+      const edges = edgesFor(point, REACH / view.scale);
       setCursor(edges ? cursorFor(edges) : null);
       return;
     }
@@ -462,14 +501,15 @@ export function useAnnotating({
       setMarquee({ from: drag.from, to: point });
       return;
     }
-    setPreview(dragCommand(drag, point, tool, style, { shift: event.shiftKey }));
+    const at = drag.kind === 'edges' ? drag.toImage(event) : point;
+    setPreview(dragCommand(drag, at, tool, style, { shift: event.shiftKey }));
     if (drag.kind === 'draw') drag.points.push(point);
   }
 
   function onPointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (!drag || !current) return;
     const view = viewOf(event.currentTarget, origin);
-    const point = view.toImage(event);
+    const point = drag.kind === 'edges' ? drag.toImage(event) : view.toImage(event);
     const command = dragCommand(drag, point, tool, style, { shift: event.shiftKey });
     setDrag(null);
     setPreview(null);
@@ -515,6 +555,14 @@ export function useAnnotating({
   return {
     style,
     setStyle,
+    /** The board's size, in pixels. */
+    boardSize: frame && { width: frame.right - frame.left, height: frame.bottom - frame.top },
+    /** Resizes the board, its top left corner staying where it is; one undo step. */
+    resizeBoard(width: number, height: number) {
+      if (!current) return;
+      const { left, top } = frameOf(current);
+      write(apply(current, { type: 'board', from: { x: left, y: top }, to: { x: left + width, y: top + height } }));
+    },
     /** Takes up the select tool with this annotation selected. */
     pick(annotationId: number) {
       setTool('select');
@@ -550,6 +598,13 @@ export function useAnnotating({
       onPointerMove,
       onPointerUp,
       onDoubleClick,
+      onContextMenu: (event: ReactMouseEvent<HTMLCanvasElement>) => {
+        event.preventDefault();
+        if (!current || !onBoardMenu) return;
+        const view = viewOf(event.currentTarget, origin);
+        if (annotationAt(current, view.toImage(event), REACH / view.scale)) return;
+        onBoardMenu({ clientX: event.clientX, clientY: event.clientY });
+      },
       onPointerCancel: () => {
         setDrag(null);
         setPreview(null);
