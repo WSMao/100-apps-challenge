@@ -1,3 +1,4 @@
+import { keyOf } from '../ui/keys';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 const MIN = 0.25;
@@ -6,19 +7,25 @@ const MAX_PIXEL = 64;
 /** From this many on, pixels are drawn as sharp squares rather than smoothed. */
 const SHARP_FROM = 2;
 
-/** The size that fits the picture in the stage, as screen pixels per picture pixel. */
-function fitOf(stage: HTMLElement, canvas: HTMLCanvasElement) {
+/** The size that fills the stage, as screen pixels per picture pixel; 1 if unknown. */
+function fillOf(stage: HTMLElement, canvas: HTMLCanvasElement) {
   const padding = 48;
   const room = [stage.clientWidth - padding, stage.clientHeight - padding];
-  return room[0] > 0 && room[1] > 0
-    ? Math.min(1, room[0] / canvas.width, room[1] / canvas.height)
-    : 1;
+  return room[0] > 0 && room[1] > 0 ? Math.min(room[0] / canvas.width, room[1] / canvas.height) : 1;
 }
+
+/** The size the stylesheet shows the picture at: filling the stage, but never above its own size. */
+function fitOf(stage: HTMLElement, canvas: HTMLCanvasElement) {
+  return Math.min(1, fillOf(stage, canvas));
+}
+
+/** How much one press of Cmd/Ctrl and + or - zooms. */
+const KEY_STEP = 1.25;
 
 /**
  * Zooms the picture on screen with the scroll wheel, toward the pointer; the
- * picture itself keeps its size. 1 is the picture fitted to the stage. `key`
- * changes, such as another tab, go back to fitted. Cmd/Ctrl+0 does too.
+ * picture itself keeps its size. 1 is the picture fitted to the stage, never
+ * above its own size. `key` changes, such as another tab, go back to that.
  */
 export function useZoom(key: unknown) {
   const stage = useRef<HTMLDivElement>(null);
@@ -49,15 +56,36 @@ export function useZoom(key: unknown) {
     return () => element.removeEventListener('wheel', wheel);
   }, []);
 
+  // Cmd/Ctrl with + or - zooms about the middle; 0 fills the window; 1 is the picture's own size.
   useEffect(() => {
-    const reset = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === '0') {
-        event.preventDefault();
-        setZoom(1);
-      }
+    const keys = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return;
+      const element = stage.current;
+      const canvas = element?.querySelector('canvas');
+      if (!element || !canvas) return;
+      const fit = fitOf(element, canvas);
+      const clamp = (value: number) => Math.min(MAX_PIXEL / fit, Math.max(MIN, value));
+      let next: ((now: number) => number) | null = null;
+      const key = keyOf(event);
+      if (key === '=' || key === '+') next = (now) => clamp(now * KEY_STEP);
+      else if (key === '-' || key === '_') next = (now) => clamp(now / KEY_STEP);
+      else if (key === '0') next = () => fillOf(element, canvas) / fit;
+      else if (key === '1') next = () => 1 / fit;
+      if (!next) return;
+      event.preventDefault();
+      const box = element.getBoundingClientRect();
+      const middle = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      const shown = canvas.getBoundingClientRect();
+      anchor.current = {
+        fx: shown.width ? (middle.clientX - shown.left) / shown.width : 0.5,
+        fy: shown.height ? (middle.clientY - shown.top) / shown.height : 0.5,
+        ...middle,
+      };
+      setZoom(next);
     };
-    window.addEventListener('keydown', reset);
-    return () => window.removeEventListener('keydown', reset);
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
   }, []);
 
   // Scroll so the point that was under the pointer still is.
@@ -66,6 +94,12 @@ export function useZoom(key: unknown) {
     const canvas = element?.querySelector('canvas');
     const at = anchor.current;
     anchor.current = null;
+    // Fitted again, nothing is left scrolled out of sight.
+    if (element && zoom === 1) {
+      element.scrollLeft = 0;
+      element.scrollTop = 0;
+      return;
+    }
     if (!element || !canvas || !at) return;
     const box = canvas.getBoundingClientRect();
     element.scrollLeft += box.left + at.fx * box.width - at.clientX;

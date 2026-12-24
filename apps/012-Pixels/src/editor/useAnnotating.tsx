@@ -2,6 +2,7 @@
  * Drawing on an annotation document: the tools, selection, text entry, undo and redo, on
  * a canvas the caller places. Shared by the editor and the whiteboard.
  */
+import { keyOf } from '../ui/keys';
 import {
   useEffect,
   useRef,
@@ -258,7 +259,7 @@ export function useAnnotating({
         return;
       }
       const command = event.metaKey || event.ctrlKey;
-      const key = event.key.toLowerCase();
+      const key = keyOf(event);
       const letterTool = tools.find((t) => TOOL_KEYS[t] === key);
       const nudge = NUDGES[event.key];
       // Esc mid-drag drops just that drag, keeping the tool; another Esc then selects.

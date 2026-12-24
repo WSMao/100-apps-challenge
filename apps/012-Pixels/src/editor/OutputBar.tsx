@@ -1,3 +1,4 @@
+import { keyOf } from '../ui/keys';
 import { useEffect, useRef, useState } from 'react';
 import { composite, isSaved, type AnnotationDocument } from '../annotation/document';
 import { useT, type Key, type Message } from '../i18n';
@@ -96,7 +97,7 @@ export function OutputBar({ api, document, onSaved, settings, keys = true }: Pro
       const target = event.target;
       if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || busy) return;
-      const key = event.key.toLowerCase();
+      const key = keyOf(event);
       if (key === 'c' && !event.shiftKey) void copy();
       else if (key === 's') void (event.shiftKey ? saveAs() : save());
       else return;

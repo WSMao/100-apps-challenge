@@ -71,7 +71,7 @@ export const COLORS = [
 export const WIDTHS = [2, 4, 6, 12, 24];
 
 /** Font sizes in image pixels, for text and numbered markers. */
-export const FONT_SIZES = [16, 24, 32, 48, 72, 96];
+export const FONT_SIZES = [8, 10, 12, 14, 16, 20, 24, 32, 48, 72, 96];
 
 /** Block sizes in image pixels, for mosaic and blur. */
 export const STRENGTHS = [8, DEFAULT_STRENGTH, 32, 64];

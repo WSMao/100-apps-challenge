@@ -546,6 +546,16 @@ describe('Editor shortcuts and modifier keys', () => {
     expect(button('選取').getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('takes its shortcuts by key position with a Chinese input method on', async () => {
+    await open();
+    key({ key: 'Process', code: 'KeyA' });
+    expect(button('箭頭').getAttribute('aria-pressed')).toBe('true');
+    const width = () => (screen.getByLabelText<HTMLSelectElement>('粗細')).value;
+    const before = width();
+    key({ key: '【', code: 'BracketLeft' });
+    expect(width()).not.toBe(before);
+  });
+
   it('shows the shortcut in the tooltips of undo and redo', async () => {
     await open();
     expect(button('復原').title).toMatch(/^復原 \((⌘Z|Ctrl\+Z)\)$/);
@@ -603,8 +613,20 @@ describe('Editor zoom', () => {
     expect(parseFloat(shown().style.width)).toBe(200 * 64);
     expect(shown().style.imageRendering).toBe('pixelated');
 
+    // Cmd and + or - step, Cmd+1 is the picture's own size.
+    fireEvent.keyDown(window, { key: '1', metaKey: true });
+    expect(shown().style.width).toBe('');
+    fireEvent.keyDown(window, { key: '=', metaKey: true });
+    expect(parseFloat(shown().style.width)).toBe(250);
+    fireEvent.keyDown(window, { key: '-', metaKey: true });
+    fireEvent.keyDown(window, { key: '-', metaKey: true });
+    expect(parseFloat(shown().style.width)).toBe(160);
+
+    stage.scrollLeft = 300;
+    stage.scrollTop = 200;
     fireEvent.keyDown(window, { key: '0', metaKey: true });
     expect(shown().style.width).toBe('');
+    expect([stage.scrollLeft, stage.scrollTop]).toEqual([0, 0]);
   });
 });
 
