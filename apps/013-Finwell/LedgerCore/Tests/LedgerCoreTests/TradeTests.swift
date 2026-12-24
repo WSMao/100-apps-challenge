@@ -146,11 +146,11 @@ final class TradeTests: XCTestCase {
     }
 
     /// 舊版 App 不認得買賣項目，要看到「版本較新」而不是「檔案損壞」。
-    func testFilesWithTradesAreFormatVersion3() throws {
+    func testFilesWithTradesAreAtLeastFormatVersion3() throws {
         let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 4)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(json?["version"] as? Int), 3)
     }
 
     func testAnAccountUsedByATradeCannotBeDeleted() throws {
