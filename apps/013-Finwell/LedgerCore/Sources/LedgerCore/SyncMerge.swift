@@ -23,7 +23,7 @@ extension LedgerItem {
     private func supersedes(_ other: LedgerItem) -> Bool {
         if modifiedAt != other.modifiedAt { return modifiedAt > other.modifiedAt }
         if isDeleted != other.isDeleted { return isDeleted }
-        return canonicalEncoding.lexicographicallyPrecedes(other.canonicalEncoding) == false && self != other
+        return other.canonicalEncoding.lexicographicallyPrecedes(canonicalEncoding)
     }
 
     private var canonicalEncoding: Data {
