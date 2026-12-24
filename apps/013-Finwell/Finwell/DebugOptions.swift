@@ -3,10 +3,12 @@ import Foundation
 import LedgerCore
 
 /// 供截圖與 UI 測試使用的啟動參數，例如 `-sampleData -screen reports`。
+/// `-ledgerFile <路徑>` 改讀寫指定的帳本檔。
 enum DebugOptions {
     static var useSampleData: Bool { ProcessInfo.processInfo.arguments.contains("-sampleData") }
     static var useEmptyData: Bool { ProcessInfo.processInfo.arguments.contains("-emptyData") }
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
+    static var ledgerFile: URL? { UserDefaults.standard.string(forKey: "ledgerFile").map { URL(filePath: $0) } }
 }
 
 extension Ledger {
