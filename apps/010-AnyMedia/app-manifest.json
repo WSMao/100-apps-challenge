@@ -1,0 +1,11 @@
+{
+  "id": "010",
+  "name": "AnyMedia",
+  "description": "自用的本機影片下載器：不限下載數量與畫質，可先挑多段再下載。",
+  "tags": ["React", "TypeScript", "Node.js", "yt-dlp", "ffmpeg", "macOS", "Web"],
+  "platform": "Web",
+  "status": "in-progress",
+  "demoUrl": "",
+  "docUrl": "README.md",
+  "coverImage": []
+}

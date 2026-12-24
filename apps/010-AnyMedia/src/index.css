@@ -1,0 +1,34 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: -apple-system, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --color-ground: #1b2a33;
+  --color-surface: #263943;
+  --color-line: #3f5661;
+  --color-ink: #f1f5f5;
+  --color-muted: #a9bcc4;
+  --color-accent: #ffc93c;
+  --color-idle: #738a95;
+  --color-danger: #ffaba3;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    accent-color: var(--color-accent);
+  }
+  button:not(:disabled),
+  select,
+  [type='checkbox'],
+  [type='radio'] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+}
