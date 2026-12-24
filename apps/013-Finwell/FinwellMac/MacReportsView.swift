@@ -87,6 +87,7 @@ struct MacReportsView: View {
             LabeledContent("收入", value: report.totals.income.money)
                 .accessibilityIdentifier("report-income")
             LabeledContent("結餘", value: report.totals.net.money)
+            unconvertedWarning(report.totals.unconverted)
             Section {
                 ForEach(report.slices, id: \.id) { slice in
                     VStack(spacing: 4) {
@@ -129,6 +130,8 @@ struct MacReportsView: View {
             .fixedSize()
             .accessibilityIdentifier("report-unit")
 
+            unconvertedWarning(periods.reduce(0) { $0 + $1.totals.unconverted })
+
             Chart(periods, id: \.start) { item in
                 BarMark(x: .value("期間", title(item.start)), y: .value(kind.title, amount(item.totals)))
                     .foregroundStyle(Theme.color(for: kind))
@@ -161,6 +164,12 @@ struct MacReportsView: View {
             Text(unit == .month ? "按整月計算，截至所選期間結束的那個月。" : "按整年計算，從第一筆紀錄那年起。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func unconvertedWarning(_ count: Int) -> some View {
+        if count > 0 {
+            Text("有 \(count) 筆外幣紀錄缺匯率，未計入").foregroundStyle(Theme.expense)
         }
     }
 

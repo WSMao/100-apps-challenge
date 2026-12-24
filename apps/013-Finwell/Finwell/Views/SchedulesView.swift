@@ -55,7 +55,7 @@ struct SchedulesView: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Text(schedule.record.amount.money)
+            Text(schedule.record.amount.money(in: model.ledger.currency(of: schedule.record.accountID)))
                 .font(.system(.body, design: .rounded, weight: .medium))
                 .foregroundStyle(Theme.color(for: schedule.record.kind))
         }
@@ -190,7 +190,8 @@ struct ScheduleEditor: View {
             }
             .disabled(termsAreFixed)
             if let plan = try? edited().get(), let first = plan.installmentAmounts.first, let regular = plan.installmentAmounts.last {
-                Text("首期 \(first.money)，之後每期 \(regular.money)，合計 \((plan.record.amount + (plan.installment?.fee ?? 0)).money)")
+                let currency = model.ledger.currency(of: plan.record.accountID)
+                Text("首期 \(first.money(in: currency))，之後每期 \(regular.money(in: currency))，合計 \((plan.record.amount + (plan.installment?.fee ?? 0)).money(in: currency))")
                     .accessibilityIdentifier("installmentPreview")
             }
         } footer: {
@@ -220,7 +221,7 @@ struct ScheduleEditor: View {
                         Button("取消", role: .cancel) {}
                         Button("結清", action: settle)
                     } message: {
-                        Text("尚未入帳 \(unbilled.money)。銀行有減免利息或收違約金時，改成實際金額。")
+                        Text("尚未入帳 \(unbilled.money(in: model.ledger.currency(of: draft.record.accountID)))。銀行有減免利息或收違約金時，改成實際金額。")
                     }
                 } else {
                     Button("結束排程") { apply { $0.endSchedule(draft.id, on: .now) } }

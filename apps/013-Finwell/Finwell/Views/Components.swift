@@ -69,7 +69,7 @@ struct RecordRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(record.amount.money)
+                Text(record.amountText)
                     .font(.system(.body, design: .rounded, weight: .medium))
                     .foregroundStyle(Theme.color(for: record))
                 HStack(spacing: 4) {
@@ -136,6 +136,7 @@ struct RecordDetailView: View {
                         var copy = record
                         copy.id = UUID()
                         copy.date = .now
+                        copy = model.ledger.repriced(copy, quotes: model.quotes)
                         model.update { $0.save(copy) }
                         dismiss()
                     }
@@ -157,7 +158,7 @@ struct RecordDetailView: View {
                 HStack {
                     Text(record.title(category: category)).font(.title3)
                     Spacer()
-                    Text((record.kind == .expense ? "−" : record.kind == .income ? "+" : "") + record.amount.money)
+                    Text((record.kind == .expense ? "−" : record.kind == .income ? "+" : "") + record.amountText)
                         .font(.system(.title2, design: .rounded, weight: .medium))
                 }
                 Divider()
@@ -171,6 +172,12 @@ struct RecordDetailView: View {
                     }
                     if let loan = record.loan {
                         info("person", loan.counterparty)
+                    }
+                    if let rate = record.rate {
+                        info("arrow.triangle.2.circlepath", "匯率 \(rate.rateText)")
+                    }
+                    if let received = record.toAmount {
+                        info("arrow.down.circle", "轉入 \(received.money(in: model.ledger.currency(of: record.toAccountID)))")
                     }
                     info("storefront", record.merchant)
                     info("calendar", record.date.slashTitle)
@@ -264,10 +271,15 @@ struct SummaryStrip: View {
     let totals: Totals
 
     var body: some View {
-        HStack {
-            item("支出", totals.expense, Theme.expense)
-            item("收入", totals.income, Theme.income)
-            item("結餘", totals.net, .primary)
+        VStack(spacing: 6) {
+            HStack {
+                item("支出", totals.expense, Theme.expense)
+                item("收入", totals.income, Theme.income)
+                item("結餘", totals.net, .primary)
+            }
+            if totals.unconverted > 0 {
+                Text("有 \(totals.unconverted) 筆外幣紀錄缺匯率，未計入").font(.caption).foregroundStyle(Theme.expense)
+            }
         }
         .padding(.vertical, 12)
         .background(Theme.card, in: .rect(cornerRadius: 16))

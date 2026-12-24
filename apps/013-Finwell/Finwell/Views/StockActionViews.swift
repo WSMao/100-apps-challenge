@@ -107,8 +107,8 @@ struct StockActionForm: View {
         }
     }
 
-    /// 股利不會入到信用卡。
-    private var accounts: [Account] { model.ledger.accounts.filter { $0.kind != .creditCard } }
+    /// 股利不會入到信用卡，也只能入台幣帳戶。
+    private var accounts: [Account] { model.ledger.accounts.filter { $0.kind != .creditCard && $0.currency == market.currencyCode } }
     private var selectedAccountID: UUID? { accountID ?? (accounts.first { $0.kind == .bank } ?? accounts.first)?.id }
 
     var body: some View {

@@ -10,7 +10,8 @@ public struct RecordRow: Identifiable, Hashable, Sendable {
 
     public var id: UUID { record.id }
     public var date: Date { record.date }
-    public var amount: Decimal { record.amount }
+    /// 排序用：外幣換成台幣才能互相比較。
+    public var amount: Decimal { record.homeAmount ?? record.amount }
 }
 
 /// 篩選的期間。

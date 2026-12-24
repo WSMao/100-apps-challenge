@@ -3,6 +3,8 @@ import Foundation
 public struct Totals: Equatable, Sendable {
     public var expense: Decimal = 0
     public var income: Decimal = 0
+    /// 缺匯率、沒算進去的收支筆數。
+    public var unconverted = 0
     public var net: Decimal { income - expense }
     public init() {}
 }
@@ -57,7 +59,7 @@ public struct Ledger: Codable, Equatable, Sendable {
                 balance += record.kind == .income ? record.amount : -record.amount
             }
             if record.kind == .transfer && record.toAccountID == accountID {
-                balance += record.amount
+                balance += record.toAmount ?? record.amount
             }
         }
         for trade in trades where trade.accountID == accountID {
@@ -69,11 +71,8 @@ public struct Ledger: Codable, Equatable, Sendable {
         return balance
     }
 
-    /// 帳戶餘額、持股、應收減應付。還沒有行情，持股以成本計。
-    public var netWorth: Decimal {
-        accounts.reduce(0) { $0 + balance(of: $1.id) } + holdings().reduce(0) { $0 + $1.cost }
-            + outstandingLoans().reduce(0) { $0 + $1.receivable - $1.payable }
-    }
+    /// 見 `netWorthSummary`；缺匯率的幣別不在裡面，要顯示給使用者時用它。
+    public var netWorth: Decimal { netWorthSummary().total }
 
     public func records(onDayOf date: Date, calendar: Calendar = .current) -> [Record] {
         records.filter { calendar.isDate($0.date, inSameDayAs: date) }.sorted { $0.date > $1.date }
@@ -86,11 +85,12 @@ public struct Ledger: Codable, Equatable, Sendable {
     public static func totals(of records: [Record]) -> Totals {
         records.reduce(into: Totals()) { totals, record in
             guard record.loan == nil else { return }
-            switch record.kind {
-            case .expense: totals.expense += record.amount
-            case .income: totals.income += record.amount
-            case .transfer: break
+            guard record.kind != .transfer else { return }
+            guard let amount = record.homeAmount else {
+                totals.unconverted += 1
+                return
             }
+            if record.kind == .expense { totals.expense += amount } else { totals.income += amount }
         }
     }
 
@@ -115,9 +115,9 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
 
     /// 最近用過的金額（新到舊、不重複），供鍵盤上方快速帶入。
-    public func recentAmounts(_ kind: RecordKind, limit: Int) -> [Decimal] {
+    public func recentAmounts(_ kind: RecordKind, currency: String = Ledger.homeCurrency, limit: Int) -> [Decimal] {
         var seen = Set<Decimal>()
-        let newest = records.filter { $0.kind == kind }.sorted { $0.date > $1.date }
+        let newest = records.filter { $0.kind == kind && ($0.currency ?? Self.homeCurrency) == currency }.sorted { $0.date > $1.date }
         return Array(newest.map(\.amount).filter { seen.insert($0).inserted }.prefix(limit))
     }
 

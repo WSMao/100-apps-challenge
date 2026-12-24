@@ -2,7 +2,7 @@ import LedgerCore
 import SwiftUI
 
 struct EntryView: View {
-    private enum Field { case counterparty, name, merchant, note }
+    private enum Field { case counterparty, name, merchant, note, rate, received }
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -13,6 +13,9 @@ struct EntryView: View {
     @State private var choosingCategory: Bool
     @State private var showsKeypad: Bool
     @State private var warning: String?
+    @State private var exchange: ExchangeInput
+    /// 收回或償還時，預選這個幣別的帳戶。
+    private var settlingCurrency: String?
     @FocusState private var focus: Field?
 
     init(kind: RecordKind = .expense, template: Template? = nil, date: Date = .now) {
@@ -24,11 +27,14 @@ struct EntryView: View {
         _keypad = State(initialValue: AmountKeypad(value: record.amount))
         _choosingCategory = State(initialValue: template == nil)
         _showsKeypad = State(initialValue: true)
+        _exchange = State(initialValue: ExchangeInput())
     }
 
     /// 從應收應付清單收回或償還：預先填好對象與未結金額，可改成部分金額。
-    init(settling loan: Loan, amount: Decimal) {
+    init(settling loan: Loan, amount: Decimal, currency: String = Ledger.homeCurrency) {
         existing = nil
+        settlingCurrency = currency
+        _exchange = State(initialValue: ExchangeInput())
         _draft = State(initialValue: Record(loan: loan, amount: amount, date: .now, accountID: UUID()))
         _keypad = State(initialValue: AmountKeypad(value: amount))
         _choosingCategory = State(initialValue: false)
@@ -37,6 +43,7 @@ struct EntryView: View {
 
     init(editing record: Record) {
         existing = record
+        _exchange = State(initialValue: ExchangeInput(editing: record))
         _draft = State(initialValue: record)
         _keypad = State(initialValue: AmountKeypad(value: record.amount))
         _choosingCategory = State(initialValue: false)
@@ -68,13 +75,21 @@ struct EntryView: View {
             .scrollDismissesKeyboard(.interactively)
             if showsKeypad && focus == nil {
                 KeypadView(keypad: $keypad,
-                           recent: model.ledger.recentAmounts(draft.kind, limit: 10),
+                           recent: model.ledger.recentAmounts(draft.kind, currency: currency, limit: 10),
                            onSaveAndContinue: existing == nil ? { save(andContinue: true) } : nil,
                            onDone: { save(andContinue: false) })
             }
         }
         .background(Theme.background)
-        .onAppear(perform: fillDefaults)
+        .onAppear {
+            if let settlingCurrency, let account = model.ledger.accounts.first(where: { $0.currency == settlingCurrency }) {
+                draft.accountID = account.id
+            }
+            fillDefaults()
+        }
+        // 換了幣別，手填的匯率與轉入金額就不適用了。
+        .onChange(of: [ExchangeInput.fields(for: draft, in: model.ledger).source,
+                       ExchangeInput.fields(for: draft, in: model.ledger).target]) { exchange = ExchangeInput() }
         .onChange(of: draft.kind) {
             choosingCategory = true
             fillDefaults()
@@ -161,8 +176,9 @@ struct EntryView: View {
                 }
             }
             if action.wrappedValue.settles != nil {
-                let left = model.ledger.outstanding(action.wrappedValue, with: counterparty.wrappedValue, excluding: draft.id)
-                Text("未結 \(left.money)").font(.caption).foregroundStyle(.secondary)
+                let left = model.ledger.outstanding(action.wrappedValue, with: counterparty.wrappedValue, currency: currency,
+                                                    excluding: draft.id)
+                Text("未結 \(left.money(in: currency))").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -269,7 +285,7 @@ struct EntryView: View {
                         Text(keypad.expression).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(keypad.expression.isEmpty ? "金額" : keypad.value?.money ?? "無法除以零")
+                    Text(keypad.expression.isEmpty ? "金額" : keypad.value?.money(in: currency) ?? "無法除以零")
                         .font(.system(.title2, design: .rounded))
                         .foregroundStyle(keypad.expression.isEmpty ? .secondary : Theme.color(for: draft.kind))
                         .lineLimit(1)
@@ -278,6 +294,8 @@ struct EntryView: View {
                 }
             }
             .buttonStyle(.plain)
+
+            exchangeFields
 
             HStack(spacing: 8) {
                 if draft.kind != .transfer {
@@ -313,6 +331,39 @@ struct EntryView: View {
         }
     }
 
+    private var currency: String { model.ledger.currency(of: draft.accountID) }
+
+    @ViewBuilder private var exchangeFields: some View {
+        let fields = ExchangeInput.fields(for: draft, in: model.ledger)
+        if fields.needsReceived {
+            box {
+                Text("轉入 \(fields.target)").foregroundStyle(.secondary)
+                TextField("實際收到的金額", text: Binding(
+                    get: { exchange.receivedText(for: draft, amount: keypad.value, in: model.ledger, quotes: model.quotes) },
+                    set: { exchange.typedReceived = $0 }))
+                    .keyboardType(.decimalPad)
+                    .focused($focus, equals: .received)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("receivedAmount")
+            }
+        }
+        if fields.needsRate {
+            box {
+                Text("匯率").foregroundStyle(.secondary)
+                TextField("1 \(fields.source) 等於多少台幣", text: Binding(
+                    get: { exchange.rateText(for: draft, in: model.ledger, quotes: model.quotes) },
+                    set: { exchange.typedRate = $0 }))
+                    .keyboardType(.decimalPad)
+                    .focused($focus, equals: .rate)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("rate")
+            }
+            if exchange.typedRate == nil, let suggestion = exchange.suggestion(for: draft, in: model.ledger, quotes: model.quotes) {
+                Text("帶入 \(suggestion.title)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func box(highlighted: Bool = false, @ViewBuilder content: () -> some View) -> some View {
         HStack { content() }
             .padding(.horizontal, 12)
@@ -340,7 +391,8 @@ struct EntryView: View {
     /// 整理成可存檔的紀錄；資料不完整時顯示原因並回傳 nil。
     private func validated() -> Record? {
         do {
-            return try model.ledger.validated(draft, amount: keypad.value)
+            let filled = exchange.applied(to: draft, amount: keypad.value, in: model.ledger, quotes: model.quotes)
+            return try model.ledger.validated(filled, amount: keypad.value)
         } catch {
             warning = error.localizedDescription
             return nil
@@ -357,6 +409,7 @@ struct EntryView: View {
             draft.merchant = ""
             draft.note = ""
             keypad = AmountKeypad()
+            exchange = ExchangeInput()
             choosingCategory = true
         } else {
             dismiss()

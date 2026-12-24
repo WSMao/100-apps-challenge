@@ -22,6 +22,12 @@ public struct Record: Codable, Identifiable, Hashable, Sendable {
     public var period: String?
     /// 代墊、借入、收回、償還才有。`kind` 依 `loan.action.kind`。
     public var loan: Loan?
+    /// `amount` 的原幣別；nil 是本位幣。
+    public var currency: String?
+    /// 這筆交易當時的匯率：1 單位原幣等於多少台幣。本位幣沒有。
+    public var rate: Decimal?
+    /// 跨幣別轉帳時，轉入帳戶實際收到的金額（轉入帳戶的幣別）。
+    public var toAmount: Decimal?
 
     public init(kind: RecordKind, amount: Decimal, date: Date, accountID: UUID, toAccountID: UUID? = nil, categoryID: UUID? = nil) {
         self.kind = kind
@@ -54,8 +60,21 @@ public struct Account: Codable, Identifiable, Hashable, Sendable {
     /// 信用卡結帳日與繳款日（每月幾號）。
     public var statementDay: Int?
     public var dueDay: Int?
+    /// 外幣帳戶的幣別代碼；nil 是本位幣，既有帳戶都是。
+    public var currencyCode: String?
+    /// 外幣帳戶開戶時填的匯率與日期，初始餘額換算用；之後有更新的匯率就用更新的。
+    public var openingRate: Decimal?
+    public var openingRateDate: Date?
 
-    public init(name: String, kind: AccountKind, initialBalance: Decimal = 0, statementDay: Int? = nil, dueDay: Int? = nil) {
+    public var currency: String { currencyCode ?? Ledger.homeCurrency }
+
+    public init(name: String, kind: AccountKind, initialBalance: Decimal = 0, statementDay: Int? = nil, dueDay: Int? = nil,
+                currencyCode: String? = nil, openingRate: Decimal? = nil, openingRateDate: Date? = nil) {
+        if currencyCode != Ledger.homeCurrency {
+            self.currencyCode = currencyCode
+            self.openingRate = openingRate
+            self.openingRateDate = openingRateDate
+        }
         self.name = name
         self.kind = kind
         self.initialBalance = initialBalance

@@ -158,8 +158,10 @@ public struct Schedule: Codable, Identifiable, Hashable, Sendable {
 extension Ledger {
     /// 把到期而帳本裡還沒有的期別記進去，回傳新增筆數。
     /// `deleted` 是已刪除紀錄的識別碼（`LedgerStore.deletedRecordIDs()`）。
+    /// 外幣帳戶的期別帶入入帳日已知的匯率，`quotes` 是手動更新的匯率。
     @discardableResult
-    public mutating func postDueRecords(on now: Date, deleted: Set<UUID>, calendar: Calendar = .current) -> Int {
+    public mutating func postDueRecords(on now: Date, deleted: Set<UUID>, quotes: [ExchangeRate] = [],
+                                        calendar: Calendar = .current) -> Int {
         let today = Day(now, calendar: calendar)
         var known = Set(records.map(\.id))
         let before = records.count
@@ -172,6 +174,11 @@ extension Ledger {
                 record.scheduleID = schedule.id
                 record.period = posting.period
                 record.date = posting.day.date(calendar: calendar)
+                let currency = currency(of: record.accountID)
+                if currency != Self.homeCurrency {
+                    record.currency = currency
+                    record.rate = latestRate(of: currency, quotes: quotes, on: record.date, calendar: calendar)?.rate ?? record.rate
+                }
                 records.append(record)
             }
         }
@@ -193,6 +200,10 @@ extension Ledger {
         if old.installment != nil, old.start <= today || old.installment?.settlement != nil {
             (new.frequency, new.interval, new.start, new.end) = (old.frequency, old.interval, old.start, old.end)
             new.record.amount = old.record.amount
+            // 金額固定了，只能換到同幣別的帳戶。
+            if currency(of: new.record.accountID) != currency(of: old.record.accountID) {
+                new.record.accountID = old.record.accountID
+            }
             new.installment = old.installment
         }
         if (old.frequency, old.interval, old.start) != (new.frequency, new.interval, new.start),

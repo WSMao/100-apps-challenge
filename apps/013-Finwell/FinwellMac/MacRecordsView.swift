@@ -74,7 +74,7 @@ struct MacRecordsView: View {
             TableColumn("專案", value: \.projectName) { Text($0.projectName) }
                 .width(min: 50, ideal: 65)
             TableColumn("金額", value: \.amount) { row in
-                Text(row.amount.money)
+                Text(row.record.amountText)
                     .monospacedDigit()
                     .foregroundStyle(Theme.color(for: row.record))
                     .frame(maxWidth: .infinity, alignment: .trailing)

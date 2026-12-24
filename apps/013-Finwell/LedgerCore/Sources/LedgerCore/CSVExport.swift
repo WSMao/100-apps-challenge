@@ -64,6 +64,9 @@ private struct CSVExport {
 
     private static let contentHeader = ["類型", "金額", "帳戶", "轉入帳戶", "類別", "子類別", "專案", "名稱", "商家", "備註", "對象"]
 
+    /// 加在紀錄、範本與排程列的最後，原有欄位的位置不變。
+    private static let currencyHeader = ["幣別", "匯率", "轉入金額"]
+
     /// 段落在檔案裡的順序。
     static let order: [LedgerItem.Kind] = LedgerItem.Kind.allCases.sorted { position($0) < position($1) }
 
@@ -83,15 +86,15 @@ private struct CSVExport {
 
     static func layout(_ kind: LedgerItem.Kind) -> (title: String, header: [String]) {
         switch kind {
-        case .record: (title: "紀錄", header: ["日期"] + contentHeader + ["排程入帳"])
-        case .account: (title: "帳戶", header: ["名稱", "類型", "初始餘額", "結帳日", "繳款日"])
+        case .record: (title: "紀錄", header: ["日期"] + contentHeader + ["排程入帳"] + currencyHeader)
+        case .account: (title: "帳戶", header: ["名稱", "類型", "初始餘額", "結帳日", "繳款日", "幣別", "開戶匯率", "開戶匯率日期"])
         case .category: (title: "類別", header: ["類型", "名稱", "子類別", "圖示", "顏色"])
         case .project: (title: "專案", header: ["名稱", "每月預算"])
-        case .template: (title: "範本", header: ["範本名稱"] + contentHeader)
-        case .schedule: (title: "排程", header: contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"])
+        case .template: (title: "範本", header: ["範本名稱"] + contentHeader + currencyHeader)
+        case .schedule: (title: "排程", header: contentHeader + ["頻率", "間隔", "開始日", "結束日", "暫停期間", "已處理到", "分期期數", "分期利息手續費", "結清日", "結清金額"] + currencyHeader)
         case .trade: (title: "股票買賣", header: ["日期", "買賣", "市場", "幣別", "股票代號", "股票名稱", "股數", "成交價", "手續費", "稅", "帳戶"])
         case .stockAction: (title: "股利與分割", header: ["日期", "種類", "市場", "幣別", "股票代號", "股利總額", "預扣稅", "入帳帳戶", "配股股數", "分割前股數", "分割後股數"])
-        case .reconciliation: (title: "對帳勾選", header: ["帳戶", "日期", "名稱", "金額"])
+        case .reconciliation: (title: "對帳勾選", header: ["帳戶", "日期", "名稱", "金額", "幣別"])
         }
     }
 
@@ -108,18 +111,20 @@ private struct CSVExport {
         for account in ledger.accounts {
             for entry in ledger.reconciliation(of: account.id, over: everything, calendar: calendar).entries where entry.isReconciled {
                 rows[ReconciliationMark(entryID: entry.id, accountID: account.id).id] =
-                    [.text(account.name), time(entry.date), .text(entry.title), number(entry.amount)]
+                    [.text(account.name), time(entry.date), .text(entry.title), number(entry.amount), .text(account.currency)]
             }
         }
         return rows
     }
 
     func row(_ record: Record) -> [Cell] {
-        [time(record.date)] + content(record) + [.text(record.scheduleID == nil ? "" : "是")]
+        [time(record.date)] + content(record) + [.text(record.scheduleID == nil ? "" : "是")] + currency(record)
     }
 
     func row(_ account: Account) -> [Cell] {
-        [.text(account.name), .text(account.kind.title), number(account.initialBalance), number(account.statementDay), number(account.dueDay)]
+        [.text(account.name), .text(account.kind.title), number(account.initialBalance), number(account.statementDay), number(account.dueDay),
+         .text(account.currency), number(account.openingRate),
+         .text(text(account.openingRateDate.map { Day($0, calendar: calendar) }))]
     }
 
     func row(_ category: Category) -> [Cell] {
@@ -132,7 +137,7 @@ private struct CSVExport {
     }
 
     func row(_ template: Template) -> [Cell] {
-        [.text(template.title)] + content(template.record)
+        [.text(template.title)] + content(template.record) + currency(template.record)
     }
 
     func row(_ schedule: Schedule) -> [Cell] {
@@ -148,7 +153,7 @@ private struct CSVExport {
             .text(pauses), .text(text(schedule.settledThrough)),
             number(schedule.installment?.periods), number(schedule.installment?.fee),
             .text(text(schedule.installment?.settlement?.day)), number(schedule.installment?.settlement?.amount),
-        ]
+        ] + currency(schedule.record)
     }
 
     func row(_ trade: StockTrade) -> [Cell] {
@@ -197,6 +202,11 @@ private struct CSVExport {
             .text(record.note),
             .text(record.loan?.counterparty ?? ""),
         ]
+    }
+
+    /// 金額是帳戶的原幣；匯率是那筆交易當時的，台幣沒有。
+    private func currency(_ record: Record) -> [Cell] {
+        [.text(ledger.currency(of: record.accountID)), number(record.rate), number(record.toAmount)]
     }
 
     private func account(_ id: UUID?) -> Cell { name(id, in: ledger.accounts, \.name) }

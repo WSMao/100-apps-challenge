@@ -12,6 +12,9 @@ enum Launch {
 @Observable
 final class AppModel {
     private(set) var ledger: Ledger
+    /// 手動更新的匯率。本機快取，不進帳本。
+    private(set) var quotes: [ExchangeRate]
+    private let rateCache: RateCache?
     var errorMessage: String?
     /// nil 代表不寫入磁碟（展示用資料）。
     private let store: LedgerStore?
@@ -21,7 +24,20 @@ final class AppModel {
     init(ledger: Ledger, store: LedgerStore?) {
         self.ledger = ledger
         self.store = store
+        rateCache = store.map { RateCache(url: $0.url.deletingPathExtension().appendingPathExtension("rates.json")) }
+        quotes = rateCache?.load() ?? []
     }
+
+    func updateRate(_ currency: String, to rate: Decimal) {
+        quotes = RateCache.replacing(ExchangeRate(currency: currency, rate: rate, date: .now), in: quotes)
+        do {
+            try rateCache?.save(quotes)
+        } catch {
+            errorMessage = "匯率儲存失敗：\(error.localizedDescription)"
+        }
+    }
+
+    var netWorth: NetWorth { ledger.netWorthSummary(quotes: quotes) }
 
     static func launch() -> Launch {
         #if DEBUG
@@ -67,7 +83,7 @@ final class AppModel {
         do {
             let deleted = try store?.deletedRecordIDs() ?? removedRecordIDs
             var posted = ledger
-            if posted.postDueRecords(on: .now, deleted: deleted) > 0 { update { $0 = posted } }
+            if posted.postDueRecords(on: .now, deleted: deleted, quotes: quotes) > 0 { update { $0 = posted } }
         } catch {
             errorMessage = "週期收支入帳失敗：\(error.localizedDescription)"
         }

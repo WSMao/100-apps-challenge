@@ -31,6 +31,30 @@ extension Color {
 
 extension Decimal {
     var money: String { formatted(.number.precision(.fractionLength(0...2))) }
+
+    /// 台幣只寫數字，外幣前面加幣別代碼。
+    func money(in currency: String) -> String {
+        currency == Ledger.homeCurrency ? money : "\(currency) \(money)"
+    }
+
+    var rateText: String { formatted(.number.precision(.fractionLength(0...6)).grouping(.never)) }
+}
+
+extension Record {
+    var amountText: String { amount.money(in: currency ?? Ledger.homeCurrency) }
+}
+
+extension ExchangeRate {
+    /// 匯率和它的日期；不是今天的就是沿用最後一次的。
+    var title: String {
+        "\(currency) \(rate.rateText)（\(date.slashTitle)\(Calendar.current.isDateInToday(date) ? "" : " 沿用")）"
+    }
+}
+
+extension NetWorth {
+    var missingWarning: String? {
+        missing.isEmpty ? nil : "缺 \(missing.joined(separator: "、")) 匯率，未計入"
+    }
 }
 
 extension Date {

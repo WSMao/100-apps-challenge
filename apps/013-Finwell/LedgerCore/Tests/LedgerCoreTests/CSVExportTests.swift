@@ -28,7 +28,7 @@ final class CSVExportTests: XCTestCase {
         // 打勾後刪掉的紀錄不再列出。
         ledger.setReconciled(true, entry: UUID(), account: bank.id)
 
-        XCTAssertEqual(rows("對帳勾選", of: ledger), ["銀行,2026-03-01 12:00,房租,-12000"])
+        XCTAssertEqual(rows("對帳勾選", of: ledger), ["銀行,2026-03-01 12:00,房租,-12000,TWD"])
     }
 
     func testRecordsCarryTheNamesOfTheirAccountCategoryAndProject() {
@@ -44,8 +44,8 @@ final class CSVExportTests: XCTestCase {
         let ledger = Ledger(accounts: [cash, bank], categories: [food], projects: [trip], records: [lunch, move])
 
         XCTAssertEqual(rows("紀錄", of: ledger), [
-            "2026-03-01 12:00,轉帳,1000,銀行,現金,,,,,,,,",
-            "2026-03-05 08:07,支出,120.5,現金,,飲食,午餐,旅行,便當,巷口,,,",
+            "2026-03-01 12:00,轉帳,1000,銀行,現金,,,,,,,,,TWD,,",
+            "2026-03-05 08:07,支出,120.5,現金,,飲食,午餐,旅行,便當,巷口,,,,TWD,,",
         ])
     }
 
@@ -58,7 +58,7 @@ final class CSVExportTests: XCTestCase {
         let ledger = Ledger(accounts: [cash], records: [record])
 
         let csv = ledger.csv(calendar: taipei)
-        XCTAssertTrue(csv.contains("2026-01-01 12:00,支出,1,\"現金,零用\",,,,,\"他說\"\"好\"\"\",\"第一行\n第二行\",\"甲\r\n乙\",,\r\n"), csv)
+        XCTAssertTrue(csv.contains("2026-01-01 12:00,支出,1,\"現金,零用\",,,,,\"他說\"\"好\"\"\",\"第一行\n第二行\",\"甲\r\n乙\",,,TWD,,\r\n"), csv)
     }
 
     func testTheFileIsUTF8WithAByteOrderMarkSoExcelReadsChinese() {
@@ -73,10 +73,10 @@ final class CSVExportTests: XCTestCase {
         coffee.name = "拿鐵"
         let ledger = Ledger(accounts: [card], categories: [food], projects: [trip], templates: [Template(title: "咖啡", record: coffee)])
 
-        XCTAssertEqual(rows("帳戶", of: ledger), ["信用卡,信用卡,-500,5,20"])
+        XCTAssertEqual(rows("帳戶", of: ledger), ["信用卡,信用卡,-500,5,20,TWD,,"])
         XCTAssertEqual(rows("類別", of: ledger), ["支出,飲食,早餐、午餐,fork.knife,#0D9CDB"])
         XCTAssertEqual(rows("專案", of: ledger), ["旅行,3000"])
-        XCTAssertEqual(rows("範本", of: ledger), ["咖啡,支出,65,信用卡,,飲食,,,拿鐵,,,"])
+        XCTAssertEqual(rows("範本", of: ledger), ["咖啡,支出,65,信用卡,,飲食,,,拿鐵,,,,TWD,,"])
     }
 
     func testStockTradesDividendsAndSplitsAreExported() {
@@ -116,9 +116,9 @@ final class CSVExportTests: XCTestCase {
         let ledger = Ledger(accounts: [bank], records: [posted], schedules: [schedule])
 
         XCTAssertEqual(rows("排程", of: ledger), [
-            "支出,12000,銀行,,,,,房租,,,,每月,2,2026-01-31,2027-01-31,2026-02-01~2026-03-01、2026-04-01~,2026-01-31,,,,",
+            "支出,12000,銀行,,,,,房租,,,,每月,2,2026-01-31,2027-01-31,2026-02-01~2026-03-01、2026-04-01~,2026-01-31,,,,,TWD,,",
         ])
-        XCTAssertEqual(rows("紀錄", of: ledger), ["2026-01-31 12:00,支出,12000,銀行,,,,,房租,,,,是"])
+        XCTAssertEqual(rows("紀錄", of: ledger), ["2026-01-31 12:00,支出,12000,銀行,,,,,房租,,,,是,TWD,,"])
     }
 
     func testAnInstallmentKeepsItsPeriodsFeeAndEarlySettlement() {
@@ -130,8 +130,8 @@ final class CSVExportTests: XCTestCase {
         settled.installment?.settlement = .init(day: Day(2026, 4, 2), amount: 22000)
 
         XCTAssertEqual(rows("排程", of: Ledger(accounts: [card], schedules: [schedule, settled])), [
-            "支出,30000,信用卡,,,,,,,,,每月,1,2026-01-10,,,,12,360,,",
-            "支出,30000,信用卡,,,,,,,,,每月,1,2026-01-10,,,,12,360,2026-04-02,22000",
+            "支出,30000,信用卡,,,,,,,,,每月,1,2026-01-10,,,,12,360,,,TWD,,",
+            "支出,30000,信用卡,,,,,,,,,每月,1,2026-01-10,,,,12,360,2026-04-02,22000,TWD,,",
         ])
     }
 
@@ -141,8 +141,8 @@ final class CSVExportTests: XCTestCase {
         let back = Record(loan: Loan(action: .collect, counterparty: "=小明"), amount: 200, date: moment(2026, 1, 2), accountID: cash.id)
 
         XCTAssertEqual(rows("紀錄", of: Ledger(accounts: [cash], records: [lent, back])), [
-            "2026-01-01 12:00,代墊,500,現金,,,,,,,,小明,",
-            "2026-01-02 12:00,收回,200,現金,,,,,,,,'=小明,",
+            "2026-01-01 12:00,代墊,500,現金,,,,,,,,小明,,TWD,,",
+            "2026-01-02 12:00,收回,200,現金,,,,,,,,'=小明,,TWD,,",
         ])
     }
 
@@ -166,12 +166,31 @@ final class CSVExportTests: XCTestCase {
         let ledger = Ledger(accounts: [account], records: [record])
 
         XCTAssertEqual(rows("紀錄", of: ledger), [
-            "2026-01-01 12:00,支出,1,'=A,,,,,\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\",'@m,'-n,,",
+            "2026-01-01 12:00,支出,1,'=A,,,,,\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\",'@m,'-n,,,TWD,,",
         ])
-        XCTAssertEqual(rows("帳戶", of: ledger), ["'=A,銀行,-500,,"])
+        XCTAssertEqual(rows("帳戶", of: ledger), ["'=A,銀行,-500,,,TWD,,"])
     }
 
     func testTheFileNameCarriesTheGregorianDate() {
         XCTAssertEqual(Ledger.exportFileName(on: moment(2026, 3, 5), calendar: taipei), "Finwell-匯出-2026-03-05.csv")
     }
+
+    func testForeignCurrencyRateAndReceivedAmountAreBackedUp() {
+        let bank = Account(name: "銀行", kind: .bank)
+        let usd = Account(name: "美元戶", kind: .bank, initialBalance: 100, currencyCode: "USD",
+                          openingRate: Decimal(string: "31.5")!, openingRateDate: moment(2026, 1, 1))
+        var spent = Record(kind: .expense, amount: 10, date: moment(2026, 3, 1), accountID: usd.id)
+        spent.currency = "USD"
+        spent.rate = 32
+        var exchange = Record(kind: .transfer, amount: 3300, date: moment(2026, 3, 2), accountID: bank.id, toAccountID: usd.id)
+        exchange.toAmount = 100
+        let ledger = Ledger(accounts: [bank, usd], records: [spent, exchange])
+
+        XCTAssertEqual(rows("紀錄", of: ledger), [
+            "2026-03-01 12:00,支出,10,美元戶,,,,,,,,,,USD,32,",
+            "2026-03-02 12:00,轉帳,3300,銀行,美元戶,,,,,,,,,TWD,,100",
+        ])
+        XCTAssertEqual(rows("帳戶", of: ledger), ["銀行,銀行,0,,,TWD,,", "美元戶,銀行,100,,,USD,31.5,2026-01-01"])
+    }
 }
+
