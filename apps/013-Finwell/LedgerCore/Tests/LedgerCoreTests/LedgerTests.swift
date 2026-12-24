@@ -179,15 +179,107 @@ final class LedgerStoreFormatTests: XCTestCase {
         XCTAssertEqual([lunch.subcategory, lunch.name, lunch.merchant, lunch.note], ["午餐", "便當", "巷口", "加蛋"])
     }
 
+    private func newStore() -> LedgerStore {
+        LedgerStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    private let cash = Account(name: "現金", kind: .cash, initialBalance: 100)
+    private let food = Category(kind: .expense, name: "飲食", symbol: "fork.knife", color: 1)
+    private let monday = Date(timeIntervalSinceReferenceDate: 1000)
+    private let tuesday = Date(timeIntervalSinceReferenceDate: 2000)
+
     func testSavedFileRecordsItsFormatVersion() throws {
-        let store = LedgerStore(url: try file(""))
+        let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 1)
+        XCTAssertEqual(json?["version"] as? Int, 2)
+    }
+
+    func testEachItemIsStoredWithItsIdentifierAndModificationTime() throws {
+        let store = newStore()
+        XCTAssertEqual(try store.items(), [])
+        try store.save(Ledger(accounts: [cash], categories: [food]), at: monday)
+
+        XCTAssertEqual(try store.items(), [
+            LedgerItem(id: .init(.account, cash.id), modifiedAt: monday, value: .account(cash)),
+            LedgerItem(id: .init(.category, food.id), modifiedAt: monday, value: .category(food)),
+        ])
+    }
+
+    /// 目前 App 寫出的第 1 版檔案帶有 `"version":1`，更早的沒有這個欄位。
+    func testVersion1FilesConvertToVersion2KeepingEveryField() throws {
+        let stamped = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":1,\"accounts\"")
+        for contents in [version1, stamped] {
+            let store = LedgerStore(url: try file(contents))
+            let written = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: store.url.path)[.modificationDate] as? Date)
+            // 期望值直接用第 1 版的解碼結果（欄位由上一個測試逐項守住）。
+            let original = try JSONDecoder().decode(Ledger.self, from: Data(contents.utf8))
+
+            let converted = try XCTUnwrap(try store.load())
+            XCTAssertEqual(converted, original)
+            XCTAssertEqual(try store.items().map(\.modifiedAt), Array(repeating: written, count: 7))
+
+            try store.save(converted, at: written.addingTimeInterval(60))
+            XCTAssertEqual(try store.load(), original)
+        }
     }
 
     func testFileFromANewerVersionIsRefused() throws {
-        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":2,\"accounts\"")
-        XCTAssertThrowsError(try LedgerStore(url: file(newer)).load())
+        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":3,\"accounts\"")
+        XCTAssertThrowsError(try LedgerStore(url: file(newer)).load()) {
+            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 3)
+        }
+    }
+
+    func testOnlyNewOrChangedItemsGetANewModificationTime() throws {
+        let store = newStore()
+        try store.save(Ledger(accounts: [cash]), at: monday)
+        var renamed = cash
+        renamed.name = "皮夾"
+        try store.save(Ledger(accounts: [cash], categories: [food]), at: tuesday)
+        XCTAssertEqual(try store.items().map(\.modifiedAt), [monday, tuesday])
+
+        try store.save(Ledger(accounts: [renamed], categories: [food]), at: monday.addingTimeInterval(5000))
+        XCTAssertEqual(try store.items().map(\.modifiedAt), [monday.addingTimeInterval(5000), tuesday])
+    }
+
+    func testDeletingAnItemLeavesATombstone() throws {
+        let store = newStore()
+        var book = Ledger(accounts: [cash], categories: [food])
+        let record = Record(kind: .expense, amount: 30, date: monday, accountID: cash.id)
+        book.save(record)
+        try store.save(book, at: monday)
+
+        book.removeRecord(record.id)
+        try store.save(book, at: tuesday)
+
+        let tombstone = LedgerItem(id: .init(.record, record.id), modifiedAt: tuesday, value: nil)
+        XCTAssertEqual(try store.items().filter(\.isDeleted), [tombstone])
+        XCTAssertEqual(try store.load(), book)
+
+        // 之後的存檔保留刪除標記和它原本的刪除時間。
+        try store.save(book, at: tuesday.addingTimeInterval(100))
+        XCTAssertEqual(try store.items().filter(\.isDeleted), [tombstone])
+    }
+
+    func testRestoringADeletedItemReplacesItsTombstone() throws {
+        let store = newStore()
+        try store.save(Ledger(accounts: [cash]), at: monday)
+        try store.save(Ledger(), at: monday.addingTimeInterval(1))
+        try store.save(Ledger(accounts: [cash]), at: tuesday)
+        XCTAssertEqual(try store.items(), [LedgerItem(id: .init(.account, cash.id), modifiedAt: tuesday, value: .account(cash))])
+    }
+
+    func testAnItemWithoutContentsThatIsNotATombstoneIsRefused() throws {
+        let damaged = #"{"version":2,"items":[{"kind":"account","id":"11111111-1111-1111-1111-111111111111","modifiedAt":0}]}"#
+        XCTAssertThrowsError(try LedgerStore(url: file(damaged)).load())
+    }
+
+    func testSavingNeverOverwritesAFileItCannotRead() throws {
+        for contents in ["{\"version\":999}", "not json"] {
+            let store = LedgerStore(url: try file(contents))
+            XCTAssertThrowsError(try store.save(.starter()))
+            XCTAssertEqual(try Data(contentsOf: store.url), Data(contents.utf8))
+        }
     }
 }
