@@ -12,15 +12,32 @@ struct MacEntryView: View {
 
     private var category: LedgerCore.Category? { model.category(draft.categoryID) }
 
+    /// 類型欄：三種紀錄之外加上代墊借還（nil）。
+    private var type: Binding<RecordKind?> {
+        Binding(get: { draft.loan == nil ? draft.kind : nil }, set: {
+            if let kind = $0 {
+                draft.loan = nil
+                draft.kind = kind
+            } else if draft.loan == nil {
+                draft.loan = Loan(action: .advance, counterparty: "")
+                draft.kind = .expense
+            }
+        })
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("新增記錄").font(.headline)
             Form {
-                ChoiceField(label: "類型", selection: $draft.kind, options: RecordKind.allCases.map { ($0, $0.title) })
+                ChoiceField(label: "類型", selection: type,
+                            options: RecordKind.allCases.map { (RecordKind?.some($0), $0.title) } + [(nil, "借還")])
                 TextField("金額", text: $amount, prompt: Text("可輸入算式，例如 120+35"))
                     .focused($amountFocused)
                     .accessibilityIdentifier("amount")
-                if draft.kind == .transfer {
+                if draft.loan != nil {
+                    MacLoanFields(draft: $draft)
+                    ChoiceField(label: "帳戶", selection: $draft.accountID, options: accounts)
+                } else if draft.kind == .transfer {
                     ChoiceField(label: "轉出帳戶", selection: $draft.accountID, options: accounts)
                     ChoiceField(label: "轉入帳戶", selection: $draft.toAccountID,
                                 options: model.ledger.accounts.map { (UUID?.some($0.id), $0.name) })
@@ -58,6 +75,7 @@ struct MacEntryView: View {
         // 只靠 defaultFocus 時，游標會停在第一個選項欄。
         .task { amountFocused = true }
         .onChange(of: draft.kind) { draft = model.ledger.withDefaults(draft) }
+        .onChange(of: draft.loan == nil) { draft = model.ledger.withDefaults(draft) }
         .onChange(of: draft.categoryID) { draft.subcategory = nil }
     }
 

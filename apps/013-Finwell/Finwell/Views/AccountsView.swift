@@ -33,6 +33,8 @@ struct AccountsView: View {
                 .accessibilityIdentifier("holdingsLink")
                 .listRowBackground(Theme.card)
 
+                LoansLink()
+
                 ForEach(AccountKind.allCases, id: \.self) { kind in
                     let accounts = model.ledger.accounts.filter { $0.kind == kind }
                     if !accounts.isEmpty {

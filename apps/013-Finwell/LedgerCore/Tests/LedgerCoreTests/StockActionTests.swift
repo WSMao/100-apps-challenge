@@ -55,11 +55,11 @@ final class StockActionTests: XCTestCase {
     }
 
     /// 舊版 App 不認得股利項目，要看到「版本較新」而不是「檔案損壞」。
-    func testFilesWithStockActionsAreFormatVersion4() throws {
+    func testFilesWithStockActionsNeedFormatVersion4OrLater() throws {
         let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 4)
+        XCTAssertGreaterThanOrEqual(json?["version"] as? Int ?? 0, 4)
     }
 
     func testAnAccountThatReceivedADividendCannotBeDeleted() throws {
