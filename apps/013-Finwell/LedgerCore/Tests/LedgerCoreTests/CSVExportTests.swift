@@ -19,6 +19,18 @@ final class CSVExportTests: XCTestCase {
         return block.components(separatedBy: "\r\n").dropFirst(2).filter { !$0.isEmpty }
     }
 
+    func testReconciliationTicksSayWhichAccountAndEntryWereChecked() {
+        let bank = Account(name: "銀行", kind: .bank)
+        var rent = Record(kind: .expense, amount: 12000, date: moment(2026, 3, 1), accountID: bank.id)
+        rent.name = "房租"
+        var ledger = Ledger(accounts: [bank], records: [rent])
+        ledger.setReconciled(true, entry: rent.id, account: bank.id)
+        // 打勾後刪掉的紀錄不再列出。
+        ledger.setReconciled(true, entry: UUID(), account: bank.id)
+
+        XCTAssertEqual(rows("對帳勾選", of: ledger), ["銀行,2026-03-01 12:00,房租,-12000"])
+    }
+
     func testRecordsCarryTheNamesOfTheirAccountCategoryAndProject() {
         let cash = Account(name: "現金", kind: .cash), bank = Account(name: "銀行", kind: .bank)
         let food = Category(kind: .expense, name: "飲食", symbol: "fork.knife", color: 0)

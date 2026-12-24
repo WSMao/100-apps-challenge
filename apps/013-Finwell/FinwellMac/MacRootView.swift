@@ -2,7 +2,7 @@ import LedgerCore
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case records, accounts, projects, reports
+    case records, accounts, reconcile, projects, reports
 
     var id: Self { self }
 
@@ -10,6 +10,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .records: "紀錄"
         case .accounts: "帳戶"
+        case .reconcile: "對帳"
         case .projects: "專案"
         case .reports: "報表"
         }
@@ -19,6 +20,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .records: "list.bullet"
         case .accounts: "creditcard"
+        case .reconcile: "checkmark.circle"
         case .projects: "folder"
         case .reports: "chart.xyaxis.line"
         }
@@ -44,6 +46,7 @@ struct MacRootView: View {
                 switch item {
                 case .records: MacRecordsView()
                 case .accounts: MacAccountsView()
+                case .reconcile: MacReconcileView()
                 case .projects: MacProjectsView()
                 case .reports: MacReportsView()
                 }
