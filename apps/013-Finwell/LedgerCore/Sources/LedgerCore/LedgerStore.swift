@@ -3,7 +3,7 @@ import Foundation
 /// 本機 JSON 存檔，逐項目保存。
 public struct LedgerStore: Sendable {
     /// 目前的存檔格式版本。改動資料結構時，舊檔需要轉換、或舊版 App 重存會丟資料，才加一，並在 `items()` 補上轉換。
-    public static let formatVersion = 2
+    public static let formatVersion = 3
 
     public struct NewerFormatError: LocalizedError {
         public let version: Int
@@ -50,6 +50,11 @@ public struct LedgerStore: Sendable {
         var unmatched = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var items = ledger.itemValues.map { id, value in
             if let old = unmatched.removeValue(forKey: id), old.value == value { return old }
+            // 第一次出現的自動入帳紀錄視為最舊，另一台裝置的修改與刪除才不會被它蓋掉。
+            if unmatched.removeValue(forKey: id) == nil, !previous.contains(where: { $0.id == id }),
+               case .record(let record) = value, record.isAutoPosted {
+                return LedgerItem(id: id, modifiedAt: .distantPast, value: value)
+            }
             return LedgerItem(id: id, modifiedAt: now, value: value)
         }
         // 帳本裡不見了的項目留下刪除標記。

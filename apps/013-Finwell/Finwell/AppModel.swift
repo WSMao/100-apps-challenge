@@ -15,6 +15,8 @@ final class AppModel {
     var errorMessage: String?
     /// nil 代表不寫入磁碟（展示用資料）。
     private let store: LedgerStore?
+    /// 不寫入磁碟時，用它記住刪過哪些紀錄；有存檔時由刪除標記負責。
+    private var removedRecordIDs: Set<UUID> = []
 
     init(ledger: Ledger, store: LedgerStore?) {
         self.ledger = ledger
@@ -33,7 +35,9 @@ final class AppModel {
         let store = LedgerStore(url: standard)
         #endif
         do {
-            return .ready(AppModel(ledger: try store.load() ?? .starter(), store: store))
+            let model = AppModel(ledger: try store.load() ?? .starter(), store: store)
+            model.postDueRecords()
+            return .ready(model)
         } catch {
             // 解碼錯誤的系統訊息看不出所以然，換成自己的說法；其他錯誤照原訊息。
             return .unreadable(reason: error is DecodingError ? "帳本檔案已損壞，內容無法解讀。" : error.localizedDescription)
@@ -41,12 +45,33 @@ final class AppModel {
     }
 
     func update(_ change: (inout Ledger) -> Void) {
+        let before = ledger.records
         change(&ledger)
+        if store == nil {
+            removedRecordIDs.formUnion(Set(before.map(\.id)).subtracting(ledger.records.map(\.id)))
+        }
         do {
             try store?.save(ledger)
         } catch {
             errorMessage = "儲存失敗：\(error.localizedDescription)"
         }
+    }
+
+    /// 把排程到期的期別入帳。啟動、回到前景、換日和改排程時呼叫。
+    func postDueRecords() {
+        do {
+            let deleted = try store?.deletedRecordIDs() ?? removedRecordIDs
+            var posted = ledger
+            if posted.postDueRecords(on: .now, deleted: deleted) > 0 { update { $0 = posted } }
+        } catch {
+            errorMessage = "週期收支入帳失敗：\(error.localizedDescription)"
+        }
+    }
+
+    func changeSchedules(_ change: (inout Ledger) -> Void) {
+        postDueRecords()
+        update(change)
+        postDueRecords()
     }
 
     func category(_ id: UUID?) -> LedgerCore.Category? { ledger.categories.first { $0.id == id } }

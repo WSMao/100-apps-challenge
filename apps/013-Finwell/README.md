@@ -21,12 +21,13 @@
 | 收合月曆 | 點或拖月曆下方的把手 |
 | 全螢幕月曆（每日收支） | 首頁右上角展開鈕 |
 | 查看、複製、編輯、刪除紀錄 | 點紀錄開明細卡片（左滑也可刪除） |
+| 房租、訂閱自動記帳 | 設定 → 週期收支 |
 
 ## 開發者指南
 
 ### 技術棧
 - SwiftUI、Swift Charts、Observation（iOS 17+）
-- `LedgerCore`：不依賴 UI 的 Swift package（金額鍵盤、帳務計算、信用卡帳期、JSON 存檔）
+- `LedgerCore`：不依賴 UI 的 Swift package（金額鍵盤、帳務計算、信用卡帳期、週期收支、JSON 存檔）
 
 ### 架構概要
 ```text
@@ -34,7 +35,7 @@ Finwell/Views      SwiftUI 畫面
       ▲
 Finwell/AppModel   狀態與存檔時機
       ▲
-LedgerCore       純邏輯與本機 JSON 存檔（iOS / macOS / Linux 皆可測試）
+LedgerCore       純邏輯與本機 JSON 存檔（iOS / macOS 皆可測試）
 ```
 
 ### 本機開發

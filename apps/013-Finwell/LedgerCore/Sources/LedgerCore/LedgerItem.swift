@@ -14,11 +14,12 @@ public struct LedgerItem: Equatable, Sendable, Identifiable {
     }
 
     public enum Kind: String, Codable, Sendable {
-        case account, category, project, template, record
+        case account, category, project, template, record, schedule
     }
 
     public enum Value: Equatable, Sendable {
         case account(Account), category(Category), project(Project), template(Template), record(Record)
+        case schedule(Schedule)
     }
 
     public let id: ID
@@ -54,6 +55,7 @@ extension LedgerItem: Codable {
         case .project: .project(try box.decode(Project.self, forKey: .value))
         case .template: .template(try box.decode(Template.self, forKey: .value))
         case .record: .record(try box.decode(Record.self, forKey: .value))
+        case .schedule: .schedule(try box.decode(Schedule.self, forKey: .value))
         }
     }
 
@@ -68,6 +70,7 @@ extension LedgerItem: Codable {
         case .project(let project): try box.encode(project, forKey: .value)
         case .template(let template): try box.encode(template, forKey: .value)
         case .record(let record): try box.encode(record, forKey: .value)
+        case .schedule(let schedule): try box.encode(schedule, forKey: .value)
         case nil: try box.encode(true, forKey: .deleted)
         }
     }
@@ -80,6 +83,7 @@ extension Ledger {
             + categories.map { (.init(.category, $0.id), .category($0)) }
             + projects.map { (.init(.project, $0.id), .project($0)) }
             + templates.map { (.init(.template, $0.id), .template($0)) }
+            + schedules.map { (.init(.schedule, $0.id), .schedule($0)) }
             + records.map { (.init(.record, $0.id), .record($0)) }
     }
 
@@ -92,6 +96,7 @@ extension Ledger {
             case .project(let project): projects.append(project)
             case .template(let template): templates.append(template)
             case .record(let record): records.append(record)
+            case .schedule(let schedule): schedules.append(schedule)
             }
         }
     }

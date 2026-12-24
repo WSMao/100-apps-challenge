@@ -19,13 +19,26 @@ public struct Ledger: Codable, Equatable, Sendable {
     public var projects: [Project]
     public var templates: [Template]
     public var records: [Record]
+    public var schedules: [Schedule]
 
-    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = []) {
+    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], schedules: [Schedule] = []) {
         self.accounts = accounts
         self.categories = categories
         self.projects = projects
         self.templates = templates
         self.records = records
+        self.schedules = schedules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        accounts = try box.decode([Account].self, forKey: .accounts)
+        categories = try box.decode([Category].self, forKey: .categories)
+        projects = try box.decode([Project].self, forKey: .projects)
+        templates = try box.decode([Template].self, forKey: .templates)
+        records = try box.decode([Record].self, forKey: .records)
+        // 第 1 版的帳本沒有排程。
+        schedules = try box.decodeIfPresent([Schedule].self, forKey: .schedules) ?? []
     }
 
     public func balance(of accountID: UUID) -> Decimal {
@@ -125,10 +138,11 @@ public struct Ledger: Codable, Equatable, Sendable {
         records.removeAll { $0.id == id }
     }
 
-    /// 仍有紀錄使用的帳戶不可刪除。
+    /// 仍有紀錄或排程使用的帳戶不可刪除。
     @discardableResult
     public mutating func removeAccount(_ id: UUID) -> Bool {
-        guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }) else { return false }
+        guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }),
+              !schedules.contains(where: { $0.record.accountID == id }) else { return false }
         accounts.removeAll { $0.id == id }
         templates.removeAll { $0.record.accountID == id || $0.record.toAccountID == id }
         return true

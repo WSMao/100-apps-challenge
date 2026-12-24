@@ -192,7 +192,7 @@ final class LedgerStoreFormatTests: XCTestCase {
         let store = newStore()
         try store.save(Ledger())
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
-        XCTAssertEqual(json?["version"] as? Int, 2)
+        XCTAssertEqual(json?["version"] as? Int, 3)
     }
 
     func testEachItemIsStoredWithItsIdentifierAndModificationTime() throws {
@@ -224,10 +224,17 @@ final class LedgerStoreFormatTests: XCTestCase {
         }
     }
 
+    func testVersion2FilesStillLoad() throws {
+        let saved = #"{"version":2,"items":[{"kind":"account","id":"11111111-1111-1111-1111-111111111111","modifiedAt":0,"value":{"id":"11111111-1111-1111-1111-111111111111","name":"現金","kind":"cash","initialBalance":50}}]}"#
+        let ledger = try XCTUnwrap(try LedgerStore(url: file(saved)).load())
+        XCTAssertEqual(ledger.accounts.map(\.name), ["現金"])
+        XCTAssertEqual(ledger.schedules, [])
+    }
+
     func testFileFromANewerVersionIsRefused() throws {
-        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":3,\"accounts\"")
+        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":4,\"accounts\"")
         XCTAssertThrowsError(try LedgerStore(url: file(newer)).load()) {
-            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 3)
+            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 4)
         }
     }
 
