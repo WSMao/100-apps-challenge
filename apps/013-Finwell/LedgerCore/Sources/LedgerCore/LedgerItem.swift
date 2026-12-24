@@ -26,35 +26,53 @@ public struct LedgerItem: Equatable, Sendable, Identifiable {
     /// nil 代表刪除標記。
     public let value: Value?
 
+    /// 帳戶的刪除標記保留刪除前的內容：別台裝置若同時在這個帳戶記了帳，合併時要靠它復原帳戶。
+    public let deletedValue: Value?
+
+    /// 建立時間與同一次存檔裡的順位，決定合併後的顯示順序。修改不改變它們。
+    public let createdAt: Date
+    public internal(set) var order: Int
+
     public var isDeleted: Bool { value == nil }
 
-    public init(id: ID, modifiedAt: Date, value: Value?) {
+    public init(id: ID, modifiedAt: Date, value: Value?, deletedValue: Value? = nil, createdAt: Date? = nil, order: Int = 0) {
+        self.createdAt = createdAt ?? modifiedAt
+        self.order = order
         self.id = id
         self.modifiedAt = modifiedAt
         self.value = value
+        self.deletedValue = deletedValue
     }
 }
 
 extension LedgerItem: Codable {
-    private enum CodingKeys: String, CodingKey { case kind, id, modifiedAt, deleted, value }
+    static let unordered = -1
+
+    private enum CodingKeys: String, CodingKey { case kind, id, modifiedAt, deleted, value, createdAt, order }
 
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try box.decode(Kind.self, forKey: .kind)
         id = ID(kind, try box.decode(UUID.self, forKey: .id))
         modifiedAt = try box.decode(Date.self, forKey: .modifiedAt)
+        createdAt = try box.decodeIfPresent(Date.self, forKey: .createdAt) ?? modifiedAt
+        // 加入順位之前存的項目沒有這個欄位，由 `LedgerStore` 依檔案裡的順序補上。
+        order = try box.decodeIfPresent(Int.self, forKey: .order) ?? Self.unordered
         // 只有明確標記刪除的項目可以沒有內容，缺內容的項目視為檔案損壞。
-        if try box.decodeIfPresent(Bool.self, forKey: .deleted) == true {
-            value = nil
-            return
+        let deleted = try box.decodeIfPresent(Bool.self, forKey: .deleted) == true
+        let content: Value? = if deleted && !box.contains(.value) {
+            nil
+        } else {
+            switch kind {
+            case .account: .account(try box.decode(Account.self, forKey: .value))
+            case .category: .category(try box.decode(Category.self, forKey: .value))
+            case .project: .project(try box.decode(Project.self, forKey: .value))
+            case .template: .template(try box.decode(Template.self, forKey: .value))
+            case .record: .record(try box.decode(Record.self, forKey: .value))
+            }
         }
-        value = switch kind {
-        case .account: .account(try box.decode(Account.self, forKey: .value))
-        case .category: .category(try box.decode(Category.self, forKey: .value))
-        case .project: .project(try box.decode(Project.self, forKey: .value))
-        case .template: .template(try box.decode(Template.self, forKey: .value))
-        case .record: .record(try box.decode(Record.self, forKey: .value))
-        }
+        value = deleted ? nil : content
+        deletedValue = deleted ? content : nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -62,13 +80,30 @@ extension LedgerItem: Codable {
         try box.encode(id.kind, forKey: .kind)
         try box.encode(id.uuid, forKey: .id)
         try box.encode(modifiedAt, forKey: .modifiedAt)
-        switch value {
+        if createdAt != modifiedAt { try box.encode(createdAt, forKey: .createdAt) }
+        try box.encode(order, forKey: .order)
+        if value == nil { try box.encode(true, forKey: .deleted) }
+        switch value ?? deletedValue {
         case .account(let account): try box.encode(account, forKey: .value)
         case .category(let category): try box.encode(category, forKey: .value)
         case .project(let project): try box.encode(project, forKey: .value)
         case .template(let template): try box.encode(template, forKey: .value)
         case .record(let record): try box.encode(record, forKey: .value)
-        case nil: try box.encode(true, forKey: .deleted)
+        case nil: break
+        }
+    }
+}
+
+extension Array where Element == LedgerItem {
+    /// 沒有順位的項目補上它在同類項目裡的位置。
+    func fillingOrder() -> [LedgerItem] {
+        var counts: [LedgerItem.Kind: Int] = [:]
+        return map { item in
+            var item = item
+            let position = counts[item.id.kind, default: 0]
+            counts[item.id.kind] = position + 1
+            if item.order == LedgerItem.unordered { item.order = position }
+            return item
         }
     }
 }

@@ -38,7 +38,7 @@ final class AppModel {
         let store = LedgerStore(url: standard)
         #endif
         do {
-            return .ready(AppModel(ledger: try store.load() ?? .starter(), store: store))
+            return .ready(AppModel(ledger: try store.loadOrStart(), store: store))
         } catch {
             // 解碼錯誤的系統訊息看不出所以然，換成自己的說法；其他錯誤照原訊息。
             return .unreadable(reason: error is DecodingError ? "帳本檔案已損壞，內容無法解讀。" : error.localizedDescription)
