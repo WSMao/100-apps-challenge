@@ -53,6 +53,7 @@ final class LoadFailureUITests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let app = launch(reading: file)
 
+        XCTAssertTrue(app.buttons["addButton"].waitForExistence(timeout: 10))
         app.buttons["addButton"].tap()
         XCTAssertTrue(app.buttons["saveButton"].waitForExistence(timeout: 5))
         app.buttons["key-5"].tap()
