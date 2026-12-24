@@ -115,10 +115,6 @@ export function App() {
     <div className="mx-auto flex min-h-screen max-w-2xl flex-col gap-6 p-6">
       <header className="relative flex flex-wrap items-center gap-2 text-sm">
         <h1 className="mr-auto text-2xl font-bold">AnyMedia</h1>
-        <TitleLanguageField
-          onChanged={() => video && void lookUp(video.url)}
-          onProblem={(reason) => setLookup({ state: 'failed', reason })}
-        />
         <HeaderMenu label="支援網站">
           <SupportedSites />
         </HeaderMenu>
@@ -127,6 +123,10 @@ export function App() {
             <DefaultQualityField value={defaultHeight} onChange={(height) => void changeDefaultHeight(height)} />
             <OutputFolder />
             <FileNameSettings />
+            <TitleLanguageField
+              onChanged={() => video && void lookUp(video.url)}
+              onProblem={(reason) => setLookup({ state: 'failed', reason })}
+            />
           </div>
         </HeaderMenu>
         <DownloadsMenu />

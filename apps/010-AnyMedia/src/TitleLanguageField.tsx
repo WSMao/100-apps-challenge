@@ -22,19 +22,22 @@ export function TitleLanguageField({ onChanged, onProblem }: { onChanged(): void
 
   if (!language) return null;
   return (
-    <label className="flex items-center gap-2 text-slate-400">
-      標題語言
-      <select
-        value={language}
-        onChange={(event) => void choose(event.target.value as TitleLanguage)}
-        className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-1 text-slate-100"
-      >
-        {titleLanguages.map(([code, name]) => (
-          <option key={code} value={code}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <label className="flex items-center gap-2 font-semibold">
+        標題語言
+        <select
+          value={language}
+          onChange={(event) => void choose(event.target.value as TitleLanguage)}
+          className="rounded-lg border border-slate-600 bg-slate-950 px-2 py-1 font-normal"
+        >
+          {titleLanguages.map(([code, name]) => (
+            <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-slate-400">來源網站有這個語言的標題時會套用，否則使用原始標題。</p>
+    </div>
   );
 }
