@@ -13,7 +13,7 @@ public struct LedgerItem: Equatable, Sendable, Identifiable {
         }
     }
 
-    public enum Kind: String, Codable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
         case account, category, project, template, record, trade, stockAction, schedule
     }
 
