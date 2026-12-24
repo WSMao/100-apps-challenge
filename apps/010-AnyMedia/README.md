@@ -17,7 +17,7 @@
 
 ## 使用者指南 (User Guide)
 
-在 Finder 點兩下 `AnyMedia.command` 啟動，用完關掉它的視窗即可（首次使用請先完成[安裝](#安裝macos)）。
+從「應用程式」打開 AnyMedia（首次使用請先完成[安裝](#安裝macos)）。
 
 ### 下載整支影片
 1. 貼上影片網址，按「讀取影片」。
@@ -77,7 +77,15 @@ pnpm install
 
 #### 啟動
 
-在 Finder 點兩下 `AnyMedia.command`：自動準備、啟動並打開瀏覽器；關掉它的視窗就會停止。也可以用指令啟動：
+安裝成 Mac 應用程式（需要 macOS 14 以上與 Xcode 命令列工具），之後從「應用程式」或 Spotlight 打開 AnyMedia：
+
+```bash
+pnpm app
+```
+
+App 執行的是這個資料夾裡的程式，搬動資料夾後要再執行一次。關閉視窗時下載會繼續，結束 App（⌘Q）才會停止。
+
+也可以不安裝，用指令啟動：
 
 ```bash
 pnpm build && pnpm start    # 建置後開啟 http://127.0.0.1:4910

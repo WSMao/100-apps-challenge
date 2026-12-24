@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "app": "macos/build-app.sh",
     "start": "node server/main.ts",
     "typecheck": "tsc -b",
     "test": "vitest run && pnpm test:e2e",
