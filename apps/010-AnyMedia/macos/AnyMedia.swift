@@ -3,7 +3,7 @@ import WebKit
 
 /// The Mac app: starts the local service, shows its page in a window, and stops it on quitting.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
   private let service = Process()
   private var address: URL?
   private var errors = ""
@@ -78,6 +78,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
   func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }
 
+  /// Closing the window quits, unless downloads are left to finish; then the Dock icon brings it back.
+  func windowWillClose(_: Notification) {
+    Task {
+      if let address, await hasUnfinishedDownloads(address) { return }
+      NSApp.terminate(nil)
+    }
+  }
+
   func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
     guard !quitting, service.isRunning, let address else { return .terminateNow }
     Task {
@@ -134,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     window.title = "AnyMedia"
     window.appearance = NSAppearance(named: .darkAqua)
     window.isReleasedWhenClosed = false
+    window.delegate = self
     window.contentMinSize = NSSize(width: 420, height: 480)
     let content = window.contentView!
     page.frame = content.bounds
