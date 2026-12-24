@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delphin — Logo 精選三強（F3 / M5 / C1）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .squircle { border-radius: 22.5%; }
+    .icon-shadow-light {
+      box-shadow: 0 18px 36px -10px rgba(2, 132, 199, 0.34), 0 4px 12px -2px rgba(15, 23, 42, 0.12);
+    }
+    .icon-shadow-dark {
+      box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.09);
+    }
+    .dock-glass-light {
+      background: rgba(255, 255, 255, 0.68);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.78);
+      box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.18);
+    }
+    .dock-glass-dark {
+      background: rgba(19, 25, 36, 0.74);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg font-bold tracking-tight">Delphin Logo 精選三強（F3 / M5 / C1）</h1>
+            <span class="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 font-medium">Ocean Mist × Midnight Ray</span>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            精選保留的三款極簡流體幾何 Logo，可即時切換淺／暗雙主題、18px Menu Bar 與 macOS Dock / iOS 實景。
+          </p>
+        </div>
+
+        <div class="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <button onclick="setPalette('ocean')" id="pal-ocean" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">
+            🌊 Ocean Mist
+          </button>
+          <button onclick="setPalette('midnight')" id="pal-midnight" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">
+            🌌 Midnight Ray
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 overflow-x-auto pt-2 border-t border-slate-200 dark:border-slate-800">
+        <button onclick="setContext('cards')" data-ctx="cards" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">
+          1. 三強並排比較
+        </button>
+        <button onclick="setContext('dock')" data-ctx="dock" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">
+          2. macOS Dock 與 18px Menu Bar 實景
+        </button>
+        <button onclick="setContext('ios')" data-ctx="ios" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">
+          3. iOS 主畫面實景
+        </button>
+      </div>
+    </div>
+
+    <div id="view-cards" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
+
+    <div id="view-dock" class="hidden">
+      <div id="mac-stage" class="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden transition-all duration-300">
+        <div id="mac-menubar" class="px-4 py-2 flex items-center justify-between text-xs font-medium border-b">
+          <div class="flex items-center gap-4">
+            <span class="font-bold"></span>
+            <span class="font-semibold">Safari</span>
+            <span class="opacity-70 hidden sm:inline">檔案</span>
+            <span class="opacity-70 hidden sm:inline">編輯</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="text-[11px] opacity-75">18px Menu Bar →</span>
+            <div class="flex items-center gap-2 px-2 py-0.5 rounded-md" id="menubar-icons-strip"></div>
+            <span class="opacity-75 font-mono">18:26</span>
+          </div>
+        </div>
+        <div class="p-6 sm:p-10 flex flex-col items-center justify-between min-h-[340px] gap-8">
+          <div class="text-center space-y-1">
+            <div class="text-sm font-semibold">點擊下方任一款精選圖示（F3 / M5 / C1）即時比對</div>
+            <div class="text-xs opacity-75">同時對照右上角 18px 單色剪影與 Dock 大圖示</div>
+          </div>
+          <div id="mac-dock" class="px-4 py-3 rounded-3xl flex items-end gap-4 sm:gap-6"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="view-ios" class="hidden flex justify-center">
+      <div id="ios-phone" class="w-full max-w-[360px] rounded-[42px] p-5 border-4 transition-all duration-300 space-y-6">
+        <div class="flex items-center justify-between px-2 text-xs font-semibold">
+          <span>18:26</span>
+          <div class="w-24 h-6 rounded-full bg-black"></div>
+          <span>5G 100%</span>
+        </div>
+        <div id="ios-widget" class="rounded-3xl p-4 space-y-2 border">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div id="ios-widget-icon" class="w-6 h-6 squircle overflow-hidden"></div>
+              <span class="text-xs font-bold">Delphin 每日複習</span>
+            </div>
+            <span class="text-[11px] opacity-70 font-mono">3 張待複習</span>
+          </div>
+          <div class="text-lg font-bold tracking-tight pt-1">ubiquitous</div>
+          <div class="text-xs opacity-75">adj. 無所不在的；普遍存在的</div>
+        </div>
+        <div class="grid grid-cols-3 gap-4 pt-1" id="ios-grid"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    let currentPalette = 'ocean';
+    let currentContext = 'cards';
+    let selectedConcept = 'F3';
+
+    const concepts = [
+      {
+        id: 'F3',
+        name: 'F3 · Fluid Crest',
+        tagline: '單筆躍峰曲線',
+        desc: '一筆極致流暢的漸細上揚弧峰（兼有海豚躍水與記憶留存曲線意象），留白極大、配一顆懸浮光點。'
+      },
+      {
+        id: 'M5',
+        name: 'M5 · Memory Loop',
+        tagline: '單筆無限記憶環',
+        desc: '一筆成形的流體無限弧，呼應 FSRS 長期記憶循環與海豚躍尾，科技感俐落。'
+      },
+      {
+        id: 'C1',
+        name: 'C1 · Orbit Pulse',
+        tagline: '極簡負空間圓環',
+        desc: '圓環內嵌極簡負空間海豚躍影與光點，克制圓潤、Apple 原生感十足。'
+      }
+    ];
+
+    function buildSvg(id, palette, mode = 'app') {
+      const isDark = palette === 'midnight';
+      const isMono = mode === 'mono';
+      const uid = `g-${id}-${palette}-${Math.random().toString(36).slice(2, 6)}`;
+      const bg1 = isDark ? '#090E18' : '#0284C7';
+      const bg2 = isDark ? '#131D2E' : '#0F172A';
+      const c1 = isDark ? '#22D3EE' : '#7DD3FC';
+      const c2 = '#FFFFFF';
+      const fg = isDark ? '#F1F5F9' : '#FFFFFF';
+
+      if (isMono) {
+        if (id === 'F3') {
+          return `<svg viewBox="0 0 24 24" fill="none" class="w-[18px] h-[18px]">
+            <path d="M4 16.5 C6.5 9.5 10.5 6 14.2 6 C17.4 6 19.5 8.2 20 11.2 C17.6 10.4 15.1 11.4 13.2 13.8 C11.4 16.1 9.5 18 6.8 18 C5.5 18 4.6 17.4 4 16.5 Z" fill="currentColor"/>
+            <circle cx="17.8" cy="16.5" r="1.7" fill="currentColor"/>
+          </svg>`;
+        }
+        if (id === 'M5') {
+          return `<svg viewBox="0 0 24 24" fill="none" class="w-[18px] h-[18px]">
+            <path d="M4.5 14.5 C4.5 10 8 8 11.5 11.5 C15 15 19.5 13.5 19.5 9.5 C19.5 6.8 17 5.5 14.8 7.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="18.2" cy="16.2" r="1.6" fill="currentColor"/>
+          </svg>`;
+        }
+        return `<svg viewBox="0 0 24 24" fill="none" class="w-[18px] h-[18px]">
+          <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.9"/>
+          <path d="M7.2 14.8C8.2 10.6 11.6 8.2 15.6 8.6C16.8 8.7 17.8 9.4 18.2 10.3C16.9 10.2 15.6 10.7 14.7 11.6C13.5 12.8 13 14.4 11.8 15.6C10.9 16.5 9.6 16.8 8.5 16.3C9.4 15.4 9.5 14.4 8.9 13.8C8.3 14.2 7.7 14.6 7.2 14.8Z" fill="currentColor"/>
+        </svg>`;
+      }
+
+      const bgDefs = `
+        <linearGradient id="${uid}-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${bg1}"/>
+          <stop offset="100%" stop-color="${bg2}"/>
+        </linearGradient>
+        <linearGradient id="${uid}-ac" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stop-color="${c1}"/>
+          <stop offset="100%" stop-color="${c2}"/>
+        </linearGradient>
+      `;
+
+      if (id === 'F3') {
+        return `<svg viewBox="0 0 120 120" class="w-full h-full">
+          <defs>${bgDefs}</defs>
+          <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+          <circle cx="86" cy="34" r="34" fill="${c1}" opacity="${isDark ? '0.11' : '0.13'}"/>
+          <path d="M 20 82 C 32 47 52 29 72 29 C 88 29 99 40 101 55 C 89 51 76 56 66 68 C 57 79 47 89 34 89 C 27 89 23 86 20 82 Z"
+                fill="url(#${uid}-ac)"/>
+          <circle cx="88" cy="82" r="7.5" fill="${c1}"/>
+        </svg>`;
+      }
+
+      if (id === 'M5') {
+        return `<svg viewBox="0 0 120 120" class="w-full h-full">
+          <defs>${bgDefs}</defs>
+          <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+          <path d="M 24 74 C 24 44 46 34 62 56 C 78 78 96 68 96 44 C 96 29 82 24 71 34"
+                fill="none" stroke="url(#${uid}-ac)" stroke-width="10" stroke-linecap="round"/>
+          <path d="M 24 74 C 24 89 38 94 49 84"
+                fill="none" stroke="${c1}" stroke-width="10" stroke-linecap="round" opacity="0.5"/>
+          <circle cx="88" cy="82" r="6" fill="${c1}"/>
+        </svg>`;
+      }
+
+      return `<svg viewBox="0 0 120 120" class="w-full h-full">
+        <defs>${bgDefs}</defs>
+        <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+        <circle cx="60" cy="60" r="41" fill="none" stroke="url(#${uid}-ac)" stroke-width="6.5" opacity="0.92"/>
+        <path d="M35 73 C40.5 51.5 58 39 78 41.5 C84 42.3 88.8 45.5 91 50 C84.2 49.4 77.6 51.8 73 56.5 C66.8 62.8 63.8 70.8 57.8 76.8 C52.8 81.8 45.8 82.8 40.5 80.5 C45.2 75.8 46.2 70.4 43.2 67.6 C40 70 37.2 72 35 73 Z"
+              fill="${fg}"/>
+        <circle cx="85" cy="77" r="4" fill="${c1}"/>
+      </svg>`;
+    }
+
+    function setPalette(p) {
+      currentPalette = p;
+      const isDark = p === 'midnight';
+      document.getElementById('pal-ocean').style.background = !isDark ? '#0284c7' : 'transparent';
+      document.getElementById('pal-ocean').style.color = !isDark ? '#ffffff' : '#64748b';
+      document.getElementById('pal-midnight').style.background = isDark ? '#22d3ee' : 'transparent';
+      document.getElementById('pal-midnight').style.color = isDark ? '#04131a' : '#64748b';
+      renderAll();
+    }
+
+    function setContext(c) {
+      currentContext = c;
+      ['cards', 'dock', 'ios'].forEach(v => {
+        document.getElementById('view-' + v).classList.toggle('hidden', v !== c);
+      });
+      document.querySelectorAll('[data-ctx]').forEach(btn => {
+        const active = btn.dataset.ctx === c;
+        btn.style.background = active ? '#0284c7' : 'transparent';
+        btn.style.color = active ? '#ffffff' : '#64748b';
+      });
+      renderAll();
+    }
+
+    function selectConcept(id) {
+      selectedConcept = id;
+      renderAll();
+    }
+
+    function renderAll() {
+      const isDark = currentPalette === 'midnight';
+      const stageBg = isDark ? '#0B0F17' : '#EEF6FF';
+      const cardBg = isDark ? '#131924' : '#FFFFFF';
+      const elevBg = isDark ? '#1A2232' : '#F8FBFF';
+      const border = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(14,116,144,0.14)';
+      const fg = isDark ? '#F1F5F9' : '#0F172A';
+      const muted = isDark ? '#94A3B8' : '#475569';
+      const accent = isDark ? '#22D3EE' : '#0284C7';
+      const iconShadow = isDark ? 'icon-shadow-dark' : 'icon-shadow-light';
+
+      document.getElementById('view-cards').innerHTML = concepts.map(c => {
+        const isSelected = selectedConcept === c.id;
+        return `
+          <div onclick="selectConcept('${c.id}')" class="rounded-2xl p-5 space-y-4 cursor-pointer transition-all"
+               style="background:${cardBg}; border: 2px solid ${isSelected ? accent : border}; color:${fg};">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-sm font-bold">${c.name}</div>
+                <div class="text-xs mt-0.5" style="color:${muted};">${c.tagline}</div>
+              </div>
+              <span class="text-[11px] px-2.5 py-0.5 rounded-full font-semibold shrink-0"
+                    style="background:${isSelected ? accent : elevBg}; color:${isSelected ? (isDark ? '#04131A' : '#FFFFFF') : muted};">
+                ${isSelected ? '✓ 已選取' : '點選'}
+              </span>
+            </div>
+
+            <div class="rounded-xl p-5 flex items-center justify-around gap-3" style="background:${stageBg}; border: 1px solid ${border};">
+              <div class="flex flex-col items-center gap-1.5">
+                <div class="w-24 h-24 squircle overflow-hidden ${iconShadow}">${buildSvg(c.id, currentPalette)}</div>
+                <span class="text-[11px] font-mono" style="color:${muted};">App Icon</span>
+              </div>
+              <div class="flex flex-col items-center gap-3">
+                <div class="w-11 h-11 squircle overflow-hidden ${iconShadow}">${buildSvg(c.id, currentPalette)}</div>
+                <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg" style="background:${cardBg}; border:1px solid ${border}; color:${fg};">
+                  ${buildSvg(c.id, currentPalette, 'mono')}
+                  <span class="text-[11px] font-mono" style="color:${muted};">18px</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-xl px-4 py-3 flex items-center justify-between" style="background:${elevBg}; border: 1px solid ${border};">
+              <div class="flex items-center gap-2.5">
+                <div class="w-7 h-7 squircle overflow-hidden">${buildSvg(c.id, currentPalette)}</div>
+                <span class="text-base font-bold tracking-tight">Delphin</span>
+              </div>
+              <span class="text-[11px] font-mono" style="color:${muted};">${c.id}</span>
+            </div>
+
+            <p class="text-xs leading-relaxed" style="color:${muted};">${c.desc}</p>
+          </div>
+        `;
+      }).join('');
+
+      const macStage = document.getElementById('mac-stage');
+      macStage.style.background = isDark
+        ? 'radial-gradient(circle at 25% 20%, #172554 0%, #0b0f17 60%, #05080f 100%)'
+        : 'linear-gradient(135deg, #dbeafe 0%, #eff6ff 50%, #cffafe 100%)';
+      macStage.style.color = fg;
+
+      const menubar = document.getElementById('mac-menubar');
+      menubar.style.background = isDark ? 'rgba(14,19,28,0.82)' : 'rgba(255,255,255,0.78)';
+      menubar.style.borderColor = border;
+
+      document.getElementById('menubar-icons-strip').innerHTML = concepts.map(c => `
+        <button onclick="selectConcept('${c.id}')" title="${c.name}"
+          class="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer transition-all"
+          style="background:${selectedConcept === c.id ? (isDark ? 'rgba(34,211,238,0.22)' : 'rgba(2,132,199,0.16)') : 'transparent'}; color:${fg};">
+          ${buildSvg(c.id, currentPalette, 'mono')}
+          <span class="text-[10px] font-mono opacity-80">${c.id}</span>
+        </button>
+      `).join('');
+
+      const dock = document.getElementById('mac-dock');
+      dock.className = `px-5 py-3 rounded-3xl flex items-end gap-4 sm:gap-6 ${isDark ? 'dock-glass-dark' : 'dock-glass-light'}`;
+      dock.innerHTML = concepts.map(c => {
+        const active = selectedConcept === c.id;
+        return `
+          <button onclick="selectConcept('${c.id}')" class="flex flex-col items-center gap-1.5 cursor-pointer transition-transform ${active ? '-translate-y-1.5 scale-105' : 'hover:-translate-y-1'}">
+            <div class="w-14 h-14 squircle overflow-hidden ${iconShadow}" style="outline: ${active ? `2px solid ${accent}` : 'none'}; outline-offset: 2px;">
+              ${buildSvg(c.id, currentPalette)}
+            </div>
+            <span class="text-[11px] font-semibold">${c.id}</span>
+            <span class="w-1.5 h-1.5 rounded-full" style="background:${active ? accent : 'transparent'};"></span>
+          </button>
+        `;
+      }).join('');
+
+      const phone = document.getElementById('ios-phone');
+      phone.style.background = isDark
+        ? 'linear-gradient(160deg, #0f172a 0%, #1e293b 50%, #090e18 100%)'
+        : 'linear-gradient(160deg, #dbeafe 0%, #f0f9ff 50%, #e0f2fe 100%)';
+      phone.style.borderColor = isDark ? '#334155' : '#cbd5e1';
+      phone.style.color = fg;
+
+      const widget = document.getElementById('ios-widget');
+      widget.style.background = cardBg;
+      widget.style.borderColor = border;
+      document.getElementById('ios-widget-icon').innerHTML = buildSvg(selectedConcept, currentPalette);
+
+      document.getElementById('ios-grid').innerHTML = concepts.map(c => `
+        <button onclick="selectConcept('${c.id}')" class="flex flex-col items-center gap-1.5 cursor-pointer">
+          <div class="w-14 h-14 squircle overflow-hidden ${iconShadow}" style="outline:${selectedConcept === c.id ? `2px solid ${accent}` : 'none'}; outline-offset:2px;">
+            ${buildSvg(c.id, currentPalette)}
+          </div>
+          <span class="text-[11px] font-medium truncate">${c.id}</span>
+        </button>
+      `).join('');
+    }
+
+    setPalette('ocean');
+    setContext('cards');
+  </script>
+</body>
+</html>

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delphin — 全場景 Logo 實景模擬（F3 / M5 / C1）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .squircle { border-radius: 22.5%; }
+    .sh-light { box-shadow: 0 14px 30px -8px rgba(2,132,199,0.28), 0 3px 10px -2px rgba(15,23,42,0.1); }
+    .sh-dark  { box-shadow: 0 16px 36px -8px rgba(0,0,0,0.72), 0 0 0 1px rgba(255,255,255,0.08); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Sticky Control Bar -->
+    <div class="sticky top-2 z-30 bg-[var(--card)]/95 backdrop-blur border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 shadow-lg space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+        <span class="text-xs font-bold">Delphin 全場景 Logo 實景模擬（F3 / M5 / C1 完整保留檔）</span>
+        <span class="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold">✓ 最終選定：C1 · Orbit Pulse</span>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- Logo Switcher -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-xs font-semibold text-[var(--muted-foreground)] mr-1">切換 Logo：</span>
+          <button onclick="setLogo('F3')" data-logo="F3" class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-all">
+            <span class="w-5 h-5 squircle overflow-hidden inline-block" id="btn-ic-F3"></span>
+            F3 · Fluid Crest
+          </button>
+          <button onclick="setLogo('M5')" data-logo="M5" class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-all">
+            <span class="w-5 h-5 squircle overflow-hidden inline-block" id="btn-ic-M5"></span>
+            M5 · Memory Loop
+          </button>
+          <button onclick="setLogo('C1')" data-logo="C1" class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-all">
+            <span class="w-5 h-5 squircle overflow-hidden inline-block" id="btn-ic-C1"></span>
+            C1 · Orbit Pulse
+          </button>
+        </div>
+
+        <!-- Theme Switcher -->
+        <div class="flex items-center gap-1 p-1 rounded-xl bg-[var(--secondary)] border border-[var(--border)]">
+          <button onclick="setPalette('ocean')" id="pal-ocean" class="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer">🌊 Ocean Mist</button>
+          <button onclick="setPalette('midnight')" id="pal-midnight" class="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer">🌌 Midnight Ray</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8 Real-World Placements Grid -->
+    <div id="grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+  </div>
+
+  <script>
+    let currentLogo = 'C1';
+    let currentPalette = 'ocean';
+
+    function svgLogo(id, palette, mode = 'app', sizeClass = 'w-full h-full') {
+      const isDark = palette === 'midnight';
+      const uid = `l-${id}-${palette}-${Math.random().toString(36).slice(2, 6)}`;
+      const bg1 = isDark ? '#090E18' : '#0284C7';
+      const bg2 = isDark ? '#131D2E' : '#0F172A';
+      const c1 = isDark ? '#22D3EE' : '#7DD3FC';
+      const c2 = '#FFFFFF';
+      const fg = isDark ? '#F1F5F9' : '#FFFFFF';
+
+      if (mode === 'mono') {
+        if (id === 'F3') {
+          return `<svg viewBox="0 0 24 24" fill="none" class="${sizeClass}">
+            <path d="M4 16.5 C6.5 9.5 10.5 6 14.2 6 C17.4 6 19.5 8.2 20 11.2 C17.6 10.4 15.1 11.4 13.2 13.8 C11.4 16.1 9.5 18 6.8 18 C5.5 18 4.6 17.4 4 16.5 Z" fill="currentColor"/>
+            <circle cx="17.8" cy="16.5" r="1.7" fill="currentColor"/>
+          </svg>`;
+        }
+        if (id === 'M5') {
+          return `<svg viewBox="0 0 24 24" fill="none" class="${sizeClass}">
+            <path d="M4.5 14.5 C4.5 10 8 8 11.5 11.5 C15 15 19.5 13.5 19.5 9.5 C19.5 6.8 17 5.5 14.8 7.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="18.2" cy="16.2" r="1.6" fill="currentColor"/>
+          </svg>`;
+        }
+        return `<svg viewBox="0 0 24 24" fill="none" class="${sizeClass}">
+          <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.9"/>
+          <path d="M7.2 14.8C8.2 10.6 11.6 8.2 15.6 8.6C16.8 8.7 17.8 9.4 18.2 10.3C16.9 10.2 15.6 10.7 14.7 11.6C13.5 12.8 13 14.4 11.8 15.6C10.9 16.5 9.6 16.8 8.5 16.3C9.4 15.4 9.5 14.4 8.9 13.8C8.3 14.2 7.7 14.6 7.2 14.8Z" fill="currentColor"/>
+        </svg>`;
+      }
+
+      const defs = `
+        <linearGradient id="${uid}-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${bg1}"/>
+          <stop offset="100%" stop-color="${bg2}"/>
+        </linearGradient>
+        <linearGradient id="${uid}-ac" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stop-color="${c1}"/>
+          <stop offset="100%" stop-color="${c2}"/>
+        </linearGradient>
+      `;
+
+      if (id === 'F3') {
+        return `<svg viewBox="0 0 120 120" class="${sizeClass}">
+          <defs>${defs}</defs>
+          <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+          <circle cx="86" cy="34" r="34" fill="${c1}" opacity="${isDark ? '0.11' : '0.13'}"/>
+          <path d="M 20 82 C 32 47 52 29 72 29 C 88 29 99 40 101 55 C 89 51 76 56 66 68 C 57 79 47 89 34 89 C 27 89 23 86 20 82 Z" fill="url(#${uid}-ac)"/>
+          <circle cx="88" cy="82" r="7.5" fill="${c1}"/>
+        </svg>`;
+      }
+      if (id === 'M5') {
+        return `<svg viewBox="0 0 120 120" class="${sizeClass}">
+          <defs>${defs}</defs>
+          <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+          <path d="M 24 74 C 24 44 46 34 62 56 C 78 78 96 68 96 44 C 96 29 82 24 71 34" fill="none" stroke="url(#${uid}-ac)" stroke-width="10" stroke-linecap="round"/>
+          <path d="M 24 74 C 24 89 38 94 49 84" fill="none" stroke="${c1}" stroke-width="10" stroke-linecap="round" opacity="0.5"/>
+          <circle cx="88" cy="82" r="6" fill="${c1}"/>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 120 120" class="${sizeClass}">
+        <defs>${defs}</defs>
+        <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+        <circle cx="60" cy="60" r="41" fill="none" stroke="url(#${uid}-ac)" stroke-width="6.5" opacity="0.92"/>
+        <path d="M35 73 C40.5 51.5 58 39 78 41.5 C84 42.3 88.8 45.5 91 50 C84.2 49.4 77.6 51.8 73 56.5 C66.8 62.8 63.8 70.8 57.8 76.8 C52.8 81.8 45.8 82.8 40.5 80.5 C45.2 75.8 46.2 70.4 43.2 67.6 C40 70 37.2 72 35 73 Z" fill="${fg}"/>
+        <circle cx="85" cy="77" r="4" fill="${c1}"/>
+      </svg>`;
+    }
+
+    function setLogo(id) {
+      currentLogo = id;
+      render();
+    }
+    function setPalette(p) {
+      currentPalette = p;
+      render();
+    }
+
+    function render() {
+      const isDark = currentPalette === 'midnight';
+      const L = currentLogo;
+      const sh = isDark ? 'sh-dark' : 'sh-light';
+      const bg = isDark ? '#0B0F17' : '#EEF6FF';
+      const card = isDark ? '#131924' : '#FFFFFF';
+      const elev = isDark ? '#1A2232' : '#F8FBFF';
+      const side = isDark ? '#0E131C' : '#F0F6FC';
+      const border = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(14,116,144,0.15)';
+      const fg = isDark ? '#F1F5F9' : '#0F172A';
+      const muted = isDark ? '#94A3B8' : '#475569';
+      const accent = isDark ? '#22D3EE' : '#0284C7';
+      const accentSoft = isDark ? 'rgba(34,211,238,0.14)' : 'rgba(2,132,199,0.12)';
+      const accentFg = isDark ? '#04131A' : '#FFFFFF';
+
+      // Update top buttons
+      ['F3', 'M5', 'C1'].forEach(id => {
+        document.getElementById('btn-ic-' + id).innerHTML = svgLogo(id, currentPalette);
+        const btn = document.querySelector(`[data-logo="${id}"]`);
+        const active = id === currentLogo;
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--border)';
+        btn.style.background = active ? 'var(--secondary)' : 'transparent';
+        btn.style.color = 'var(--foreground)';
+      });
+      document.getElementById('pal-ocean').style.background = !isDark ? 'var(--primary)' : 'transparent';
+      document.getElementById('pal-ocean').style.color = !isDark ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      document.getElementById('pal-midnight').style.background = isDark ? 'var(--primary)' : 'transparent';
+      document.getElementById('pal-midnight').style.color = isDark ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+
+      document.getElementById('grid').innerHTML = `
+        <!-- 1. macOS Menu Bar + Popover -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${bg}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>1. macOS 選單列（18px 單色）＋ 下拉選單</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <!-- Menu Bar strip -->
+          <div class="px-4 py-1.5 flex items-center justify-between text-[11px] border-b" style="background:${isDark ? 'rgba(14,19,28,0.9)' : 'rgba(255,255,255,0.88)'}; border-color:${border};">
+            <span class="opacity-70"> &nbsp; Safari &nbsp; 檔案</span>
+            <div class="flex items-center gap-2.5">
+              <span class="px-1.5 py-0.5 rounded" style="background:${accentSoft}; color:${accent};">${svgLogo(L, currentPalette, 'mono', 'w-4 h-4')}</span>
+              <span class="opacity-70 font-mono">Wi-Fi &nbsp; 18:27</span>
+            </div>
+          </div>
+          <!-- Dropdown popover -->
+          <div class="p-4 flex justify-end">
+            <div class="w-64 rounded-2xl p-3.5 space-y-2.5 ${sh}" style="background:${card}; border:1px solid ${border};">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-6 h-6 squircle overflow-hidden">${svgLogo(L, currentPalette)}</div>
+                  <span class="text-xs font-bold">Delphin</span>
+                </div>
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-medium" style="background:${accentSoft}; color:${accent};">常駐中</span>
+              </div>
+              <div class="px-2.5 py-1.5 rounded-lg text-[11px]" style="background:${elev}; border:1px solid ${border}; color:${muted};">輸入英文單字快速查詢…</div>
+              <div class="space-y-1 text-xs pt-1">
+                <div class="px-2 py-1 rounded-lg flex justify-between" style="background:${elev};"><span>📷 區域截圖 OCR</span><span class="font-mono opacity-60">⌥⇧O</span></div>
+                <div class="px-2 py-1 rounded-lg flex justify-between" style="color:${muted};"><span>⚡ 開啟主視窗（3 待複習）</span><span>⌘0</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. macOS Dock -->
+        <div class="rounded-2xl overflow-hidden border flex flex-col justify-between" style="background:${isDark ? 'radial-gradient(circle at 30% 20%, #172554, #090e18)' : 'linear-gradient(135deg,#dbeafe,#eff6ff,#cffafe)'}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>2. macOS Dock 並排實景（64px App Icon）</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-6 flex flex-col items-center justify-center gap-4 flex-1">
+            <div class="px-4 py-3 rounded-3xl flex items-end gap-3.5" style="background:${isDark ? 'rgba(19,25,36,0.78)' : 'rgba(255,255,255,0.72)'}; border:1px solid ${border};">
+              <div class="w-12 h-12 squircle bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center text-white text-xl">🧭</div>
+              <div class="w-12 h-12 squircle bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white text-xl">📝</div>
+              <div class="flex flex-col items-center gap-1 -translate-y-1">
+                <div class="w-14 h-14 squircle overflow-hidden ${sh}">${svgLogo(L, currentPalette)}</div>
+                <span class="w-1.5 h-1.5 rounded-full" style="background:${accent};"></span>
+              </div>
+              <div class="w-12 h-12 squircle bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-xl">⌘</div>
+            </div>
+            <span class="text-[11px]" style="color:${muted};">Delphin 在系統 Dock 中與 Safari / 備忘錄 / Xcode 並排</span>
+          </div>
+        </div>
+
+        <!-- 3. Main Window Sidebar Brand Header -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${bg}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>3. macOS 主視窗側邊欄（Sidebar Header）</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-4">
+            <div class="rounded-2xl overflow-hidden grid grid-cols-12 border ${sh}" style="background:${card}; border-color:${border};">
+              <div class="col-span-5 p-3.5 space-y-3 border-r" style="background:${side}; border-color:${border};">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 squircle overflow-hidden shrink-0">${svgLogo(L, currentPalette)}</div>
+                  <div>
+                    <div class="text-sm font-bold leading-none">Delphin</div>
+                    <div class="text-[10px] mt-1" style="color:${muted};">iCloud 同步中 ✓</div>
+                  </div>
+                </div>
+                <div class="space-y-1 text-[11px]">
+                  <div class="px-2.5 py-1.5 rounded-lg font-semibold flex justify-between" style="background:${accentSoft}; color:${accent};"><span>⚡ FSRS 複習</span><span>3</span></div>
+                  <div class="px-2.5 py-1.5 rounded-lg" style="color:${muted};">📚 自建詞庫</div>
+                  <div class="px-2.5 py-1.5 rounded-lg" style="color:${muted};">🗂️ 生字本</div>
+                </div>
+              </div>
+              <div class="col-span-7 p-4 flex flex-col justify-center items-center text-center space-y-1.5">
+                <div class="text-lg font-bold">ubiquitous</div>
+                <div class="text-[11px] font-mono" style="color:${muted};">KK [juˋbɪkwətəs]</div>
+                <div class="text-[11px] pt-1 px-3 py-1 rounded-lg font-semibold" style="background:${accent}; color:${accentFg};">顯示答案</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Floating Lookup Popup -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${bg}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>4. 浮動查詞彈卡（低調品牌識別）</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-4 flex justify-center">
+            <div class="w-full max-w-[330px] rounded-2xl overflow-hidden border ${sh}" style="background:${card}; border-color:${border};">
+              <div class="px-4 py-3 flex items-start justify-between border-b" style="border-color:${border};">
+                <div>
+                  <div class="text-base font-bold">config</div>
+                  <div class="text-[11px] font-mono" style="color:${muted};">KK [kənˋfɪg]</div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs" style="background:${accentSoft}; color:${accent};">🔈</span>
+                  <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs" style="background:${elev}; color:${muted};">✕</span>
+                </div>
+              </div>
+              <div class="px-4 py-3 text-xs leading-relaxed">
+                <span class="px-1.5 py-0.5 rounded font-semibold mr-1.5" style="background:${accentSoft}; color:${accent};">n.</span>
+                組態；配置；設定（configuration 的縮寫）
+              </div>
+              <div class="px-4 py-2.5 flex items-center justify-between border-t" style="background:${elev}; border-color:${border};">
+                <div class="flex items-center gap-1.5 text-[11px]" style="color:${muted};">
+                  <span class="w-4 h-4 squircle overflow-hidden inline-block">${svgLogo(L, currentPalette)}</span>
+                  <span>Delphin</span>
+                </div>
+                <span class="px-3 py-1 rounded-lg text-[11px] font-semibold" style="background:${accent}; color:${accentFg};">＋ 加入生字卡</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Onboarding / About Delphin -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${bg}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>5. 關於 Delphin / 首次權限引導視窗</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-4 flex justify-center">
+            <div class="w-full max-w-[320px] rounded-2xl p-5 text-center space-y-2.5 border ${sh}" style="background:${card}; border-color:${border};">
+              <div class="w-16 h-16 squircle overflow-hidden mx-auto ${sh}">${svgLogo(L, currentPalette)}</div>
+              <div class="text-base font-bold">歡迎使用 Delphin</div>
+              <div class="text-[11px] leading-relaxed" style="color:${muted};">開啟 macOS「輔助使用」權限，即可按住 Option 懸停任意英文單字毫秒查詞。</div>
+              <div class="pt-1">
+                <span class="inline-block px-4 py-1.5 rounded-xl text-xs font-semibold" style="background:${accent}; color:${accentFg};">前往開啟輔助使用權限</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. iOS Home Screen & Widget -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${isDark ? 'linear-gradient(160deg,#0f172a,#1e293b)' : 'linear-gradient(160deg,#dbeafe,#f0f9ff)'}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>6. iOS 主畫面 App Icon ＋ 桌面 Widget</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-4 flex items-center justify-center gap-4 flex-wrap">
+            <div class="flex flex-col items-center gap-1.5">
+              <div class="w-16 h-16 squircle overflow-hidden ${sh}">${svgLogo(L, currentPalette)}</div>
+              <span class="text-[11px] font-semibold">Delphin</span>
+            </div>
+            <div class="w-52 rounded-3xl p-3.5 border space-y-1.5 ${sh}" style="background:${card}; border-color:${border};">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                  <div class="w-5 h-5 squircle overflow-hidden">${svgLogo(L, currentPalette)}</div>
+                  <span class="text-[11px] font-bold">Delphin</span>
+                </div>
+                <span class="text-[10px] font-mono" style="color:${accent};">3 待複習</span>
+              </div>
+              <div class="text-sm font-bold pt-0.5">resilient</div>
+              <div class="text-[11px]" style="color:${muted};">adj. 有彈性的；具容錯能力的</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. iOS Share Sheet -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${bg}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>7. iOS Safari Share Sheet 分享選單列</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-4 flex justify-center">
+            <div class="w-full max-w-[330px] rounded-2xl p-3.5 space-y-3 border ${sh}" style="background:${card}; border-color:${border};">
+              <div class="text-[11px] pb-2 border-b truncate" style="border-color:${border}; color:${muted};">選取文字："ubiquitous across devices"</div>
+              <div class="flex items-center gap-4">
+                <div class="flex flex-col items-center gap-1 opacity-60">
+                  <div class="w-11 h-11 squircle bg-emerald-500 flex items-center justify-center text-white text-lg">💬</div>
+                  <span class="text-[10px]">訊息</span>
+                </div>
+                <div class="flex flex-col items-center gap-1">
+                  <div class="w-11 h-11 squircle overflow-hidden ${sh}">${svgLogo(L, currentPalette)}</div>
+                  <span class="text-[10px] font-bold" style="color:${accent};">Delphin 查詞</span>
+                </div>
+                <div class="flex flex-col items-center gap-1 opacity-60">
+                  <div class="w-11 h-11 squircle bg-amber-400 flex items-center justify-center text-white text-lg">🗒️</div>
+                  <span class="text-[10px]">備忘錄</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 8. 100 Apps Challenge Showcase Cover Card -->
+        <div class="rounded-2xl overflow-hidden border" style="background:${bg}; border-color:${border}; color:${fg};">
+          <div class="px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between" style="background:${card}; border-color:${border};">
+            <span>8. 100 Apps Challenge Showcase 封面（cover.png）</span>
+            <span class="font-mono opacity-60">${L}</span>
+          </div>
+          <div class="p-4">
+            <div class="rounded-2xl p-5 flex items-center justify-between gap-4 overflow-hidden relative border ${sh}"
+                 style="background:${isDark ? 'linear-gradient(135deg,#090e18 0%,#132038 60%,#0b2b3c 100%)' : 'linear-gradient(135deg,#0284c7 0%,#0369a1 55%,#0f172a 100%)'}; border-color:${border}; color:#ffffff;">
+              <div class="space-y-1.5 z-10">
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/15">APP #006 · macOS / iOS</span>
+                <div class="text-xl font-bold tracking-tight">Delphin</div>
+                <div class="text-xs text-sky-100/90 max-w-[200px] leading-relaxed">無干擾英文語境查詞、本地 OCR 與 FSRS 記憶系統</div>
+              </div>
+              <div class="w-20 h-20 squircle overflow-hidden shrink-0 shadow-2xl border border-white/20">${svgLogo(L, currentPalette)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
