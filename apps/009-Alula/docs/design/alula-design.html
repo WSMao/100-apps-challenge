@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>alula 設計稿</title>
+<style>
+  :root { --ink:#1b242c; --alu:#c9ced4; --paper:#eef0f2; --white:#fff; --blue:#1457c8; --muted:#56626d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.7 system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:28px; margin:0; } h2 { font-size:19px; margin:40px 0 12px; } p { margin:4px 0 12px; max-width:40em; color:var(--muted); }
+  .stage { background:var(--white); border-radius:6px; padding:32px 20px; min-height:300px; display:flex; align-items:center; justify-content:center; }
+  .stage svg { max-width:100%; height:auto; overflow:visible; }
+  .controls { display:flex; flex-wrap:wrap; gap:14px 28px; padding:14px 0; align-items:center; }
+  label { display:flex; gap:8px; align-items:center; }
+  button { font:inherit; color:inherit; background:var(--white); border:1px solid var(--alu); border-radius:5px; padding:4px 12px; cursor:pointer; }
+  button[aria-pressed=true] { border-color:var(--blue); box-shadow:inset 0 0 0 1px var(--blue); }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  .swatch i { display:inline-block; width:14px; height:14px; border-radius:3px; vertical-align:-2px; margin-right:6px; }
+  .row { display:flex; flex-wrap:wrap; gap:16px; align-items:stretch; }
+  .tile { background:var(--white); border-radius:6px; padding:20px; display:flex; flex-direction:column; justify-content:space-between; align-items:center; gap:10px; flex:1 1 200px; }
+  .tile.dark { background:var(--ink); color:var(--white); }
+  .tile small { color:var(--muted); } .tile.dark small { color:var(--alu); }
+  .bar { background:#f7f8f9; border:1px solid var(--alu); border-radius:6px; padding:8px 12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .bar span { background:var(--white); border:1px solid var(--alu); border-radius:5px; padding:0 10px; font-size:13px; }
+  input[type=number] { font:inherit; width:4.5em; padding:2px 6px; border:1px solid var(--alu); border-radius:5px; }
+  #now { font-variant-numeric:tabular-nums; }
+  #records { list-style:none; padding:0; margin:0; display:grid; gap:8px; }
+  #records li { background:var(--white); border-radius:6px; padding:8px 12px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  #records .thumb { width:150px; display:flex; justify-content:center; } #records .text { flex:1; min-width:200px; font-variant-numeric:tabular-nums; }
+  table { border-collapse:collapse; background:var(--white); width:100%; } td { padding:8px 12px; border-bottom:1px solid var(--paper); font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>alula 設計稿</h1>
+  <p>alula 是鳥翅膀前緣的小翼羽。標誌是一段五格相連的鋁擠型，每格原本中心孔的位置換成一個字母。拉動「擠出長度」，它就變回一根型材。</p>
+
+  <div class="stage" id="stage"></div>
+  <div class="controls">
+    <span id="kinds" role="group" aria-label="版本"><button data-k="logo">橫式</button> <button data-k="icon">小圖示</button></span>
+    <label>擠出長度 <input type="range" id="depth" min="0" max="90" value="35"><input type="number" id="depthNum" min="0" max="90" value="35" aria-label="擠出長度數值"></label>
+    <label><input type="checkbox" id="guides"> 顯示構造線</label>
+    <span id="colors" role="group" aria-label="顏色"></span>
+    <button id="svg">下載 SVG</button>
+    <button id="png">下載 PNG</button>
+  </div>
+
+  <div class="controls"><output id="now"></output><button id="keep">記下這組</button><button id="copy">複製文字</button></div>
+  <ul id="records"></ul>
+
+  <h2>使用版本</h2>
+  <div class="row" id="variants"></div>
+
+  <h2>尺寸測試</h2>
+  <p>拉到看不清楚的高度，就改用單格小圖示。建議橫式標誌最小高度 40 px。</p>
+  <label>高度 <input type="range" id="size" min="16" max="120" value="44"> <output id="sizeOut"></output></label>
+  <div class="tile" id="sized" style="margin-top:10px; min-height:160px; justify-content:center"></div>
+
+  <h2>放在介面上</h2>
+  <div class="bar"><div id="header"></div><span>新增</span><span>開啟／匯入 .scene</span><span>存檔</span><span>匯出 .scene</span></div>
+
+  <h2>顏色與構造</h2>
+  <table id="spec"></table>
+</main>
+<script>
+// 幾何與 scripts/logo.py 相同
+const M = 80, H = 120, SCALE = 1.22
+const SLOT = [[-10,0],[-10,6],[-18,6],[-18,9],[-9,17],[9,17],[18,9],[18,6],[10,6],[10,0]]
+const COLORS = [['墨黑','#1b242c'],['藍','#1457c8'],['陽極黑','#000000'],['鋁灰','#8e98a3']]
+let color = COLORS[0][1], kind = 'logo'
+const STORE = 'alula-design:records'
+let records = []
+try { records = JSON.parse(localStorage.getItem(STORE)) || [] } catch {}
+
+// 小圖示的槽口：橫式槽口放大約 1.35 倍
+const ICON_SLOT = [[-13,0],[-13,8],[-24,8],[-24,12],[-12,23],[12,23],[24,12],[24,8],[13,8],[13,0]]
+function section(n, E, slot = SLOT) {
+  const w = n*M + 2*E, p = [[0,0]]
+  for (let i=0;i<n;i++) for (const [u,v] of slot) p.push([E+i*M+M/2+u, v])
+  p.push([w,0]); for (const [u,v] of slot) p.push([w-v, H/2+u]); p.push([w,H])
+  for (let i=n-1;i>=0;i--) for (const [u,v] of slot) p.push([E+i*M+M/2-u, H-v])
+  p.push([0,H]); for (const [u,v] of slot) p.push([v, H/2-u])
+  return 'M' + p.map(q => q.join(' ')).join(' L') + ' Z'
+}
+function letter(c, x) {
+  if (c==='a') return `M${x+16} 68 A17 17 0 1 0 ${x-18} 68 A17 17 0 1 0 ${x+16} 68 M${x+16} 50 V86`
+  if (c==='u') return `M${x-16} 50 V69 A16 16 0 0 0 ${x+16} 69 M${x+16} 50 V86`
+  return `M${x-4} 33 V76 Q${x-4} 86 ${x+7} 85`
+}
+function logo({word='alula', fill=color, ink='#ffffff', depth=0, guides=false, height} = {}) {
+  const n = word.length, icon = n === 1, E = icon ? 20 : 22, w = n*M + 2*E, d = section(n, E, icon ? ICON_SLOT : SLOT)
+  const dx = depth, dy = depth * .6, pad = guides ? 26 : 3
+  const body = (off, f) => `<path transform="translate(${off*.01*dx} ${-off*.01*dy})" d="${d}" fill="${f}" stroke="${f}" stroke-width="6" stroke-linejoin="round"/>`
+  let side = ''
+  if (depth) { for (let i=100;i>0;i-=2) side += body(i, '#9aa3ad'); side += body(100, '#c9ced4') + [...Array(49)].map((_,i)=>body(98-i*2, '#9aa3ad')).join('') }
+  const glyphs = [...word].map((c,i) => { const x = E+i*M+M/2
+    const t = icon ? `translate(60 60) scale(.9) translate(${1-x} -68)` : `translate(${x} 60) scale(${SCALE}) translate(${-x} -59.5)`
+    return `<path transform="${t}" d="${letter(c,x)}"/>` }).join('')
+  let g = ''
+  if (guides) {
+    const s = 'stroke="#1457c8" stroke-width=".8" fill="none"'
+    for (let i=0;i<=n;i++) g += `<path ${s} stroke-dasharray="4 3" d="M${E+i*M} -10 V${H+10}"/>`
+    g += `<path ${s} stroke-dasharray="4 3" d="M-10 60 H${w+10}"/>`
+    for (let i=0;i<n;i++) g += `<circle ${s} cx="${E+i*M+M/2}" cy="60" r="34"/>`
+    g += `<path ${s} d="M0 -16 H${w} M0 -21 V-11 M${w} -21 V-11"/><text x="${w/2}" y="-19" text-anchor="middle" font-size="9" fill="#1457c8">${w}（兩端 ${E} ＋ ${n} 格 × ${M}），高 ${H}</text>`
+  }
+  const vw = w + dx + pad*2, vh = H + dy + pad*2
+  const size = height ? `height="${height}" width="${(height*vw/vh).toFixed(1)}"` : `width="${vw*2}" height="${vh*2}"`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-pad} ${-dy-pad} ${vw} ${vh}" ${size} role="img" aria-label="alula">${side}${body(0, fill)}<g fill="none" stroke="${ink}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">${glyphs}</g>${g}</svg>`
+}
+
+const $ = id => document.getElementById(id)
+const state = () => ({ kind, depth:+$('depth').value, color })
+const describe = r => `${r.kind === 'icon' ? '小圖示' : '橫式'}｜擠出長度 ${r.depth}｜${(COLORS.find(c => c[1] === r.color) || ['自訂'])[0]} ${r.color}`
+const draw = (r, extra) => logo({ word: r.kind === 'icon' ? 'a' : 'alula', fill: r.color, depth: r.depth, ...extra })
+function renderRecords() {
+  $('records').innerHTML = records.map((r, i) => `<li><span class="thumb">${draw(r, {height:44})}</span><span class="text">${describe(r)}</span>
+    <button data-i="${i}" data-do="use">套用</button><button data-i="${i}" data-do="svg">SVG</button><button data-i="${i}" data-do="png">PNG</button><button data-i="${i}" data-do="del">刪除</button></li>`).join('')
+}
+function keepRecords() { try { localStorage.setItem(STORE, JSON.stringify(records)) } catch {} renderRecords() }
+function render() {
+  $('stage').innerHTML = draw(state(), { guides:$('guides').checked, height: kind === 'icon' ? 260 : undefined })
+  $('now').textContent = describe(state())
+  $('kinds').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === kind))
+  $('variants').innerHTML = [
+    ['橫式（主要）', '', logo({height:66, depth:35})],
+    ['反白（深色底）', 'dark', logo({height:66, depth:35, fill:'#ffffff', ink:'#1b242c'})],
+    ['小圖示（分頁、App）', '', logo({word:'a', height:92, depth:18})],
+    ['16 px 分頁圖示', '', logo({word:'a', height:16, depth:18})],
+  ].map(([t,c,s]) => `<div class="tile ${c}">${s}<small>${t}</small></div>`).join('')
+  $('sized').innerHTML = logo({height:+$('size').value, depth:35}); $('sizeOut').textContent = $('size').value + ' px'
+  $('header').innerHTML = logo({height:44, depth:35})
+  $('colors').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === color))
+}
+$('colors').innerHTML = COLORS.map(([n,c]) => `<button class="swatch" data-c="${c}"><i style="background:${c}"></i>${n}</button>`).join(' ')
+$('colors').onclick = e => { const b = e.target.closest('button'); if (b) { color = b.dataset.c; render() } }
+$('spec').innerHTML = [['主色（墨黑）','#1b242c'],['字母','#ffffff'],['介面強調色','#1457c8'],['型材側面','#9aa3ad / #c9ced4'],['單格寬 × 高','80 × 120'],['橫式槽口 開口 / 內寬 / 深','20 / 36 / 17'],['小圖示槽口 開口 / 內寬 / 深','26 / 48 / 23'],['字母筆畫','圓端，粗 11，放大 1.22 倍']]
+  .map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')
+for (const id of ['guides','size']) $(id).oninput = render
+const setDepth = v => { const n = Math.min(90, Math.max(0, Math.round(+v || 0))); $('depth').value = $('depthNum').value = n; render() }
+$('depth').oninput = e => setDepth(e.target.value)
+$('depthNum').onchange = e => setDepth(e.target.value)
+$('kinds').onclick = e => { const b = e.target.closest('button'); if (b) { kind = b.dataset.k; setDepth(kind === 'icon' ? 18 : 35) } }
+$('keep').onclick = () => { records.push(state()); keepRecords() }
+$('copy').onclick = () => navigator.clipboard.writeText(describe(state())).then(() => { $('copy').textContent = '已複製'; setTimeout(() => $('copy').textContent = '複製文字', 1500) })
+
+function save(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }
+const fileName = r => `alula-${r.kind}-${r.depth}-${r.color.slice(1)}`
+const saveSvg = r => save(fileName(r) + '.svg', new Blob([draw(r)], {type:'image/svg+xml'}))
+const savePng = r => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = img.width*2; c.height = img.height*2
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => save(fileName(r) + '.png', b)) }
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(draw(r)) }
+$('svg').onclick = () => saveSvg(state())
+$('png').onclick = () => savePng(state())
+$('records').onclick = e => { const b = e.target.closest('button'); if (!b) return
+  const i = +b.dataset.i, r = records[i]
+  if (b.dataset.do === 'use') { kind = r.kind; color = r.color; setDepth(r.depth); $('stage').scrollIntoView({block:'nearest'}) }
+  if (b.dataset.do === 'svg') saveSvg(r)
+  if (b.dataset.do === 'png') savePng(r)
+  if (b.dataset.do === 'del') { records.splice(i, 1); keepRecords() } }
+renderRecords()
+render()
+</script>
+</body>
+</html>

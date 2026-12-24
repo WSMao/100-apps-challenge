@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<scene><version>14</version><software_branch_uid>win_maytec_maycad_64</software_branch_uid><software_version>12.10</software_version><isparamsample>0</isparamsample><settings_market>1</settings_market><settings_vendor_idx>1</settings_vendor_idx><settings_currency>1</settings_currency><settings_bom_lang>0</settings_bom_lang><vendors>MAYTEC</vendors><metric>1</metric><enable_parallels>1</enable_parallels><objects>
+<object><height>150.0</height><width>4.0</width><length>4.0</length><radius_cover_thickness>0.3</radius_cover_thickness><type>Profile</type><id>1</id><name>Profile(1)</name><rotation>1.0,0.0,0.0,2.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0,2.0,0.0,0.0,0.0,1.0</rotation><position><Vector3d><x>0.0</x><y>0.0</y><z>0.0</z></Vector3d></position><profile>PROF40-4040L</profile><bom_exclude>0</bom_exclude><black_finish>0</black_finish><is_anchored>0</is_anchored><is_conveyor_part>0</is_conveyor_part></object>
+</objects>
+<connection_data>
+</connection_data>
+<variable_manager></variable_manager>
+<AuthorName><![CDATA[]]></AuthorName><AuthorLastName><![CDATA[]]></AuthorLastName><AuthorEmail><![CDATA[]]></AuthorEmail><AuthorCompany><![CDATA[]]></AuthorCompany><AuthorPhone><![CDATA[]]></AuthorPhone><AuthorAddress><![CDATA[]]></AuthorAddress><AuthorUUID><![CDATA[{00000000-0000-0000-0000-000000000000}]]></AuthorUUID><design_title><![CDATA[03 Modified Length (1500mm)]]></design_title><design_description><![CDATA[]]></design_description><revision_level><![CDATA[]]></revision_level><approved_by><![CDATA[]]></approved_by></scene>
