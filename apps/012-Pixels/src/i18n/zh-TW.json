@@ -203,9 +203,9 @@
   "board.copyBoard": "複製整個白板",
   "tabs.closeAll": "全部關閉",
   "confirm.closeAll": "全部關閉",
-  "confirm.closeAllDiscard": "不存檔並全部關閉",
+  "confirm.closeAllDiscard": "不存檔關閉",
   "confirm.closeAllMessage": "要關閉全部 {count} 個分頁嗎？",
   "confirm.closeAllUnsaved": "要關閉全部 {count} 個分頁嗎？其中 {unsaved} 個尚未存檔，關閉後就會消失。",
-  "confirm.saveAllClose": "全部存檔後關閉",
+  "confirm.saveAllClose": "全部存檔",
   "confirm.saveAllFailed": "{titles} 沒有存成功，分頁都還開著。"
 }

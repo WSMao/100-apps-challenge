@@ -206,7 +206,8 @@ kbd {
 }
 
 [role='alertdialog'] {
-  width: min(360px, 100%);
+  /* Wide enough for three buttons on one row. */
+  width: min(420px, 100%);
   padding: 20px;
   border-radius: var(--radius-lg);
   background: var(--bg);
@@ -219,7 +220,12 @@ kbd {
 
 [role='alertdialog'] .toolbar {
   justify-content: flex-end;
+  flex-wrap: nowrap;
   gap: 8px;
+}
+
+[role='alertdialog'] .toolbar button {
+  white-space: nowrap;
 }
 
 /* A floating chip of numbers over a screen. */

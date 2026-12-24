@@ -125,7 +125,7 @@ describe('Editor tabs', () => {
 
     fireEvent.contextMenu(screen.getByRole('tab', { name: '圖片 2' }), { clientX: 5, clientY: 5 });
     await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '全部關閉' })));
-    await press('不存檔並全部關閉');
+    await press('不存檔關閉');
     expect(tabs()).toEqual([]);
   });
 
@@ -138,18 +138,18 @@ describe('Editor tabs', () => {
 
     // No folder picked: nothing is saved, and the dialog stays.
     await closeAll();
-    await press('全部存檔後關閉');
+    await press('全部存檔');
     expect(api.saveImage).not.toHaveBeenCalled();
     expect(tabs()).toEqual(['圖片 1', '圖片 2']);
 
     // One fails: the other is saved, every tab stays open, and the dialog says which.
     vi.mocked(api.pickFolder).mockResolvedValue('/out');
     vi.mocked(api.saveImage).mockRejectedValueOnce(new Error('disk full'));
-    await press('全部存檔後關閉');
+    await press('全部存檔');
     expect(screen.getByRole('alert').textContent).toContain('圖片 1');
     expect(tabs()).toEqual(['圖片 1', '圖片 2']);
 
-    await press('全部存檔後關閉');
+    await press('全部存檔');
     expect(api.pickFolder).toHaveBeenCalledTimes(3);
     expect(vi.mocked(api.saveImage).mock.calls.map(([, target]) => target.folder)).toEqual(['/out', '/out', '/out']);
     expect([dialog(), tabs()]).toEqual([null, []]);
