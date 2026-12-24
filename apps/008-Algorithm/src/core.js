@@ -25,7 +25,8 @@
   // 可搜尋的內容：主題、標籤（分類與關鍵字）、內文（各情境的步驟與重點）
   const searchText = (t) => {
     const steps = Lab.optionCombos(t).flatMap((combo) => t.steps(combo));
-    const content = [t.summary, t.category, ...t.takeaways, ...steps.flatMap((s) => [s.title, s.text, s.code || ''])];
+    const intro = t.intro ? [t.intro.title, ...t.intro.items] : [];
+    const content = [t.summary, t.why || '', t.category, ...intro, ...t.takeaways, ...steps.flatMap((s) => [s.title, s.text, s.code || ''])];
     return [t.title, ...t.keywords, ...content.map((s) => Lab.tx(t, s))]
       .join(' ')
       .toLowerCase();
@@ -68,6 +69,36 @@
   Lab.nextStep = (index, length, loop) => {
     if (index < length - 1) return index + 1;
     return loop ? 0 : null;
+  };
+
+  // 播放速度倍率，限制在拉桿範圍內；讀不到就是原速
+  Lab.speed = (value) => Math.min(2.25, Math.max(0.25, Number(value) || 1));
+  Lab.stepDelay = (speed) => 3500 / Lab.speed(speed);
+
+  // 把文字切成片段；提到其他主題的詞帶上該主題 id，同一段同一主題只連第一次
+  Lab.linkify = (text, selfId) => {
+    const terms = Lab.topics
+      .filter((t) => t.id !== selfId)
+      .flatMap((t) => (t.terms || []).map((term) => ({ term, id: t.id })));
+    const linked = new Set();
+    const parts = [];
+    let rest = text;
+    while (rest) {
+      let hit = null;
+      for (const c of terms) {
+        if (linked.has(c.id)) continue;
+        const at = rest.indexOf(c.term);
+        // 位置最前面的優先；同位置取較長的詞
+        if (at >= 0 && (!hit || at < hit.at || (at === hit.at && c.term.length > hit.term.length))) hit = { ...c, at };
+      }
+      if (!hit) break;
+      if (hit.at) parts.push({ text: rest.slice(0, hit.at) });
+      parts.push({ text: hit.term, id: hit.id });
+      linked.add(hit.id);
+      rest = rest.slice(hit.at + hit.term.length);
+    }
+    if (rest) parts.push({ text: rest });
+    return parts;
   };
 
   globalThis.Lab = Lab;

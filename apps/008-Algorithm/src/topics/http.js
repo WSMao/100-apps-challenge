@@ -1,5 +1,7 @@
 Lab.register({
   id: 'http',
+  // 其他主題的內文提到這些詞時，自動連到本主題
+  terms: ['HTTPS', 'HTTP'],
   category: '網路通訊',
   icon: 'globe',
   summary: '按下一個按鈕後，瀏覽器和伺服器到底講了什麼？',

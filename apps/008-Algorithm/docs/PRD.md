@@ -38,6 +38,8 @@
 4. [x] As a 學習者, I want 切換情境（例如 GET／POST、金鑰已撤銷、授權碼被偷）, so that 比較差異
 5. [x] As a 學習者, I want 在適合的主題親手試算, so that 驗證自己的理解
 6. [x] As a 學習者, I want 每個主題有重點整理, so that 複習時快速抓住結論
+7. [x] As a 學習者, I want 用拉桿調整播放與動畫速度, so that 看不清楚時放慢、複習時加快
+8. [x] As a 學習者, I want 在情境之前看到使用前提的通識說明, so that 先有基本概念再看流程
 
 #### 瀏覽體驗
 1. [x] As a 學習者, I want 切換深色與淺色主題, so that 在不同環境舒服閱讀
@@ -51,6 +53,8 @@
 
 #### 起始內容
 1. [x] As a 學習者, I want HTTP 請求、公鑰與私鑰、API Key 與 Token、OAuth 四個主題, so that 一開始就有東西可學
+2. [x] As a 學習者, I want Passkey 通行金鑰主題, so that 理解刷臉或指紋為什麼能免密碼登入
+3. [x] As a 學習者, I want 端對端加密主題, so that 分清楚它和只有傳輸加密的差別
 
 ### Phase 2: 上線分享 (Planned)
 

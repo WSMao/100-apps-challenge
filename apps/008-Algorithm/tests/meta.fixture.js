@@ -51,5 +51,30 @@ module.exports = {
       "access token",
       "登入"
     ]
+  },
+  "passkey": {
+    "title": "Passkey 通行金鑰：免密碼登入",
+    "keywords": [
+      "Passkey",
+      "通行金鑰",
+      "免密碼",
+      "指紋",
+      "臉部辨識",
+      "WebAuthn",
+      "公鑰",
+      "登入"
+    ]
+  },
+  "e2ee": {
+    "title": "端對端加密：只有你和對方看得到",
+    "keywords": [
+      "端對端加密",
+      "E2EE",
+      "加密通訊",
+      "公鑰",
+      "私鑰",
+      "TLS",
+      "隱私"
+    ]
   }
 };

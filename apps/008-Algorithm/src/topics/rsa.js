@@ -1,5 +1,7 @@
 Lab.register({
   id: 'rsa',
+  // 其他主題的內文提到這些詞時，自動連到本主題
+  terms: ['公鑰', '私鑰', 'RSA'],
   category: '加密與安全',
   icon: 'lock-keyhole',
   summary: '公開的鑰匙負責上鎖，只有你手上的鑰匙能開。',

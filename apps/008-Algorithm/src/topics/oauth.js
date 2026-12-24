@@ -1,5 +1,7 @@
 Lab.register({
   id: 'oauth',
+  // 其他主題的內文提到這些詞時，自動連到本主題
+  terms: ['OAuth'],
   category: '身分與授權',
   icon: 'handshake',
   summary: '不把密碼交給第三方，也能讓它存取你授權的資料。',

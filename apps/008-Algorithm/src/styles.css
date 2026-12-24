@@ -98,12 +98,19 @@ header button { white-space: nowrap; }
 .wire::after { content: ''; position: absolute; top: -5px; border: 6px solid transparent; }
 .wire.right::after { right: -6px; border-left-color: var(--accent); }
 .wire.left::after { left: -6px; border-right-color: var(--accent); }
-.wire i { position: absolute; top: -13px; width: 28px; height: 28px; margin-left: -14px; animation: move 1.6s ease-in-out infinite; }
+.wire i { position: absolute; top: -13px; width: 28px; height: 28px; margin-left: -14px; animation: move calc(1.6s / var(--speed, 1)) ease-in-out infinite; }
 .wire i { display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--surface); }
 .wire.right i { --from: 0%; --to: 100%; }
 .wire.left i { --from: 100%; --to: 0%; }
 @keyframes move { from { left: var(--from); } to { left: var(--to); } }
-.self { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; font-size: .85rem; color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+.scene { position: relative; }
+.sky { display: flex; justify-content: center; height: 90px; margin-bottom: 42px; }
+.actor.cloud { flex-direction: column-reverse; justify-content: flex-start; }
+.actor.cloud .actor-icon { border-style: dashed; }
+.beam { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; stroke: var(--accent); stroke-width: 2; }
+.flyer { position: absolute; left: var(--x2); top: var(--y2); width: 28px; height: 28px; margin: -14px 0 0 -14px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--surface); animation: fly calc(1.6s / var(--speed, 1)) ease-in-out infinite; }
+@keyframes fly { from { left: var(--x1); top: var(--y1); } to { left: var(--x2); top: var(--y2); } }
+.self { position: absolute; top: 8px; transform: translateX(-50%); white-space: nowrap; font-size: .85rem; color: var(--accent); animation: pulse calc(1.4s / var(--speed, 1)) ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .4; } }
 
 .controls { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 16px 0; flex-wrap: wrap; }
@@ -120,6 +127,9 @@ header button { white-space: nowrap; }
 pre { background: var(--code-bg); border-radius: 10px; padding: 14px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; }
 .panel { margin-top: 16px; }
 .panel h3 { margin: 0 0 4px; }
+.panel.intro { margin: 0 0 16px; }
+.xref { color: var(--accent); text-underline-offset: 3px; }
+.intro ul { margin: 0; padding-left: 20px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 20px; margin-bottom: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; font-family: ui-monospace, monospace; font-weight: 600; }
@@ -136,6 +146,10 @@ dd { margin: 0; font-family: ui-monospace, monospace; font-weight: 600; }
   .actor { font-size: .75rem; }
   .actor-icon { width: 48px; height: 48px; font-size: 1.5rem; }
 }
+.speed { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; }
+.speed input { width: 140px; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+.speed output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
   .wire i { left: 50%; }

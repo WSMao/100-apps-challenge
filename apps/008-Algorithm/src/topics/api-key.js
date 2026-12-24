@@ -12,6 +12,8 @@
 
   Lab.register({
     id: 'api-key',
+    // 其他主題的內文提到這些詞時，自動連到本主題
+    terms: ['API Key', 'API 金鑰'],
     category: '身分與授權',
     icon: 'key-round',
     summary: '申請到的那串亂碼，是怎麼讓服務認得你的？',

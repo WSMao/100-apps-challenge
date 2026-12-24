@@ -45,6 +45,16 @@
 
   const field = (tag, topic, original, options, props = {}) => Lab.editor.field(el(tag, props), topic, original, options);
 
+  // 內文欄位：閱讀模式下，提到的其他主題變成連結
+  const prose = (tag, topic, original) => {
+    const node = field(tag, topic, original);
+    if (!Lab.editor.on) {
+      node.replaceChildren(...Lab.linkify(node.textContent, topic.id).map((part) =>
+        part.id ? el('a', { className: 'xref', href: `#/${part.id}`, textContent: part.text }) : part.text));
+    }
+    return node;
+  };
+
   // 編輯模式下的標籤：可刪除、可新增
   const tagEditor = (topic) => {
     const box = el('div', { className: 'tag-list' });
@@ -170,6 +180,24 @@
       repeat.setAttribute('aria-pressed', loop);
     };
 
+    // 拉桿同時控制自動換步與傳遞動畫的快慢
+    let speed = Lab.speed(localStorage.getItem('lab-speed'));
+    const slider = el('input', { type: 'range', min: 0.25, max: 2.25, step: 0.25, value: speed });
+    slider.setAttribute('aria-label', '播放速度');
+    const rate = el('output', { textContent: `${speed}×` });
+    const applySpeed = () => stage.style.setProperty('--speed', speed);
+    applySpeed();
+    slider.oninput = () => {
+      speed = Lab.speed(slider.value);
+      localStorage.setItem('lab-speed', speed);
+      rate.textContent = `${speed}×`;
+      applySpeed();
+      if (timer) {
+        clearInterval(timer);
+        tick();
+      }
+    };
+
     function stop() {
       clearInterval(timer);
       timer = null;
@@ -179,37 +207,68 @@
       if (index === steps.length - 1) go(0);
       else go(index);
       setLabel(play, 'pause', '暫停');
+      tick();
+    }
+    function tick() {
       timer = setInterval(() => {
         const target = Lab.nextStep(index, steps.length, loop);
         if (target === null) stop();
         else go(target);
-      }, 3500);
+      }, Lab.stepDelay(speed));
+    }
+
+    // 雲端角色放在上排正中央，其餘角色排在下排；有雲端角色往返的步驟畫斜線
+    const SKY_Y = 92;
+    const GROUND_Y = 132;
+
+    function skyLink(from, to) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'beam');
+      const line = document.createElementNS(ns, 'line');
+      for (const [k, v] of Object.entries({ x1: `${from.x}%`, y1: from.y, x2: `${to.x}%`, y2: to.y })) line.setAttribute(k, v);
+      svg.append(line);
+      const packet = el('i', { className: 'flyer' }, icon('mail'));
+      for (const [k, v] of Object.entries({ '--x1': `${from.x}%`, '--y1': `${from.y}px`, '--x2': `${to.x}%`, '--y2': `${to.y}px` })) packet.style.setProperty(k, v);
+      return [svg, packet];
     }
 
     function paintStage() {
       const step = steps[index];
-      const a = actors.findIndex((x) => x.id === step.from);
-      const b = actors.findIndex((x) => x.id === step.to);
-      const center = (i) => ((i + 0.5) / actors.length) * 100;
-      const nodes = actors.map((x, i) =>
-        el('div', { className: `actor${i === a || i === b ? ' active' : ''}` },
+      const ground = actors.filter((x) => !x.cloud);
+      const sky = actors.filter((x) => x.cloud);
+      const center = (i) => ((i + 0.5) / ground.length) * 100;
+      const point = (id) => {
+        const i = ground.findIndex((x) => x.id === id);
+        return i < 0 ? { x: 50, y: SKY_Y, cloud: true } : { x: center(i), y: GROUND_Y };
+      };
+      const node = (x) =>
+        el('div', { className: `actor${x.cloud ? ' cloud' : ''}${x.id === step.from || x.id === step.to ? ' active' : ''}` },
           el('span', { className: 'actor-icon' }, icon(x.icon)),
-          field('span', topic, x.name)));
+          field('span', topic, x.name));
+      const row = el('div', { className: 'actors' }, ...ground.map(node));
+      row.style.gridTemplateColumns = `repeat(${ground.length}, minmax(0, 1fr))`;
+
+      const from = point(step.from);
+      const to = point(step.to);
+      const vertical = step.from !== step.to && (from.cloud || to.cloud);
       const track = el('div', { className: 'track' });
-      if (a === b) {
+      if (step.from === step.to) {
         const self = el('div', { className: 'self' }, icon('refresh-cw'), '內部處理');
         // 靠邊的角色往內縮，避免超出畫面
-        self.style.left = `${Math.min(Math.max(center(a), 14), 86)}%`;
+        self.style.left = `${Math.min(Math.max(from.x, 14), 86)}%`;
         track.append(self);
-      } else {
-        const wire = el('div', { className: `wire ${b > a ? 'right' : 'left'}` }, el('i', {}, icon('mail')));
-        wire.style.left = `${Math.min(center(a), center(b))}%`;
-        wire.style.width = `${Math.abs(center(b) - center(a))}%`;
+      } else if (!vertical) {
+        const wire = el('div', { className: `wire ${to.x > from.x ? 'right' : 'left'}` }, el('i', {}, icon('mail')));
+        wire.style.left = `${Math.min(from.x, to.x)}%`;
+        wire.style.width = `${Math.abs(to.x - from.x)}%`;
         track.append(wire);
       }
-      const row = el('div', { className: 'actors' }, ...nodes);
-      row.style.gridTemplateColumns = `repeat(${actors.length}, minmax(0, 1fr))`;
-      stage.replaceChildren(row, track);
+      const scene = sky.length
+        ? el('div', { className: 'scene' }, el('div', { className: 'sky' }, ...sky.map(node)), row)
+        : row;
+      if (vertical) scene.append(...skyLink(from, to));
+      stage.replaceChildren(scene, track);
     }
 
     function go(i) {
@@ -227,7 +286,7 @@
         shown = step;
         detail.replaceChildren(
           el('h2', {}, `${k + 1}. `, field('span', topic, step.title, { onChange: retitle })),
-          field('p', topic, step.text),
+          prose('p', topic, step.text),
           step.code ? el('pre', {}, field('code', topic, step.code, { multiline: true })) : null);
       }
       counter.textContent = `${index + 1} / ${steps.length}`;
@@ -251,6 +310,8 @@
         const button = el('button', { type: 'button', textContent: Lab.tx(topic, label) });
         button.setAttribute('aria-pressed', options[opt.key] === value);
         button.onclick = () => {
+          // 換情境後步驟內容不同，從第一步重新看
+          if (options[opt.key] !== value) index = 0;
           options[opt.key] = value;
           group.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === button));
           rebuild();
@@ -282,15 +343,22 @@
       el('a', { className: 'back', href: '#/' }, icon('arrow-left'), '所有主題'),
       el('section', { className: 'topic-head' },
         el('h1', {}, icon(topic.icon), field('span', topic, undefined)),
-        field('p', topic, topic.summary),
+        prose('p', topic, topic.summary),
+        topic.why ? prose('p', topic, topic.why) : null,
         Lab.editor.on ? tagEditor(topic) : null),
+      topic.intro
+        ? el('section', { className: 'panel intro' },
+          field('h3', topic, topic.intro.title),
+          el('ul', {}, ...topic.intro.items.map((t) => prose('li', topic, t))))
+        : '',
       optionBar, stage,
-      el('div', { className: 'controls' }, prev, play, next, repeat, counter),
+      el('div', { className: 'controls' }, prev, play, next, repeat, counter,
+        el('label', { className: 'speed' }, '速度', slider, rate)),
       el('div', { className: 'learn' }, list, detail),
       lab || '',
       el('section', { className: 'panel' },
         el('h3', { textContent: '重點帶走' }),
-        el('ul', {}, ...topic.takeaways.map((t) => field('li', topic, t)))));
+        el('ul', {}, ...topic.takeaways.map((t) => prose('li', topic, t)))));
     rebuild();
 
     const onKey = (e) => {
