@@ -3,7 +3,7 @@ import { defaultHeights, qualityName, type DefaultHeight } from '../shared/quali
 /** The quality used unless another is picked for a video. */
 export function DefaultQualityField({ value, onChange }: { value: DefaultHeight; onChange(height: DefaultHeight): void }) {
   return (
-    <div className="space-y-1">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <label className="flex items-center gap-2 font-semibold">
         預設畫質
         <select
