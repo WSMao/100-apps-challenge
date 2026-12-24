@@ -17,6 +17,9 @@ public struct Record: Codable, Identifiable, Hashable, Sendable {
     public var name = ""
     public var merchant = ""
     public var note = ""
+    /// 排程自動入帳的紀錄才有：來自哪個排程的哪一期。
+    public var scheduleID: UUID?
+    public var period: String?
 
     public init(kind: RecordKind, amount: Decimal, date: Date, accountID: UUID, toAccountID: UUID? = nil, categoryID: UUID? = nil) {
         self.kind = kind

@@ -65,12 +65,16 @@ public struct LedgerStore: Sendable {
             counts[id.kind] = position + 1
             let old = unmatched.removeValue(forKey: id)
             if let old, old.value == value { return old }
-            let pristine = old == nil && defaults[id] == value
+            // 原封不動的預設項目，以及第一次出現的自動入帳紀錄，視為最舊：
+            // 別台裝置的修改與刪除才不會被它蓋掉。
+            var autoPosted: Record?
+            if old == nil, case .record(let record) = value, record.isAutoPosted { autoPosted = record }
+            let pristine = old == nil && (defaults[id] == value || autoPosted != nil)
             let modifiedAt = pristine ? .distantPast : Self.stamp(now, after: old)
             // 改過的項目留在原位；新的（含刪掉又加回來的）排在建立的時間點。
             let kept = old?.isDeleted == false ? old : nil
             return LedgerItem(id: id, modifiedAt: modifiedAt, value: value,
-                              createdAt: kept?.createdAt, order: kept?.order ?? position)
+                              createdAt: kept?.createdAt ?? autoPosted?.date, order: kept?.order ?? position)
         }
         // 帳本裡不見了的項目留下刪除標記。
         items += previous.filter { unmatched[$0.id] != nil }
