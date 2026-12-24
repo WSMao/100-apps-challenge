@@ -2,6 +2,7 @@ import Foundation
 import LedgerCore
 import Observation
 
+@MainActor
 @Observable
 final class AppModel {
     private(set) var ledger: Ledger
