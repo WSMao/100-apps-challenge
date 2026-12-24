@@ -202,13 +202,15 @@ struct RecordDetailView: View {
 struct RecordListView: View {
     @Environment(AppModel.self) private var model
     let title: String
-    /// 帳戶頁另外列出用這個帳戶收付的股票買賣。
+    /// 帳戶頁另外列出用這個帳戶收付的股票買賣與現金股利。
     var tradeAccountID: UUID?
     let filter: (Record) -> Bool
 
     var body: some View {
         let records = model.ledger.records.filter(filter).sorted { $0.date > $1.date }
         let trades = model.ledger.trades.filter { $0.accountID == tradeAccountID }.sorted { $0.date > $1.date }
+        let dividends = model.ledger.stockActions
+            .filter { $0.accountID != nil && $0.accountID == tradeAccountID }.sorted { $0.date > $1.date }
         List {
             ForEach(records) { EditableRecordRow(record: $0) }
             if !trades.isEmpty {
@@ -217,10 +219,16 @@ struct RecordListView: View {
                 }
                 .listRowBackground(Theme.card)
             }
+            if !dividends.isEmpty {
+                Section("現金股利") {
+                    ForEach(dividends) { StockActionRow(action: $0) }
+                }
+                .listRowBackground(Theme.card)
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .overlay { if records.isEmpty && trades.isEmpty { ContentUnavailableView("沒有紀錄", systemImage: "tray") } }
+        .overlay { if records.isEmpty && trades.isEmpty && dividends.isEmpty { ContentUnavailableView("沒有紀錄", systemImage: "tray") } }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
