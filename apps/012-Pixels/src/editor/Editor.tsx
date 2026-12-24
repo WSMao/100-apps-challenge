@@ -45,7 +45,6 @@ export function Editor({ api, decode = decodeImage }: Props) {
   const [tabs, setTabs] = useState(NO_TABS);
   const tab = activeTab(tabs);
   const current = tab?.document ?? null;
-  const { stage, zoom, canvasStyle } = useZoom(tab?.id);
   const [confirming, setConfirming] = useState<{ close: number } | 'quit' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [importFailure, setImportFailure] = useState<Message | null>(null);
@@ -70,6 +69,8 @@ export function Editor({ api, decode = decodeImage }: Props) {
     remember: (style) => update({ style }),
     onBoardMenu: ({ clientX, clientY }) => setBoardMenu({ left: clientX, top: clientY }),
   });
+
+  const { stage, zoom, canvasStyle } = useZoom(tab?.id, boardSize);
 
   // The board's menu closes on a press anywhere else, or Esc.
   useEffect(() => {

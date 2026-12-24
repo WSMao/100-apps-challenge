@@ -620,6 +620,19 @@ describe('Editor shortcuts and modifier keys', () => {
     expect(shown().width).toBe(240);
   });
 
+  it('keeps the picture its size on screen while the board grows', async () => {
+    await open();
+    const stage = shown().parentElement!;
+    // Room for 100 x 50 inside the padding: the 200 x 100 picture is fitted at half size.
+    Object.defineProperty(stage, 'clientWidth', { value: 148 });
+    Object.defineProperty(stage, 'clientHeight', { value: 98 });
+    drag([99, 25], [119, 25]);
+    expect(shown().width).toBe(240);
+    // Still half size: 240 picture pixels are 120 on screen, the stage scrolling for the rest.
+    expect(shown().style.width).toBe('120px');
+    expect(shown().style.height).toBe('50px');
+  });
+
   it('leaves the board alone while something is selected', async () => {
     await open();
     press('直線');

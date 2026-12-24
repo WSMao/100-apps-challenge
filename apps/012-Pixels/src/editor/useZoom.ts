@@ -7,15 +7,20 @@ const MAX_PIXEL = 64;
 /** From this many on, pixels are drawn as sharp squares rather than smoothed. */
 const SHARP_FROM = 2;
 
+interface Size {
+  width: number;
+  height: number;
+}
+
 /** The size that fills the stage, as screen pixels per picture pixel; 1 if unknown. */
-function fillOf(stage: HTMLElement, canvas: HTMLCanvasElement) {
+function fillOf(stage: HTMLElement, canvas: Size) {
   const padding = 48;
   const room = [stage.clientWidth - padding, stage.clientHeight - padding];
   return room[0] > 0 && room[1] > 0 ? Math.min(room[0] / canvas.width, room[1] / canvas.height) : 1;
 }
 
 /** The size the stylesheet shows the picture at: filling the stage, but never above its own size. */
-function fitOf(stage: HTMLElement, canvas: HTMLCanvasElement) {
+function fitOf(stage: HTMLElement, canvas: Size) {
   return Math.min(1, fillOf(stage, canvas));
 }
 
@@ -26,8 +31,9 @@ const KEY_STEP = 1.25;
  * Zooms the picture on screen with the scroll wheel, toward the pointer; the
  * picture itself keeps its size. 1 is the picture fitted to the stage, never
  * above its own size. `key` changes, such as another tab, go back to that.
+ * When the board's `size` changes, the picture keeps its size on screen.
  */
-export function useZoom(key: unknown) {
+export function useZoom(key: unknown, size: Size | null) {
   const stage = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   // The picture point under the pointer, as fractions of the canvas, to keep there.
@@ -88,6 +94,24 @@ export function useZoom(key: unknown) {
     return () => window.removeEventListener('keydown', keys);
   }, []);
 
+  // A board made bigger or smaller keeps the screen pixels per picture pixel it had, so
+  // nothing on it seems to shrink or grow. Once shown, each size is noted for the next.
+  const shownAt = useRef<{ key: unknown; width: number; height: number; scale: number } | null>(null);
+  useLayoutEffect(() => {
+    const element = stage.current;
+    if (!element || !size) return;
+    const before = shownAt.current;
+    const resized = before && (before.width !== size.width || before.height !== size.height);
+    if (before && before.key === key && resized) {
+      const kept = before.scale / fitOf(element, size);
+      if (Math.abs(kept - zoom) > 1e-9) {
+        setZoom(kept);
+        return;
+      }
+    }
+    shownAt.current = { key, ...size, scale: fitOf(element, size) * zoom };
+  });
+
   // Scroll so the point that was under the pointer still is.
   useLayoutEffect(() => {
     const element = stage.current;
@@ -109,10 +133,9 @@ export function useZoom(key: unknown) {
   /** The canvas size on screen; none when fitted, leaving it to the stylesheet. */
   function canvasStyle(): CSSProperties | undefined {
     const element = stage.current;
-    const canvas = element?.querySelector('canvas');
-    if (zoom === 1 || !element || !canvas) return undefined;
-    const { width, height } = canvas;
-    const fit = fitOf(element, canvas);
+    if (zoom === 1 || !element || !size) return undefined;
+    const { width, height } = size;
+    const fit = fitOf(element, size);
     return {
       imageRendering: fit * zoom >= SHARP_FROM ? 'pixelated' : undefined,
       width: width * fit * zoom,
