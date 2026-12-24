@@ -1,9 +1,9 @@
 {
   "id": "013",
   "name": "Finwell",
-  "description": "以快速輸入為核心的本機個人記帳 App：行事曆首頁、計算鍵盤記帳、多帳戶與信用卡帳期、專案預算與分類報表。",
-  "tags": ["SwiftUI", "iOS", "Swift Charts", "記帳"],
-  "platform": "iOS",
+  "description": "以快速輸入為核心的個人記帳與投資追蹤 App，支援 iPhone 與 Mac：計算鍵盤記帳、多帳戶與信用卡帳期、多幣別、台股持股、週期收支、代墊借還、對帳與報表。帳本資料結構已為跨裝置同步備妥（iCloud 同步尚未啟用）。",
+  "tags": ["SwiftUI", "iOS", "macOS", "Swift Charts", "記帳", "股票", "多幣別"],
+  "platform": "iOS, macOS",
   "status": "in-progress",
   "demoUrl": "",
   "docUrl": "README.md",
