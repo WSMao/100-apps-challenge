@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PixelImage } from '../ipc/pixels';
 import { fakePixels, image } from '../test/fakePixels';
 import { Editor } from './Editor';
@@ -127,6 +127,32 @@ describe('Editor tabs', () => {
     await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '全部關閉' })));
     await press('不存檔並全部關閉');
     expect(tabs()).toEqual([]);
+  });
+
+  it('saves every unsaved tab into one folder, asked for once, then closes them all', async () => {
+    const { api } = await open(image(40, 40), image(50, 50));
+    const closeAll = async () => {
+      fireEvent.contextMenu(screen.getByRole('tab', { name: '圖片 1' }), { clientX: 5, clientY: 5 });
+      await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: '全部關閉' })));
+    };
+
+    // No folder picked: nothing is saved, and the dialog stays.
+    await closeAll();
+    await press('全部存檔後關閉');
+    expect(api.saveImage).not.toHaveBeenCalled();
+    expect(tabs()).toEqual(['圖片 1', '圖片 2']);
+
+    // One fails: the other is saved, every tab stays open, and the dialog says which.
+    vi.mocked(api.pickFolder).mockResolvedValue('/out');
+    vi.mocked(api.saveImage).mockRejectedValueOnce(new Error('disk full'));
+    await press('全部存檔後關閉');
+    expect(screen.getByRole('alert').textContent).toContain('圖片 1');
+    expect(tabs()).toEqual(['圖片 1', '圖片 2']);
+
+    await press('全部存檔後關閉');
+    expect(api.pickFolder).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(api.saveImage).mock.calls.map(([, target]) => target.folder)).toEqual(['/out', '/out', '/out']);
+    expect([dialog(), tabs()]).toEqual([null, []]);
   });
 
   it('keeps the toolbars, greyed out, with no picture to edit', async () => {

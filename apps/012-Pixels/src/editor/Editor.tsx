@@ -11,6 +11,7 @@ import {
 } from '../annotation/document';
 import { useT, type Message } from '../i18n';
 import type { PixelImage, PixelsApi } from '../ipc/pixels';
+import { saveTarget } from '../output/saveTarget';
 import { SettingsDialog } from '../settings/SettingsDialog';
 import { useSettings } from '../settings/useSettings';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
@@ -217,6 +218,47 @@ export function Editor({ api, decode = decodeImage }: Props) {
     },
   });
 
+  /** Saving every unsaved tab before closing them all; `failed` lists those that were not. */
+  const [savingAll, setSavingAll] = useState<{ busy: boolean; failed: string | null }>({
+    busy: false,
+    failed: null,
+  });
+
+  /**
+   * Saves every unsaved tab, then closes them all. One that was saved before is written
+   * over; the rest go into one folder, asked for once, named by the naming rule. If any
+   * fails, nothing is closed, and the dialog says which.
+   */
+  async function saveAllThenClose() {
+    if (!settings) return;
+    const pending = tabs.tabs.filter((tab) => tab.document && !isSaved(tab.document));
+    let folder: string | null = null;
+    if (pending.some((tab) => !tab.document!.savedPath)) {
+      folder = await api.pickFolder();
+      if (folder === null) return;
+    }
+    setSavingAll({ busy: true, failed: null });
+    const failed: string[] = [];
+    for (const { id, document } of pending) {
+      try {
+        const image = composite(document!);
+        let path = document!.savedPath;
+        if (path) await api.overwriteImage(image, path);
+        else {
+          const place = { ...settings, saveFolder: folder };
+          path = await api.saveImage(image, saveTarget(place, await api.savedFileNames(folder)));
+        }
+        setTabs((now) => markTabSaved(now, document!, path));
+      } catch {
+        failed.push(t('tabs.title', { number: id }));
+      }
+    }
+    if (failed.length > 0) return setSavingAll({ busy: false, failed: failed.join('、') });
+    setSavingAll({ busy: false, failed: null });
+    setTabs(closeAllTabs);
+    setConfirming(null);
+  }
+
   function requestClose(id: number) {
     const closing = tabs.tabs.find((t) => t.id === id)!;
     if (!closing.document || isSaved(closing.document)) setTabs((now) => closeTab(now, id));
@@ -307,7 +349,13 @@ export function Editor({ api, decode = decodeImage }: Props) {
             setTabs(closeAllTabs);
             setConfirming(null);
           }}
-          onCancel={() => setConfirming(null)}
+          onCancel={() => {
+            setConfirming(null);
+            setSavingAll({ busy: false, failed: null });
+          }}
+          also={unsaved > 0 && settings ? { label: t('confirm.saveAllClose'), onClick: () => void saveAllThenClose() } : undefined}
+          busy={savingAll.busy}
+          problem={savingAll.failed && t('confirm.saveAllFailed', { titles: savingAll.failed })}
         />
       )}
       {confirming && typeof confirming === 'object' && (

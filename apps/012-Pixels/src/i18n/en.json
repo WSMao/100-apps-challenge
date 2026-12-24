@@ -205,5 +205,7 @@
   "confirm.closeAll": "Close all",
   "confirm.closeAllDiscard": "Close all without saving",
   "confirm.closeAllMessage": "Close all {count} tabs?",
-  "confirm.closeAllUnsaved": "Close all {count} tabs? {unsaved} of them are not saved, and closing discards them."
+  "confirm.closeAllUnsaved": "Close all {count} tabs? {unsaved} of them are not saved, and closing discards them.",
+  "confirm.saveAllClose": "Save all and close",
+  "confirm.saveAllFailed": "{titles} could not be saved, so every tab is still open."
 }
