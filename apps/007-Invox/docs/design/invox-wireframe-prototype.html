@@ -1,0 +1,1787 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invox (007) — iOS & Windows 互動式 UI 原型 (v2)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .invox-surface { background-color: #ffffff; color: #0f172a; }
+    .empty-field {
+      background-color: #fff7ed !important;
+      border-color: #fdba74 !important;
+    }
+    .empty-field:focus {
+      background-color: #ffffff !important;
+      border-color: #0f172a !important;
+    }
+    .kbd-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1px 6px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      color: #334155;
+      box-shadow: 0 1px 0 #cbd5e1;
+    }
+    /* iOS Wheel Picker styling */
+    .wheel-col {
+      scroll-snap-type: y mandatory;
+      scrollbar-width: none;
+    }
+    .wheel-col::-webkit-scrollbar { display: none; }
+    .wheel-item {
+      scroll-snap-align: center;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <!-- Prototype Control Header -->
+  <header class="sticky top-0 z-40 bg-[var(--card)] border-b border-[var(--border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs tracking-tight">IX</div>
+      <div>
+        <div class="font-semibold text-sm leading-tight">Invox (007) — 極簡白商務 UI 互動原型 (v2)</div>
+        <div class="text-xs text-[var(--muted-foreground)]">已更新 iOS 登入頁、開始作業前頁、掃碼配對/已配對切換、眼睛顯示開關、QR 失敗紅字、兩欄精簡表單與滾輪日期選取器</div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5">
+        <button id="view-both" onclick="setViewMode('both')" class="px-2.5 py-1 rounded-md font-medium transition">雙端聯動</button>
+        <button id="view-desktop" onclick="setViewMode('desktop')" class="px-2.5 py-1 rounded-md font-medium transition">Windows 電腦端</button>
+        <button id="view-mobile" onclick="setViewMode('mobile')" class="px-2.5 py-1 rounded-md font-medium transition">iOS 手機端</button>
+      </div>
+      <button onclick="resetMobileToLogin()" class="px-2.5 py-1.5 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] transition">
+        重測 iOS 登入流程
+      </button>
+      <button id="quick-pair-btn" onclick="togglePairing()" class="px-3 py-1.5 rounded-lg font-medium border transition flex items-center gap-1.5">
+        <span id="quick-pair-dot" class="w-2 h-2 rounded-full"></span>
+        <span id="quick-pair-label">模擬區網配對</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Prototype Stage -->
+  <main class="p-4 lg:p-5 max-w-[1680px] mx-auto">
+    <div id="stage-grid" class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+      <!-- ========================================================= -->
+      <!-- WINDOWS DESKTOP FRAME -->
+      <!-- ========================================================= -->
+      <section id="desktop-wrapper" class="xl:col-span-8 min-w-0">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-xs font-medium text-[var(--muted-foreground)] flex items-center gap-2">
+            <span>Windows 電腦端 — 大螢幕鍵盤核對工作台</span>
+            <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[11px]">支援鍵盤 Enter / ← / →</span>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">極簡白商務風格</div>
+        </div>
+
+        <div class="invox-surface rounded-xl border border-slate-200 shadow-lg overflow-hidden flex flex-col" style="height: 700px;">
+          <!-- Top Bar -->
+          <div class="h-13 px-3.5 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <button onclick="toggleDesktopSidebar()" title="收合/展開側邊欄" class="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+              </button>
+              <select id="desktop-batch-select" onchange="switchDesktopBatch(this.value)" class="text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-slate-400">
+                <option value="batch-1">2026-12-19 報帳批次</option>
+                <option value="batch-2">2026-12-12 差旅發票 (已封存)</option>
+              </select>
+              <button onclick="createNewBatch()" class="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition whitespace-nowrap">＋新批次</button>
+            </div>
+
+            <button id="desktop-pair-capsule" onclick="openPairingModal()" class="px-3 py-1 rounded-full border text-xs font-medium flex items-center gap-2 transition shrink-0">
+              <span id="desktop-pair-dot" class="w-2 h-2 rounded-full"></span>
+              <span id="desktop-pair-text">配對手機</span>
+            </button>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="showToast('Google Sheets：2026_公司報帳（分頁：12月）已連結')" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium hover:bg-emerald-100 transition">
+                <svg class="w-3.5 h-3.5 text-emerald-600" fill="currentColor" viewBox="0 0 20 20"><path d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm2 4h8v2H6V7zm0 4h5v2H6v-2z"/></svg>
+                <span>12月報帳</span>
+                <span id="desktop-pending-sync-badge" class="hidden px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 text-[11px]">1 待同步</span>
+              </button>
+              <button onclick="openExportPdfModal('desktop')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition shadow-sm whitespace-nowrap">匯出合併 PDF</button>
+              <button onclick="openSettingsModal()" title="設定與欄位範本" class="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 15a3 3 0 100-6 3 3 0 000 6z"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Desktop Body -->
+          <div class="flex-1 flex min-h-0 overflow-hidden bg-slate-50">
+            <aside id="desktop-sidebar" class="w-[230px] shrink-0 bg-white border-r border-slate-200 flex flex-col min-h-0 transition-all">
+              <div class="p-2.5 border-b border-slate-100 flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-700">待確認佇列</span>
+                <span id="queue-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">0</span>
+              </div>
+              <div id="desktop-queue-list" class="overflow-y-auto p-2 space-y-1.5 max-h-[250px] border-b border-slate-200"></div>
+
+              <div class="p-2.5 border-b border-slate-100 flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-700">已確認清單</span>
+                <span id="confirmed-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">0</span>
+              </div>
+              <div id="desktop-confirmed-list" class="flex-1 overflow-y-auto p-2 space-y-1.5"></div>
+            </aside>
+
+            <!-- Center Pane: Invoice Image Viewer -->
+            <div class="flex-[42] min-w-0 flex flex-col border-r border-slate-200 bg-slate-100/80">
+              <div class="px-3 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span id="desktop-source-badge" class="px-2 py-0.5 rounded-full font-medium text-[11px]">QR Code 辨識</span>
+                  <span id="desktop-zoom-label" class="text-slate-500 font-mono text-[11px]">100%</span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button onclick="zoomImage(-0.15)" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 border border-slate-200" title="縮小">－</button>
+                  <button onclick="zoomImage(0.15)" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 border border-slate-200" title="放大">＋</button>
+                  <button onclick="rotateImage()" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 border border-slate-200" title="旋轉 90°">↻ 90°</button>
+                  <button onclick="resetImageTransform()" class="px-2 py-1 rounded hover:bg-slate-100 text-slate-600 border border-slate-200" title="重設視圖">復原</button>
+                </div>
+              </div>
+
+              <div id="image-viewport" class="flex-1 relative overflow-hidden flex items-center justify-center cursor-grab active:cursor-grabbing select-none p-4">
+                <div id="image-stage" class="transition-transform duration-100 origin-center"></div>
+                <div class="absolute bottom-2.5 left-3 px-2 py-1 rounded bg-white/90 border border-slate-200 text-[11px] text-slate-500 shadow-xs pointer-events-none">
+                  滾輪縮放 · 拖曳平移 · 梯形校正原圖
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Pane: Review & Edit Form -->
+            <div class="flex-[38] min-w-[290px] bg-white flex flex-col min-h-0">
+              <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-semibold text-slate-900" id="desktop-form-title">確認與編輯表單</div>
+                  <div class="text-[11px] text-slate-500" id="desktop-form-subtitle">依欄位範本順序排列</div>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button onclick="navigateDesktopRecord(-1)" title="上一筆 (←)" class="px-2 py-1 rounded border border-slate-200 text-xs text-slate-600 hover:bg-slate-100">←</button>
+                  <button onclick="navigateDesktopRecord(1)" title="下一筆 (→)" class="px-2 py-1 rounded border border-slate-200 text-xs text-slate-600 hover:bg-slate-100">→</button>
+                </div>
+              </div>
+
+              <div id="desktop-dup-banner" class="hidden mx-4 mt-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
+                <span class="font-bold">⚠</span>
+                <div>
+                  <div class="font-semibold">偵測到重複發票號碼</div>
+                  <div class="text-[11px] text-amber-800">此發票號碼已存在於目前批次中，請確認是否為重複掃描。</div>
+                </div>
+              </div>
+
+              <div id="desktop-form-fields" class="flex-1 overflow-y-auto px-4 py-3 space-y-2.5"></div>
+
+              <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 space-y-2">
+                <button id="desktop-confirm-btn" onclick="confirmDesktopRecord()" class="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition flex items-center justify-center gap-2 shadow-sm">
+                  <span id="desktop-confirm-label">確認並寫入 Google Sheets</span>
+                  <span class="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-mono">Enter</span>
+                </button>
+                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                  <div class="flex items-center gap-1.5">
+                    <span class="kbd-key">Enter</span><span>確認並切下一張</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="kbd-key">←</span><span class="kbd-key">→</span><span>切換上下筆</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- iOS MOBILE FRAME -->
+      <!-- ========================================================= -->
+      <section id="mobile-wrapper" class="xl:col-span-4 flex flex-col items-center">
+        <div class="w-full max-w-[360px] flex items-center justify-between mb-2">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">iOS 手機端</div>
+          <div id="mobile-mode-pill" class="text-[11px] px-2 py-0.5 rounded-full font-medium bg-[var(--card)] border border-[var(--border)]">未登入</div>
+        </div>
+
+        <!-- iPhone Bezel -->
+        <div class="w-full max-w-[360px] bg-slate-900 rounded-[40px] p-2.5 shadow-2xl border border-slate-700">
+          <div class="invox-surface rounded-[32px] overflow-hidden flex flex-col relative" style="height: 680px;">
+            <!-- iOS Status Bar -->
+            <div class="h-9 px-5 pt-1.5 flex items-center justify-between text-[11px] font-semibold bg-white text-slate-900 shrink-0 z-20">
+              <span>21:02</span>
+              <div class="w-20 h-4 bg-slate-900 rounded-full"></div>
+              <div class="flex items-center gap-1 text-[10px]">
+                <span>5G</span>
+                <span>100%</span>
+              </div>
+            </div>
+
+            <!-- Companion Mode Green Banner (When paired & session active) -->
+            <div id="mobile-companion-bar" class="hidden px-3.5 py-2 bg-emerald-600 text-white text-xs flex items-center justify-between shrink-0 z-20">
+              <div class="flex items-center gap-1.5 font-medium">
+                <span class="w-2 h-2 rounded-full bg-emerald-200 animate-pulse"></span>
+                <span>已配對</span>
+              </div>
+              <button onclick="openUnpairConfirm()" class="px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 text-[11px] font-medium transition">中斷</button>
+            </div>
+
+            <!-- Mobile Screen Content Area -->
+            <div id="mobile-screen" class="flex-1 min-h-0 flex flex-col relative overflow-hidden bg-slate-50"></div>
+
+            <!-- iOS Bottom Tab Bar -->
+            <nav id="mobile-tab-bar" class="h-14 bg-white border-t border-slate-200 grid grid-cols-3 text-[11px] font-medium shrink-0 z-20">
+              <button onclick="setMobileTab('work')" id="tab-work" class="flex flex-col items-center justify-center gap-0.5 text-slate-900">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M4 7V5a2 2 0 012-2h2M20 7V5a2 2 0 00-2-2h-2M4 17v2a2 2 0 002 2h2M20 17v2a2 2 0 01-2 2h-2"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+                <span>作業</span>
+              </button>
+              <button onclick="setMobileTab('history')" id="tab-history" class="flex flex-col items-center justify-center gap-0.5 text-slate-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+                <span>歷史批次</span>
+              </button>
+              <button onclick="setMobileTab('settings')" id="tab-settings" class="flex flex-col items-center justify-center gap-0.5 text-slate-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+                <span>設定</span>
+              </button>
+            </nav>
+
+            <!-- Mobile Modal Overlay (Edit Form / Date Wheel / Unpair Confirm / Share Sheet / Sent List) -->
+            <div id="mobile-overlay" class="hidden absolute inset-0 z-30 bg-slate-900/45 flex items-end"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Desktop Modals -->
+  <div id="global-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div id="global-modal-card" class="invox-surface rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl border border-slate-700"></div>
+
+  <script>
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    const state = {
+      viewMode: 'both',
+      paired: false,
+      desktopSidebarOpen: true,
+      // Mobile Flow States
+      mobileLoggedIn: false,      // Start on Login Gate to demonstrate the requested flow!
+      mobileTab: 'work',
+      mobileSessionStarted: false, // Pre-session (batch name input) vs Active session
+      mobileBatchName: '2026-12-19',
+      mobileBatchRecords: [],      // Starts empty when clicking 【開始作業】!
+      historyBatches: [
+        {
+          id: 'hist-1',
+          name: '2026-12-12 差旅發票',
+          archived: true,
+          records: [
+            { id: 'h1-1', source: 'qr', type: 'electronic', date: '2026-12-12', invoiceNo: 'TR-10293847', sellerTaxId: '27981234', sellerName: '台灣高鐵台北站', subtotal: '', tax: '', total: '1490', note: '高雄出差去程', category: '差旅費', synced: true },
+            { id: 'h1-2', source: 'ocr', type: 'triplicate', date: '2026-12-12', invoiceNo: 'TR-55829103', sellerTaxId: '88291034', sellerName: '漢來大飯店', subtotal: '3619', tax: '181', total: '3800', note: '住宿一晚', category: '差旅費', synced: true }
+          ]
+        },
+        {
+          id: 'hist-2',
+          name: '2026-11-30 十一月雜支',
+          archived: true,
+          records: [
+            { id: 'h2-1', source: 'qr', type: 'electronic', date: '2026-11-28', invoiceNo: 'NV-44102938', sellerTaxId: '24536806', sellerName: '統一超商股份有限公司', subtotal: '', tax: '', total: '240', note: '茶水點心', category: '雜支', synced: true }
+          ]
+        }
+      ],
+      previewHistoryBatchId: null,
+      mobileCameraOpen: false,
+      mobileScanMode: 'qr',        // 'qr' | 'ocr'
+      mobileOverlayVisible: true,  // Eye icon toggle!
+      mobilePairingCamera: false,  // Camera scanning desktop pairing QR
+      mobileSentDrawerOpen: false, // Companion mode sent list toggle!
+      mobileSentPreviewIdx: null,  // Selected thumbnail index in sent drawer
+      // Settings
+      pdfHeaderEnabled: true,
+      taxReverseEnabled: false,
+      // Desktop Image Transform
+      zoom: 1,
+      rotation: 0,
+      panX: 0,
+      panY: 0,
+      // Field Schema (Ordered per UX review: 賣方名稱 -> 日期/類別 -> 發票號碼/賣方統編 -> 總計金額 -> 未稅/稅額 -> 備註)
+      fields: [
+        { key: 'sellerName', label: '賣方名稱', enabled: true, short: false },
+        { key: 'date', label: '日期', enabled: true, short: true },
+        { key: 'category', label: '類別', enabled: true, short: true, custom: true },
+        { key: 'invoiceNo', label: '發票號碼', enabled: true, short: true },
+        { key: 'sellerTaxId', label: '賣方統編', enabled: true, short: true },
+        { key: 'total', label: '總計金額', enabled: true, short: false },
+        { key: 'subtotal', label: '未稅金額', enabled: true, short: true },
+        { key: 'tax', label: '稅額', enabled: true, short: true },
+        { key: 'note', label: '備註', enabled: true, short: false }
+      ],
+      selectedId: 'inv-101',
+      sentFromPhone: [],
+      records: [
+        {
+          id: 'inv-101',
+          status: 'queue',
+          source: 'qr',
+          type: 'electronic',
+          date: '2026-12-19',
+          invoiceNo: 'AB-48291035',
+          sellerTaxId: '24536806',
+          sellerName: '統一超商股份有限公司',
+          subtotal: '',
+          tax: '',
+          total: '185',
+          note: '會議咖啡',
+          category: '交際費',
+          synced: false
+        },
+        {
+          id: 'inv-102',
+          status: 'queue',
+          source: 'ocr',
+          type: 'triplicate',
+          date: '2026-12-19',
+          invoiceNo: 'CD-77310924',
+          sellerTaxId: '80192837',
+          sellerName: '大安文具行',
+          subtotal: '1200',
+          tax: '60',
+          total: '1260',
+          note: '',
+          category: '',
+          synced: false
+        },
+        {
+          id: 'inv-103',
+          status: 'queue',
+          source: 'qr',
+          type: 'electronic',
+          date: '2026-12-18',
+          invoiceNo: 'EF-11203948',
+          sellerTaxId: '53091822',
+          sellerName: '台灣中油股份有限公司',
+          subtotal: '952',
+          tax: '48',
+          total: '1000',
+          note: '公務車加油（重複測試）',
+          category: '差旅費',
+          synced: false
+        },
+        {
+          id: 'inv-099',
+          status: 'confirmed',
+          source: 'qr',
+          type: 'electronic',
+          date: '2026-12-18',
+          invoiceNo: 'EF-11203948',
+          sellerTaxId: '53091822',
+          sellerName: '台灣中油股份有限公司',
+          subtotal: '952',
+          tax: '48',
+          total: '1000',
+          note: '公務車加油',
+          category: '差旅費',
+          synced: true,
+          sheetRow: 14
+        },
+        {
+          id: 'inv-098',
+          status: 'confirmed',
+          source: 'ocr',
+          type: 'triplicate',
+          date: '2026-12-17',
+          invoiceNo: 'GH-90812345',
+          sellerTaxId: '28471920',
+          sellerName: '信義影印輸出中心',
+          subtotal: '480',
+          tax: '24',
+          total: '504',
+          note: '提案簡報印刷',
+          category: '文具印刷',
+          synced: false,
+          sheetRow: null
+        }
+      ],
+      samplePoolIndex: 0,
+      samplePool: [
+        { hasQr: true, source: 'qr', type: 'electronic', date: '2026-12-19', invoiceNo: 'JK-55192034', sellerTaxId: '22099131', sellerName: '全家便利商店', subtotal: '', tax: '', total: '120', note: '', category: '雜支' },
+        { hasQr: false, source: 'ocr', type: 'triplicate', date: '2026-12-19', invoiceNo: 'LM-88401293', sellerTaxId: '16839201', sellerName: '台北光華資訊', subtotal: '2857', tax: '143', total: '3000', note: '', category: '設備採購' },
+        { hasQr: true, source: 'qr', type: 'electronic', date: '2026-12-19', invoiceNo: 'NP-33910284', sellerTaxId: '27981234', sellerName: '高鐵台北站', subtotal: '', tax: '', total: '1490', note: '新竹出差', category: '差旅費' }
+      ]
+    };
+
+    // =========================================================================
+    // SVG INVOICE MOCKUPS (With exact aligned OCR coordinates!)
+    // =========================================================================
+    function renderInvoiceSvg(rec, compact = false, showOcrOverlay = false) {
+      if (!rec) return `<div class="text-xs text-slate-400">目前無選取發票</div>`;
+      const w = compact ? 236 : 280;
+
+      if (rec.type === 'triplicate') {
+        return `
+          <svg width="${w}" viewBox="0 0 320 400" class="rounded-lg shadow-md border border-slate-200 bg-white block">
+            <rect width="320" height="400" fill="#ffffff"/>
+            <rect x="14" y="14" width="292" height="372" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+            <text x="160" y="42" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">統一發票（三聯式）</text>
+            <text x="160" y="60" text-anchor="middle" font-size="12" fill="#475569">中華民國 115 年 11–12 月份</text>
+            <text x="26" y="88" font-size="12" fill="#334155">發票號碼：<tspan font-family="monospace" font-weight="700" fill="#0f172a">${rec.invoiceNo || '—'}</tspan></text>
+            <text x="26" y="108" font-size="12" fill="#334155">開立日期：${rec.date || '—'}</text>
+            <text x="26" y="128" font-size="12" fill="#334155">賣方名稱：${rec.sellerName || '—'}</text>
+            <text x="26" y="148" font-size="12" fill="#334155">統一編號：<tspan font-family="monospace">${rec.sellerTaxId || '—'}</tspan></text>
+            <line x1="22" y1="166" x2="298" y2="166" stroke="#cbd5e1" stroke-width="1"/>
+            <text x="26" y="186" font-size="12" font-weight="600" fill="#475569">品名</text>
+            <text x="235" y="186" font-size="12" font-weight="600" fill="#475569">金額</text>
+            <line x1="22" y1="194" x2="298" y2="194" stroke="#e2e8f0" stroke-width="1"/>
+            <text x="26" y="218" font-size="12" fill="#0f172a">辦公用品 / 設備耗材一批</text>
+            <text x="235" y="218" font-size="12" font-family="monospace" fill="#0f172a">${rec.subtotal || rec.total || '—'}</text>
+            <line x1="22" y1="268" x2="298" y2="268" stroke="#cbd5e1" stroke-width="1"/>
+            <text x="26" y="292" font-size="12" fill="#334155">銷售額合計（未稅）：</text>
+            <text x="285" y="292" text-anchor="end" font-size="12" font-family="monospace" fill="#0f172a">NT$ ${rec.subtotal || '—'}</text>
+            <text x="26" y="314" font-size="12" fill="#334155">營業稅（5%）：</text>
+            <text x="285" y="314" text-anchor="end" font-size="12" font-family="monospace" fill="#0f172a">NT$ ${rec.tax || '—'}</text>
+            <text x="26" y="340" font-size="13" font-weight="700" fill="#0f172a">總計：</text>
+            <text x="285" y="340" text-anchor="end" font-size="15" font-weight="700" font-family="monospace" fill="#0f172a">NT$ ${rec.total || '—'}</text>
+            <rect x="220" y="352" width="66" height="24" rx="4" fill="none" stroke="#ef4444" stroke-width="1.2" opacity="0.7"/>
+            <text x="253" y="368" text-anchor="middle" font-size="11" fill="#ef4444" opacity="0.85">統一發票章</text>
+
+            ${showOcrOverlay ? `
+              <!-- Exact pixel-aligned translucent green OCR overlays inside SVG coordinate space -->
+              <g>
+                <rect x="84" y="73" width="110" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="89" y="88" font-size="12" font-family="monospace" font-weight="700" fill="#ffffff">${rec.invoiceNo}</text>
+
+                <rect x="84" y="93" width="96" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="89" y="108" font-size="12" font-family="monospace" font-weight="700" fill="#ffffff">${rec.date}</text>
+
+                <rect x="84" y="113" width="108" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="89" y="128" font-size="12" font-weight="700" fill="#ffffff">${rec.sellerName}</text>
+
+                <rect x="84" y="133" width="84" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="89" y="148" font-size="12" font-family="monospace" font-weight="700" fill="#ffffff">${rec.sellerTaxId}</text>
+
+                <rect x="210" y="277" width="82" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="285" y="292" text-anchor="end" font-size="12" font-family="monospace" font-weight="700" fill="#ffffff">NT$ ${rec.subtotal}</text>
+
+                <rect x="220" y="299" width="72" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="285" y="314" text-anchor="end" font-size="12" font-family="monospace" font-weight="700" fill="#ffffff">NT$ ${rec.tax}</text>
+
+                <rect x="198" y="323" width="94" height="23" rx="3" fill="rgba(16,185,129,0.78)" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="285" y="340" text-anchor="end" font-size="15" font-family="monospace" font-weight="700" fill="#ffffff">NT$ ${rec.total}</text>
+              </g>
+            ` : ''}
+          </svg>
+        `;
+      }
+
+      return `
+        <svg width="${w}" viewBox="0 0 260 410" class="rounded-lg shadow-md border border-slate-200 bg-white block">
+          <rect width="260" height="410" fill="#ffffff"/>
+          <text x="130" y="36" text-anchor="middle" font-size="14" font-weight="700" fill="#0f172a">${rec.sellerName || '電子發票'}</text>
+          <text x="130" y="60" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">電子發票證明聯</text>
+          <text x="130" y="82" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">115年11-12月</text>
+          <text x="130" y="108" text-anchor="middle" font-size="19" font-weight="700" font-family="monospace" fill="#0f172a">${rec.invoiceNo || '—'}</text>
+          <text x="24" y="132" font-size="12" font-family="monospace" fill="#334155">${rec.date || '—'} 14:22:08</text>
+          <text x="24" y="152" font-size="12" fill="#334155">隨機碼：4829</text>
+          <text x="140" y="152" font-size="13" font-weight="700" fill="#0f172a">總計 ${rec.total || '—'}</text>
+          <text x="24" y="172" font-size="12" fill="#334155">賣方 ${rec.sellerTaxId || '—'}</text>
+          <g fill="#0f172a" transform="translate(24, 186)">
+            <rect x="0" y="0" width="3" height="28"/><rect x="5" y="0" width="2" height="28"/><rect x="10" y="0" width="4" height="28"/>
+            <rect x="17" y="0" width="2" height="28"/><rect x="22" y="0" width="5" height="28"/><rect x="30" y="0" width="2" height="28"/>
+            <rect x="35" y="0" width="3" height="28"/><rect x="42" y="0" width="4" height="28"/><rect x="49" y="0" width="2" height="28"/>
+            <rect x="55" y="0" width="5" height="28"/><rect x="64" y="0" width="2" height="28"/><rect x="70" y="0" width="3" height="28"/>
+            <rect x="77" y="0" width="4" height="28"/><rect x="85" y="0" width="2" height="28"/><rect x="91" y="0" width="5" height="28"/>
+            <rect x="100" y="0" width="3" height="28"/><rect x="107" y="0" width="2" height="28"/><rect x="113" y="0" width="4" height="28"/>
+            <rect x="121" y="0" width="2" height="28"/><rect x="127" y="0" width="5" height="28"/><rect x="136" y="0" width="3" height="28"/>
+            <rect x="143" y="0" width="4" height="28"/><rect x="151" y="0" width="2" height="28"/><rect x="157" y="0" width="5" height="28"/>
+            <rect x="166" y="0" width="2" height="28"/><rect x="172" y="0" width="4" height="28"/><rect x="180" y="0" width="3" height="28"/>
+            <rect x="187" y="0" width="5" height="28"/><rect x="196" y="0" width="2" height="28"/><rect x="202" y="0" width="4" height="28"/>
+          </g>
+          <g transform="translate(26, 230)">
+            <rect width="84" height="84" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+            <rect x="8" y="8" width="22" height="22" fill="#0f172a"/><rect x="12" y="12" width="14" height="14" fill="#fff"/><rect x="15" y="15" width="8" height="8" fill="#0f172a"/>
+            <rect x="54" y="8" width="22" height="22" fill="#0f172a"/><rect x="58" y="12" width="14" height="14" fill="#fff"/><rect x="61" y="15" width="8" height="8" fill="#0f172a"/>
+            <rect x="8" y="54" width="22" height="22" fill="#0f172a"/><rect x="12" y="58" width="14" height="14" fill="#fff"/><rect x="15" y="61" width="8" height="8" fill="#0f172a"/>
+            <rect x="38" y="38" width="12" height="12" fill="#0f172a"/><rect x="56" y="54" width="16" height="16" fill="#0f172a"/>
+          </g>
+          <g transform="translate(150, 230)">
+            <rect width="84" height="84" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+            <rect x="8" y="8" width="22" height="22" fill="#0f172a"/><rect x="12" y="12" width="14" height="14" fill="#fff"/><rect x="15" y="15" width="8" height="8" fill="#0f172a"/>
+            <rect x="54" y="8" width="22" height="22" fill="#0f172a"/><rect x="58" y="12" width="14" height="14" fill="#fff"/><rect x="61" y="15" width="8" height="8" fill="#0f172a"/>
+            <rect x="8" y="54" width="22" height="22" fill="#0f172a"/><rect x="12" y="58" width="14" height="14" fill="#fff"/><rect x="15" y="61" width="8" height="8" fill="#0f172a"/>
+            <rect x="40" y="34" width="14" height="14" fill="#0f172a"/><rect x="44" y="58" width="24" height="12" fill="#0f172a"/>
+          </g>
+          <line x1="20" y1="336" x2="240" y2="336" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+          <text x="130" y="362" text-anchor="middle" font-size="12" fill="#64748b">退貨憑電子發票證明聯正本辦理</text>
+          <text x="130" y="384" text-anchor="middle" font-size="11" fill="#94a3b8">AVCapture + Vision 透視校正</text>
+
+          ${showOcrOverlay ? `
+            <!-- Exact pixel-aligned translucent green OCR overlays inside SVG coordinate space -->
+            <g>
+              <rect x="52" y="19" width="156" height="23" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+              <text x="130" y="36" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">${rec.sellerName}</text>
+
+              <rect x="55" y="88" width="150" height="26" rx="3" fill="rgba(16,185,129,0.75)" stroke="#a7f3d0" stroke-width="1"/>
+              <text x="130" y="108" text-anchor="middle" font-size="19" font-weight="700" font-family="monospace" fill="#ffffff">${rec.invoiceNo}</text>
+
+              <rect x="20" y="117" width="84" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+              <text x="24" y="132" font-size="12" font-family="monospace" font-weight="700" fill="#ffffff">${rec.date}</text>
+
+              <rect x="136" y="136" width="84" height="21" rx="3" fill="rgba(16,185,129,0.75)" stroke="#a7f3d0" stroke-width="1"/>
+              <text x="140" y="152" font-size="13" font-weight="700" fill="#ffffff">總計 ${rec.total}</text>
+
+              <rect x="20" y="157" width="104" height="20" rx="3" fill="rgba(16,185,129,0.72)" stroke="#a7f3d0" stroke-width="1"/>
+              <text x="24" y="172" font-size="12" font-weight="700" fill="#ffffff">賣方 ${rec.sellerTaxId}</text>
+            </g>
+          ` : ''}
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function isDuplicateInvoice(rec) {
+      if (!rec || !rec.invoiceNo) return false;
+      const norm = rec.invoiceNo.replace(/-/g, '').trim().toUpperCase();
+      return state.records.some(r => r.id !== rec.id && (r.invoiceNo || '').replace(/-/g, '').trim().toUpperCase() === norm);
+    }
+
+    function getOrderedDesktopRecords() {
+      const q = state.records.filter(r => r.status === 'queue');
+      const c = state.records.filter(r => r.status === 'confirmed');
+      return [...q, ...c];
+    }
+
+    function resetMobileToLogin() {
+      state.mobileLoggedIn = false;
+      state.mobileSessionStarted = false;
+      state.mobileCameraOpen = false;
+      state.mobilePairingCamera = false;
+      state.paired = false;
+      closeMobileOverlay();
+      renderAll();
+      showToast('已重置 iOS 至未登入畫面');
+    }
+
+    // =========================================================================
+    // VIEW MODE & PAIRING
+    // =========================================================================
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      const d = document.getElementById('desktop-wrapper');
+      const m = document.getElementById('mobile-wrapper');
+      ['both', 'desktop', 'mobile'].forEach(k => {
+        const btn = document.getElementById('view-' + k);
+        btn.className = k === mode
+          ? 'px-2.5 py-1 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] transition'
+          : 'px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition';
+      });
+      if (mode === 'both') {
+        d.className = 'xl:col-span-8 min-w-0';
+        m.className = 'xl:col-span-4 flex flex-col items-center';
+      } else if (mode === 'desktop') {
+        d.className = 'xl:col-span-12 min-w-0';
+        m.className = 'hidden';
+      } else {
+        d.className = 'hidden';
+        m.className = 'xl:col-span-12 flex flex-col items-center';
+      }
+    }
+
+    function togglePairing() {
+      state.paired = !state.paired;
+      state.mobilePairingCamera = false;
+      if (state.paired) state.mobileLoggedIn = true;
+      closeGlobalModal();
+      closeMobileOverlay();
+      renderAll();
+      showToast(state.paired ? '區網配對成功！按鈕已更新為【已配對】' : '已取消區網配對');
+    }
+
+    // =========================================================================
+    // DESKTOP RENDERING
+    // =========================================================================
+    function toggleDesktopSidebar() {
+      state.desktopSidebarOpen = !state.desktopSidebarOpen;
+      document.getElementById('desktop-sidebar').classList.toggle('hidden', !state.desktopSidebarOpen);
+    }
+
+    function switchDesktopBatch(val) {
+      showToast(val === 'batch-1' ? '已切換至：2026-12-19 報帳批次' : '已切換至封存批次：2026-12-12 差旅發票');
+    }
+
+    function createNewBatch() {
+      showToast('已建立新作業批次（模擬）');
+    }
+
+    function renderDesktop() {
+      const cap = document.getElementById('desktop-pair-capsule');
+      const dot = document.getElementById('desktop-pair-dot');
+      const txt = document.getElementById('desktop-pair-text');
+      const qBtn = document.getElementById('quick-pair-btn');
+      const qDot = document.getElementById('quick-pair-dot');
+      const qLbl = document.getElementById('quick-pair-label');
+
+      if (state.paired) {
+        cap.className = 'px-3 py-1 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium flex items-center gap-2 transition shrink-0';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+        txt.textContent = 'iPhone 已連線';
+        qBtn.className = 'px-3 py-1.5 rounded-lg font-medium border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 transition flex items-center gap-1.5';
+        qDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        qLbl.textContent = '已配對（點此取消）';
+      } else {
+        cap.className = 'px-3 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium flex items-center gap-2 transition shrink-0';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        txt.textContent = '配對手機 (QR)';
+        qBtn.className = 'px-3 py-1.5 rounded-lg font-medium border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--accent)] transition flex items-center gap-1.5';
+        qDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        qLbl.textContent = '模擬區網配對';
+      }
+
+      const pendingSyncCount = state.records.filter(r => r.status === 'confirmed' && !r.synced).length;
+      const syncBadge = document.getElementById('desktop-pending-sync-badge');
+      if (pendingSyncCount > 0) {
+        syncBadge.textContent = `${pendingSyncCount} 待同步`;
+        syncBadge.classList.remove('hidden');
+      } else {
+        syncBadge.classList.add('hidden');
+      }
+
+      const queue = state.records.filter(r => r.status === 'queue');
+      const confirmed = state.records.filter(r => r.status === 'confirmed');
+      document.getElementById('queue-count-badge').textContent = queue.length;
+      document.getElementById('confirmed-count-badge').textContent = confirmed.length;
+
+      const qEl = document.getElementById('desktop-queue-list');
+      qEl.innerHTML = queue.length === 0
+        ? `<div class="text-[11px] text-slate-400 text-center py-4">佇列已清空 ✓</div>`
+        : queue.map(r => {
+            const active = r.id === state.selectedId;
+            const dup = isDuplicateInvoice(r);
+            return `
+              <button onclick="selectDesktopRecord('${r.id}')" class="w-full text-left p-2 rounded-lg border transition ${active ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'}">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-mono text-xs font-semibold truncate">${r.invoiceNo || '未辨識號碼'}</span>
+                  <span class="text-[11px] font-semibold ${active ? 'text-emerald-300' : 'text-slate-600'}">$${r.total || '?'}</span>
+                </div>
+                <div class="flex items-center justify-between mt-1 text-[11px] ${active ? 'text-slate-300' : 'text-slate-500'}">
+                  <span class="truncate">${r.sellerName || '待補賣方'}</span>
+                  ${dup ? `<span class="px-1 rounded bg-amber-400 text-slate-950 font-semibold text-[10px]">重複</span>` : ''}
+                </div>
+              </button>
+            `;
+          }).join('');
+
+      const cEl = document.getElementById('desktop-confirmed-list');
+      cEl.innerHTML = confirmed.map(r => {
+        const active = r.id === state.selectedId;
+        return `
+          <button onclick="selectDesktopRecord('${r.id}')" class="w-full text-left p-2 rounded-lg border transition ${active ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-mono text-xs font-medium truncate">${r.invoiceNo}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full font-medium ${r.synced ? (active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 text-emerald-700') : 'bg-amber-100 text-amber-800'}">
+                ${r.synced ? '已同步' : '待同步'}
+              </span>
+            </div>
+            <div class="flex items-center justify-between mt-1 text-[11px] ${active ? 'text-slate-300' : 'text-slate-500'}">
+              <span class="truncate">${r.sellerName}</span>
+              <span class="font-mono">$${r.total}</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      const rec = state.records.find(r => r.id === state.selectedId) || queue[0] || confirmed[0];
+      if (rec) state.selectedId = rec.id;
+
+      const srcBadge = document.getElementById('desktop-source-badge');
+      if (rec) {
+        if (rec.source === 'qr') {
+          srcBadge.className = 'px-2 py-0.5 rounded-full font-medium text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200';
+          srcBadge.textContent = 'QR Code 辨識';
+        } else if (rec.source === 'ocr') {
+          srcBadge.className = 'px-2 py-0.5 rounded-full font-medium text-[11px] bg-blue-50 text-blue-700 border border-blue-200';
+          srcBadge.textContent = 'OCR 關鍵字';
+        } else {
+          srcBadge.className = 'px-2 py-0.5 rounded-full font-medium text-[11px] bg-orange-50 text-orange-700 border border-orange-200';
+          srcBadge.textContent = '需手動補填';
+        }
+      }
+      document.getElementById('image-stage').innerHTML = renderInvoiceSvg(rec, false, false);
+      applyImageTransform();
+
+      document.getElementById('desktop-dup-banner').classList.toggle('hidden', !isDuplicateInvoice(rec));
+
+      const titleEl = document.getElementById('desktop-form-title');
+      const subEl = document.getElementById('desktop-form-subtitle');
+      const btnLbl = document.getElementById('desktop-confirm-label');
+      if (rec && rec.status === 'confirmed') {
+        titleEl.textContent = '修改已確認發票';
+        subEl.textContent = rec.synced ? `將同步更新 Google Sheets 第 ${rec.sheetRow || 15} 列` : '目前為待同步狀態，儲存後將嘗試寫入';
+        btnLbl.textContent = '儲存並更新 Google Sheets 對應列';
+      } else {
+        titleEl.textContent = '確認與編輯表單';
+        subEl.textContent = '空值欄位以淺橘色高亮提示，點擊即可編輯';
+        btnLbl.textContent = '確認並寫入 Google Sheets';
+      }
+
+      const fieldsContainer = document.getElementById('desktop-form-fields');
+      if (!rec) {
+        fieldsContainer.innerHTML = `<div class="text-xs text-slate-400 text-center py-10">目前沒有可檢視的發票</div>`;
+      } else {
+        fieldsContainer.innerHTML = state.fields.filter(f => f.enabled).map(f => {
+          const val = rec[f.key] ?? '';
+          const isEmpty = String(val).trim() === '';
+          return `
+            <label class="block">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-semibold text-slate-600">${f.label}</span>
+                ${isEmpty ? `<span class="text-[10px] font-medium text-orange-600">未辨識 / 待填</span>` : ''}
+              </div>
+              <input
+                type="text"
+                value="${String(val).replace(/"/g, '&quot;')}"
+                oninput="updateRecordField('${rec.id}', '${f.key}', this)"
+                placeholder="請輸入${f.label}..."
+                class="w-full px-2.5 py-1.5 rounded-lg border text-xs text-slate-900 bg-white border-slate-200 focus:outline-none focus:border-slate-900 transition ${isEmpty ? 'empty-field' : ''}"
+              />
+            </label>
+          `;
+        }).join('');
+      }
+    }
+
+    function selectDesktopRecord(id) { state.selectedId = id; resetImageTransform(); renderDesktop(); }
+    function updateRecordField(id, key, inputEl) {
+      const rec = state.records.find(r => r.id === id);
+      if (!rec) return;
+      rec[key] = inputEl.value;
+      inputEl.classList.toggle('empty-field', inputEl.value.trim() === '');
+      if (key === 'invoiceNo') document.getElementById('desktop-dup-banner').classList.toggle('hidden', !isDuplicateInvoice(rec));
+    }
+    function confirmDesktopRecord() {
+      const rec = state.records.find(r => r.id === state.selectedId);
+      if (!rec) return;
+      const wasQueue = rec.status === 'queue';
+      rec.status = 'confirmed';
+      rec.synced = true;
+      if (!rec.sheetRow) rec.sheetRow = 15 + state.records.filter(r => r.status === 'confirmed').length;
+      if (wasQueue) {
+        showToast(`已寫入 Google Sheets（${rec.invoiceNo || '未命名'}）→ 自動切換下一張`);
+        const nextQueue = state.records.find(r => r.status === 'queue');
+        if (nextQueue) state.selectedId = nextQueue.id;
+      } else {
+        showToast(`已更新 Google Sheets 第 ${rec.sheetRow} 列（${rec.invoiceNo}）`);
+      }
+      resetImageTransform();
+      renderAll();
+    }
+    function navigateDesktopRecord(delta) {
+      const list = getOrderedDesktopRecords();
+      if (list.length === 0) return;
+      const idx = list.findIndex(r => r.id === state.selectedId);
+      state.selectedId = list[(idx + delta + list.length) % list.length].id;
+      resetImageTransform();
+      renderDesktop();
+    }
+
+    // Image Gestures
+    function applyImageTransform() {
+      document.getElementById('image-stage').style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom}) rotate(${state.rotation}deg)`;
+      document.getElementById('desktop-zoom-label').textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+    function zoomImage(d) { state.zoom = Math.min(2.4, Math.max(0.5, state.zoom + d)); applyImageTransform(); }
+    function rotateImage() { state.rotation = (state.rotation + 90) % 360; applyImageTransform(); }
+    function resetImageTransform() { state.zoom = 1; state.rotation = 0; state.panX = 0; state.panY = 0; applyImageTransform(); }
+
+    (function setupImageGestures() {
+      const vp = document.getElementById('image-viewport');
+      let dragging = false, sx = 0, sy = 0;
+      vp.addEventListener('wheel', e => { e.preventDefault(); zoomImage(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: false });
+      vp.addEventListener('mousedown', e => { dragging = true; sx = e.clientX - state.panX; sy = e.clientY - state.panY; });
+      window.addEventListener('mousemove', e => { if (!dragging) return; state.panX = e.clientX - sx; state.panY = e.clientY - sy; applyImageTransform(); });
+      window.addEventListener('mouseup', () => dragging = false);
+    })();
+
+    window.addEventListener('keydown', e => {
+      if (!document.getElementById('global-modal').classList.contains('hidden')) return;
+      if (state.viewMode === 'mobile') return;
+      const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+      if (e.key === 'Enter') { e.preventDefault(); confirmDesktopRecord(); }
+      else if (e.key === 'ArrowLeft' && tag !== 'input' && tag !== 'textarea') { e.preventDefault(); navigateDesktopRecord(-1); }
+      else if (e.key === 'ArrowRight' && tag !== 'input' && tag !== 'textarea') { e.preventDefault(); navigateDesktopRecord(1); }
+    });
+
+    // =========================================================================
+    // iOS MOBILE RENDERING & INTERACTIONS (v2)
+    // =========================================================================
+    function setMobileTab(tab) {
+      state.mobileTab = tab;
+      state.mobileCameraOpen = false;
+      state.mobilePairingCamera = false;
+      renderMobile();
+    }
+
+    function renderMobile() {
+      const pill = document.getElementById('mobile-mode-pill');
+      const bar = document.getElementById('mobile-companion-bar');
+      const tabBar = document.getElementById('mobile-tab-bar');
+      const screen = document.getElementById('mobile-screen');
+
+      // 1. Login Gate
+      if (!state.mobileLoggedIn) {
+        pill.textContent = '登入畫面';
+        pill.className = 'text-[11px] px-2 py-0.5 rounded-full font-medium bg-[var(--card)] border border-[var(--border)]';
+        bar.classList.add('hidden');
+        tabBar.classList.add('hidden');
+        renderMobileLoginScreen(screen);
+        return;
+      }
+
+      // 2. Pairing Camera (triggered from 【掃碼配對】)
+      if (state.mobilePairingCamera) {
+        pill.textContent = '掃描電腦配對碼';
+        bar.classList.add('hidden');
+        tabBar.classList.add('hidden');
+        renderMobilePairingCamera(screen);
+        return;
+      }
+
+      // 3. Companion Mode Active Scanner (when paired AND session started)
+      if (state.paired && state.mobileSessionStarted) {
+        pill.textContent = '雙端協作模式（極簡掃描器）';
+        pill.className = 'text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-500/15 text-emerald-600 border border-emerald-500/30';
+        bar.classList.remove('hidden');
+        tabBar.classList.add('hidden');
+        renderMobileCompanionScanner(screen);
+        return;
+      }
+
+      bar.classList.add('hidden');
+
+      // 4. Standalone Fullscreen Camera
+      if (state.mobileCameraOpen) {
+        pill.textContent = '手機獨立模式（即時辨識）';
+        tabBar.classList.add('hidden');
+        renderMobileStandaloneCamera(screen);
+        return;
+      }
+
+      // 5. Normal Tabbed Views
+      pill.textContent = state.paired ? '已配對（待開始作業）' : (state.mobileSessionStarted ? '手機獨立模式（作業中）' : '手機獨立模式（待開始）');
+      pill.className = state.paired
+        ? 'text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-500/15 text-emerald-600 border border-emerald-500/30'
+        : 'text-[11px] px-2 py-0.5 rounded-full font-medium bg-[var(--card)] border border-[var(--border)]';
+
+      tabBar.classList.remove('hidden');
+      ['work', 'history', 'settings'].forEach(t => {
+        const el = document.getElementById('tab-' + t);
+        el.className = `flex flex-col items-center justify-center gap-0.5 transition ${state.mobileTab === t ? 'text-slate-900 font-semibold' : 'text-slate-400'}`;
+      });
+
+      if (state.mobileTab === 'work') {
+        if (!state.mobileSessionStarted) renderMobilePreSessionScreen(screen);
+        else renderMobileActiveWorkScreen(screen);
+      } else if (state.mobileTab === 'history') {
+        renderMobileHistoryTab(screen);
+      } else {
+        renderMobileSettingsTab(screen);
+      }
+    }
+
+    // --- 1. Login Screen ---
+    function renderMobileLoginScreen(screen) {
+      screen.innerHTML = `
+        <div class="flex-1 bg-white flex flex-col justify-between p-6">
+          <div class="pt-14 text-center space-y-3">
+            <div class="mx-auto w-14 h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-bold text-xl tracking-tight shadow-md">IX</div>
+            <h1 class="text-xl font-bold text-slate-900 tracking-tight">Invox</h1>
+            <p class="text-xs text-slate-500 leading-relaxed max-w-[230px] mx-auto">
+              極簡商務發票掃描與即時建表工具。<br/>登入 Google 帳號以安全同步至你的專屬試算表。
+            </p>
+          </div>
+          <div class="space-y-3 pb-8">
+            <button onclick="loginMobile()" class="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold shadow-sm flex items-center justify-center gap-2.5 transition active:scale-[0.99]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/><path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"/><path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+              <span>使用 Google 帳號登入</span>
+            </button>
+            <div class="text-center text-[10px] text-slate-400">
+              僅申請非敏感 drive.file 權限 · 不存取其他雲端檔案
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function loginMobile() {
+      state.mobileLoggedIn = true;
+      state.mobileTab = 'work';
+      state.mobileSessionStarted = false;
+      renderMobile();
+      showToast('Google 登入成功，預設進入「作業」分頁');
+    }
+
+    // Helper: Pairing Icon Button (used in both Pre-Session and Active Work Screen)
+    function renderMobilePairIconBtn() {
+      const clickHandler = state.paired ? 'openUnpairConfirm()' : 'openMobilePairingCamera()';
+      const title = state.paired ? '已配對（點擊取消配對）' : '掃碼配對電腦';
+      return `
+        <button onclick="${clickHandler}" title="${title}" class="relative p-1.5 rounded-lg border transition ${state.paired ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}">
+          <!-- Desktop / QR Link Pair Icon -->
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <rect x="2" y="4" width="14" height="10" rx="1.8"/>
+            <path d="M6 18h6M9 14v4"/>
+            <rect x="15" y="10" width="7" height="11" rx="1.5" fill="currentColor" fill-opacity="0.12"/>
+            <path d="M18.5 18.5h.01"/>
+          </svg>
+          ${state.paired ? `<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>` : ''}
+        </button>
+      `;
+    }
+
+    // --- 2. Pre-Session Screen (Default after login) ---
+    function renderMobilePreSessionScreen(screen) {
+      screen.innerHTML = `
+        <div class="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between">
+          <div class="text-sm font-bold text-slate-900">作業</div>
+          ${renderMobilePairIconBtn()}
+        </div>
+
+        <div class="flex-1 bg-slate-50/70 flex flex-col items-center justify-center px-6">
+          <div class="w-full bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="space-y-1">
+              <div class="text-sm font-bold text-slate-900">建立本次作業批次</div>
+              ${state.paired ? `<div class="text-[11px] text-emerald-700">已配對 Windows 電腦，開始作業後將進入極簡掃描器</div>` : ''}
+            </div>
+
+            <input
+              id="pre-batch-name"
+              type="text"
+              value="${state.mobileBatchName}"
+              oninput="state.mobileBatchName=this.value"
+              placeholder="輸入批次名稱..."
+              class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-900 transition"
+            />
+
+            <button onclick="startMobileSession()" class="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition active:scale-[0.99]">
+              開始作業
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function openMobilePairingCamera() {
+      state.mobilePairingCamera = true;
+      renderMobile();
+    }
+
+    function renderMobilePairingCamera(screen) {
+      screen.innerHTML = `
+        <div class="flex-1 bg-slate-900 text-white flex flex-col justify-between p-4">
+          <div class="flex items-center justify-between">
+            <button onclick="state.mobilePairingCamera=false; renderMobile();" class="px-2.5 py-1 rounded-full bg-white/15 text-xs">← 取消</button>
+            <span class="text-xs font-semibold">掃描電腦配對 QR Code</span>
+            <span class="w-10"></span>
+          </div>
+          <div class="flex-1 flex flex-col items-center justify-center gap-4">
+            <div class="w-48 h-48 rounded-2xl border-2 border-emerald-400 relative flex items-center justify-center bg-white/5">
+              <div class="w-36 h-0.5 bg-emerald-400/80 shadow-[0_0_12px_#34d399]"></div>
+            </div>
+            <div class="text-[11px] text-slate-300 text-center">請將鏡頭對準 Windows 電腦端的配對碼</div>
+          </div>
+          <button onclick="completeMobileQrPairing()" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold shadow-lg">
+            模擬掃描成功並配對
+          </button>
+        </div>
+      `;
+    }
+
+    function completeMobileQrPairing() {
+      state.paired = true;
+      state.mobilePairingCamera = false;
+      renderAll();
+      showToast('配對成功！右上角按鈕已更新為【已配對】');
+    }
+
+    function openUnpairConfirm() {
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.remove('hidden');
+      ov.className = 'absolute inset-0 z-30 bg-slate-900/45 flex items-center justify-center p-5';
+      ov.innerHTML = `
+        <div class="w-full bg-white rounded-2xl p-5 shadow-2xl space-y-4 text-center">
+          <div class="text-sm font-bold text-slate-900">取消與電腦的配對？</div>
+          <p class="text-xs text-slate-500">取消配對後，手機將切回「獨立模式」，由手機自行確認與寫入 Google Sheets。</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="closeMobileOverlay()" class="py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">保持連線</button>
+            <button onclick="togglePairing()" class="py-2 rounded-xl bg-red-600 text-white text-xs font-semibold">取消配對</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function startMobileSession() {
+      const nameInput = document.getElementById('pre-batch-name');
+      if (nameInput && nameInput.value.trim()) state.mobileBatchName = nameInput.value.trim();
+      state.mobileSessionStarted = true;
+      state.mobileBatchRecords = []; // Starts empty!
+      renderMobile();
+    }
+
+    // --- 3. Active Work Screen (Standalone Mobile Mode) ---
+    function startInlineBatchRename() {
+      const container = document.getElementById('mobile-batch-title-box');
+      if (!container) return;
+      container.innerHTML = `
+        <input
+          id="inline-batch-rename-input"
+          type="text"
+          value="${state.mobileBatchName.replace(/"/g, '&quot;')}"
+          onblur="commitInlineBatchRename(this.value)"
+          onkeydown="if(event.key==='Enter'){this.blur();}"
+          class="w-full px-1.5 py-0.5 text-sm font-bold text-slate-900 bg-slate-50 border border-slate-400 rounded-md focus:outline-none focus:border-slate-900"
+        />
+      `;
+      const inp = document.getElementById('inline-batch-rename-input');
+      inp.focus();
+      inp.select();
+    }
+
+    function commitInlineBatchRename(val) {
+      const trimmed = (val || '').trim();
+      if (trimmed) {
+        state.mobileBatchName = trimmed;
+        showToast(`批次名稱已更新為「${trimmed}」`);
+      }
+      renderMobile();
+    }
+
+    function openEndSessionConfirm() {
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.remove('hidden');
+      ov.className = 'absolute inset-0 z-30 bg-slate-900/45 flex items-center justify-center p-5';
+      ov.innerHTML = `
+        <div class="w-full bg-white rounded-2xl p-5 shadow-2xl space-y-4 text-center">
+          <div class="text-sm font-bold text-slate-900">結束本次作業？</div>
+          <p class="text-xs text-slate-500">「${state.mobileBatchName}」（共 ${state.mobileBatchRecords.length} 張）將保存至「歷史批次」，隨時可重新開啟。</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="closeMobileOverlay()" class="py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">繼續作業</button>
+            <button onclick="endMobileSession()" class="py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">結束作業</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function endMobileSession() {
+      const existingIdx = state.historyBatches.findIndex(b => b.name === state.mobileBatchName);
+      const batchObj = {
+        id: existingIdx >= 0 ? state.historyBatches[existingIdx].id : ('hist-' + Date.now()),
+        name: state.mobileBatchName,
+        archived: false,
+        records: [...state.mobileBatchRecords]
+      };
+      if (existingIdx >= 0) state.historyBatches[existingIdx] = batchObj;
+      else state.historyBatches.unshift(batchObj);
+
+      state.mobileSessionStarted = false;
+      state.mobileCameraOpen = false;
+      state.mobileBatchName = '2026-12-19';
+      state.mobileBatchRecords = [];
+      closeMobileOverlay();
+      renderMobile();
+      showToast(`已結束作業並存入「歷史批次」`);
+    }
+
+    function renderMobileActiveWorkScreen(screen) {
+      const items = state.mobileBatchRecords;
+      screen.innerHTML = `
+        <div class="px-3.5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div id="mobile-batch-title-box">
+              <button onclick="startInlineBatchRename()" title="點擊修改批次名稱" class="group flex items-center gap-1 max-w-full text-left">
+                <span class="text-sm font-bold text-slate-900 truncate group-hover:underline">${state.mobileBatchName}</span>
+                <svg class="w-3 h-3 text-slate-400 group-hover:text-slate-700 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              </button>
+            </div>
+            <div class="text-[11px] text-slate-500">已記錄 ${items.length} 張發票</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${renderMobilePairIconBtn()}
+            <button onclick="showToast('開啟 Google Sheets：${state.mobileBatchName}')" title="檢視 Google Sheets" class="p-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 transition">
+              <!-- Google Sheets Icon -->
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
+                <path d="M6 2h8l5 5v13a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="#0F9D58"/>
+                <path d="M14 2v5h5l-5-5z" fill="#87CEAC"/>
+                <rect x="7" y="11" width="10" height="7" rx="0.8" fill="none" stroke="#ffffff" stroke-width="1.4"/>
+                <line x1="7" y1="14.5" x2="17" y2="14.5" stroke="#ffffff" stroke-width="1.3"/>
+                <line x1="11.5" y1="11" x2="11.5" y2="18" stroke="#ffffff" stroke-width="1.3"/>
+              </svg>
+            </button>
+            <button onclick="openMobileShareSheet()" title="匯出／分享 PDF" class="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+              <!-- iOS Share Icon -->
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M12 3v12m0-12l-4 4m4-4l4 4"/><path d="M4 14v5a2 2 0 002 2h12a2 2 0 002-2v-5"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-3 space-y-2">
+          ${items.length === 0 ? `
+            <div class="h-full flex flex-col items-center justify-center text-center px-6 text-slate-400 space-y-2">
+              <svg class="w-10 h-10 text-slate-300" fill="none" stroke="currentColor" stroke-width="1.4" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/></svg>
+              <div class="text-xs font-medium text-slate-500">尚無發票紀錄</div>
+              <div class="text-[11px] text-slate-400">點擊下方「掃描發票」開始辨識並寫入</div>
+            </div>
+          ` : items.map(r => `
+            <div onclick="openMobileEditOverlay('${r.id}')" class="p-3 rounded-xl bg-white border border-slate-200 shadow-xs flex items-center justify-between cursor-pointer active:scale-[0.99] transition">
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono text-xs font-semibold text-slate-900">${r.invoiceNo}</span>
+                  <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700">已同步</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${r.sellerName} · ${r.date}</div>
+              </div>
+              <div class="text-right">
+                <div class="font-mono text-sm font-bold text-slate-900">$${r.total}</div>
+                <div class="text-[10px] text-slate-400">點擊編輯</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+          <button onclick="openEndSessionConfirm()" class="px-3.5 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition whitespace-nowrap">結束作業</button>
+          <button onclick="openMobileStandaloneCamera()" class="flex-1 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-md flex items-center justify-center gap-2 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 7V5a2 2 0 012-2h2M20 7V5a2 2 0 00-2-2h-2M4 17v2a2 2 0 002 2h2M20 17v2a2 2 0 01-2 2h-2"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>掃描發票</span>
+          </button>
+        </div>
+      `;
+    }
+
+    function openMobileShareSheet() {
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.remove('hidden');
+      ov.className = 'absolute inset-0 z-30 bg-slate-900/45 flex items-end p-2.5';
+      ov.innerHTML = `
+        <div class="w-full space-y-2">
+          <div class="bg-white/95 backdrop-blur rounded-2xl overflow-hidden divide-y divide-slate-200 shadow-2xl">
+            <div class="px-4 py-3 text-center">
+              <div class="text-xs font-bold text-slate-900">${state.mobileBatchName}.pdf</div>
+              <div class="text-[11px] text-slate-500">A4 直式合併 PDF · 共 ${state.mobileBatchRecords.length} 張 · 頁眉摘要${state.pdfHeaderEnabled ? '開啟' : '關閉'}</div>
+            </div>
+            <button onclick="closeMobileOverlay(); showToast('已開啟系統檔案選單：選擇儲存位置');" class="w-full py-3 text-xs font-semibold text-slate-900 hover:bg-slate-50">儲存到「檔案」…</button>
+            <button onclick="closeMobileOverlay(); showToast('已開啟 AirDrop / LINE / 郵件 分享選單');" class="w-full py-3 text-xs font-semibold text-blue-600 hover:bg-slate-50">分享到其他裝置（AirDrop / App）</button>
+          </div>
+          <button onclick="closeMobileOverlay()" class="w-full py-3 rounded-2xl bg-white text-xs font-bold text-slate-900 shadow-lg">取消</button>
+        </div>
+      `;
+    }
+
+    // --- 4. Standalone Live Camera AR View (AVCaptureSession + Vision) ---
+    function openMobileStandaloneCamera() {
+      const sample = state.samplePool[state.samplePoolIndex % state.samplePool.length];
+      state.mobileScanMode = sample.hasQr ? 'qr' : 'ocr';
+      state.mobileOverlayVisible = true;
+      state.mobileCameraOpen = true;
+      renderMobile();
+    }
+
+    function cycleSampleInvoiceInCamera() {
+      state.samplePoolIndex = (state.samplePoolIndex + 1) % state.samplePool.length;
+      const sample = state.samplePool[state.samplePoolIndex];
+      state.mobileScanMode = sample.hasQr ? 'qr' : 'ocr';
+      renderMobile();
+    }
+
+    function setMobileScanMode(mode) {
+      state.mobileScanMode = mode;
+      renderMobile();
+    }
+
+    function toggleMobileOverlayVisible() {
+      state.mobileOverlayVisible = !state.mobileOverlayVisible;
+      renderMobile();
+    }
+
+    function renderMobileStandaloneCamera(screen) {
+      const sample = state.samplePool[state.samplePoolIndex % state.samplePool.length];
+      const isQr = state.mobileScanMode === 'qr';
+      const qrFailed = isQr && !sample.hasQr;
+      const showOcrInSvg = !isQr && state.mobileOverlayVisible;
+
+      screen.innerHTML = `
+        <div class="flex-1 relative bg-slate-800 flex flex-col justify-between overflow-hidden">
+          <!-- Top Camera Controls: Back + 【QR Code】/【OCR】 Toggle -->
+          <div class="p-3 flex items-center justify-between z-10 bg-gradient-to-b from-black/70 to-transparent">
+            <button onclick="state.mobileCameraOpen=false; renderMobile();" class="px-2.5 py-1 rounded-full bg-black/50 text-white text-xs">← 返回</button>
+            <div class="inline-flex rounded-full bg-black/55 p-0.5 text-[11px] text-white border border-white/15">
+              <button onclick="setMobileScanMode('qr')" class="px-2.5 py-0.5 rounded-full transition ${isQr ? 'bg-emerald-500 text-white font-semibold' : 'text-slate-300'}">QR Code</button>
+              <button onclick="setMobileScanMode('ocr')" class="px-2.5 py-0.5 rounded-full transition ${!isQr ? 'bg-emerald-500 text-white font-semibold' : 'text-slate-300'}">OCR</button>
+            </div>
+          </div>
+
+          <!-- Sample Switcher Helper (so user can test electronic QR vs triplicate OCR/QR-fail) -->
+          <div class="px-3 flex justify-center z-10">
+            <button onclick="cycleSampleInvoiceInCamera()" class="px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[10px] text-slate-200 border border-white/15 transition">
+              切換測試發票：${sample.type === 'electronic' ? '電子發票 (有 QR)' : '三聯式發票 (無 QR，可測紅字)'} ↻
+            </button>
+          </div>
+
+          <!-- Live Invoice Viewfinder + Eye Toggle Button -->
+          <div class="flex-1 flex items-center justify-center relative px-5 py-1">
+            <div class="relative p-1.5 rounded-xl border-2 ${qrFailed ? 'border-red-400/90' : 'border-emerald-400/90'} shadow-lg bg-white/5">
+              ${renderInvoiceSvg(sample, true, showOcrInSvg)}
+
+              <!-- Top-Right Eye Icon Button on Invoice -->
+              <button onclick="toggleMobileOverlayVisible()" title="隱藏/顯示辨識結果" class="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white flex items-center justify-center shadow-md border border-white/25 transition">
+                ${state.mobileOverlayVisible ? `
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                ` : `
+                  <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                `}
+              </button>
+
+              ${qrFailed ? `
+                <!-- Red Unrecognizable Error Text in Center -->
+                <div class="absolute inset-0 flex items-center justify-center bg-black/25 rounded-lg pointer-events-none">
+                  <div class="px-4 py-2 rounded-xl bg-red-600/90 text-white text-xs font-bold shadow-lg border border-red-300">
+                    無法辨識 QR Code
+                  </div>
+                </div>
+              ` : (isQr && state.mobileOverlayVisible ? `
+                <!-- QR Mode Translucent Green Result Panel -->
+                <div class="absolute inset-x-3 top-12 rounded-xl bg-emerald-500/80 backdrop-blur-[2px] border border-emerald-200/70 p-2.5 text-white shadow-lg">
+                  <div class="text-[10px] font-semibold uppercase tracking-wider text-emerald-100 mb-1">QR Code 辨識結果</div>
+                  <div class="text-xs font-mono font-bold">${sample.invoiceNo}</div>
+                  <div class="text-[11px] mt-0.5">${sample.date} · 統編 ${sample.sellerTaxId}</div>
+                  <div class="text-xs font-semibold mt-0.5">${sample.sellerName} · NT$ ${sample.total}</div>
+                </div>
+              ` : '')}
+            </div>
+          </div>
+
+          <!-- Bottom Bar: 【修正】 & 【確認】 -->
+          <div class="p-3.5 bg-gradient-to-t from-black/85 via-black/65 to-transparent z-10 space-y-2">
+            ${qrFailed ? `<div class="text-center text-[11px] text-red-300 font-medium">此發票無 QR Code，請切換至【OCR】或點擊【修正】手填</div>` : ''}
+            <div class="grid grid-cols-2 gap-2.5">
+              <button onclick="openMobileNewEditOverlay()" class="py-2.5 rounded-xl bg-white/95 text-slate-900 text-xs font-semibold shadow">修正</button>
+              <button onclick="confirmMobileStandaloneScan()" ${qrFailed ? 'disabled' : ''} class="py-2.5 rounded-xl ${qrFailed ? 'bg-slate-600 text-slate-300 cursor-not-allowed' : 'bg-emerald-500 hover:bg-emerald-400 text-white'} text-xs font-semibold shadow">確認</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function confirmMobileStandaloneScan() {
+      const tpl = state.samplePool[state.samplePoolIndex % state.samplePool.length];
+      state.samplePoolIndex++;
+      const newRec = { ...tpl, id: 'inv-' + Date.now(), status: 'confirmed', synced: true, sheetRow: 15 + state.records.length };
+      state.mobileBatchRecords.unshift(newRec);
+      state.records.unshift(newRec);
+      state.mobileCameraOpen = false;
+      renderAll();
+      showToast(`已確認並寫入 Google Sheets（${newRec.invoiceNo}）`);
+    }
+
+    // --- 5. Companion Scanner Mode ---
+    function toggleMobileSentDrawer() {
+      state.mobileSentDrawerOpen = !state.mobileSentDrawerOpen;
+      if (!state.mobileSentDrawerOpen) state.mobileSentPreviewIdx = null;
+      renderMobile();
+    }
+
+    function openSentThumbInDrawer(index) {
+      state.mobileSentPreviewIdx = index;
+      renderMobile();
+    }
+
+    function backToSentDrawerList() {
+      state.mobileSentPreviewIdx = null;
+      renderMobile();
+    }
+
+    function renderMobileCompanionScanner(screen) {
+      const sample = state.samplePool[state.samplePoolIndex % state.samplePool.length];
+      const drawerOpen = state.mobileSentDrawerOpen;
+      const previewRec = state.mobileSentPreviewIdx !== null ? state.sentFromPhone[state.mobileSentPreviewIdx] : null;
+
+      screen.innerHTML = `
+        <div class="flex-1 relative bg-slate-800 flex flex-col justify-between overflow-hidden">
+          <!-- Top Bar: stays above drawer so list icon can toggle open/close -->
+          <div class="p-3 flex items-center justify-between z-20 bg-gradient-to-b from-black/70 to-transparent">
+            <span class="px-2.5 py-1 rounded-full bg-black/50 text-emerald-300 text-[11px] font-medium">即時掃描傳送中</span>
+            <button onclick="toggleMobileSentDrawer()" title="${drawerOpen ? '收合已傳送紀錄' : '展開已傳送紀錄'}" class="px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow transition ${drawerOpen ? 'bg-slate-900 text-white ring-2 ring-emerald-400' : 'bg-white/95 text-slate-900'}">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+              <span class="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px]">${state.sentFromPhone.length}</span>
+            </button>
+          </div>
+
+          <div class="flex-1 flex items-center justify-center relative px-6 py-2">
+            <div class="relative p-1.5 rounded-xl border-2 border-emerald-400/90 shadow-lg">
+              ${renderInvoiceSvg(sample, true, false)}
+              <div class="absolute inset-x-3 bottom-4 rounded-lg bg-emerald-500/80 backdrop-blur-[2px] px-2.5 py-1.5 text-white text-center text-[11px] font-medium">
+                自動校正＋QR/OCR 完成即直傳電腦
+              </div>
+            </div>
+          </div>
+
+          <div class="p-4 bg-gradient-to-t from-black/85 via-black/60 to-transparent z-10 flex flex-col items-center gap-2">
+            <button onclick="pushScanToDesktop()" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-white text-xs font-bold shadow-lg transition">
+              傳送
+            </button>
+          </div>
+
+          ${drawerOpen ? `
+            <!-- Toggleable Sent List Drawer (No Close text button; toggle via top-right list icon) -->
+            <div class="absolute inset-x-0 top-14 bottom-0 z-10 bg-slate-900/45 flex items-end">
+              <div class="w-full bg-white rounded-t-2xl p-4 h-[88%] flex flex-col shadow-2xl">
+                ${previewRec ? `
+                  <div class="w-full flex items-center justify-between pb-2.5 border-b border-slate-200 mb-3">
+                    <button onclick="backToSentDrawerList()" class="text-xs font-medium text-slate-600 hover:text-slate-900">← 返回清單</button>
+                    <span class="font-mono text-xs font-bold text-slate-900">${previewRec.invoiceNo}</span>
+                    <span class="w-12"></span>
+                  </div>
+                  <div class="flex-1 overflow-y-auto flex justify-center py-1">${renderInvoiceSvg(previewRec, true, false)}</div>
+                ` : `
+                  <div class="pb-2.5 border-b border-slate-200">
+                    <span class="text-sm font-bold text-slate-900">已傳送紀錄（${state.sentFromPhone.length}）</span>
+                  </div>
+                  <div class="flex-1 overflow-y-auto py-3 space-y-2">
+                    ${state.sentFromPhone.length === 0 ? `<div class="text-xs text-slate-400 text-center py-8">尚未傳送發票</div>` :
+                      state.sentFromPhone.map((r, i) => `
+                        <div onclick="openSentThumbInDrawer(${i})" class="p-2.5 rounded-xl border border-slate-200 flex items-center gap-3 hover:bg-slate-50 cursor-pointer">
+                          <div class="w-10 h-12 rounded bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-mono text-slate-500 shrink-0">IMG</div>
+                          <div class="flex-1 min-w-0">
+                            <div class="font-mono text-xs font-semibold text-slate-900 truncate">${r.invoiceNo}</div>
+                            <div class="text-[11px] text-slate-500 truncate">${r.sellerName} · $${r.total}</div>
+                          </div>
+                          <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">✓ 已送達</span>
+                        </div>
+                      `).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function pushScanToDesktop() {
+      const tpl = state.samplePool[state.samplePoolIndex % state.samplePool.length];
+      state.samplePoolIndex++;
+      const newRec = { ...tpl, id: 'inv-' + Date.now(), status: 'queue', synced: false };
+      state.records.push(newRec);
+      state.sentFromPhone.unshift({ ...newRec });
+      renderAll();
+      showToast(`已透過 Wi-Fi 瞬間傳送 ${newRec.invoiceNo} 至 Windows 待確認佇列！`);
+    }
+
+    // --- 6. History & Settings Tabs ---
+    function openHistoryBatchPreview(id) {
+      state.previewHistoryBatchId = id;
+      renderMobile();
+    }
+
+    function reopenHistoryBatch(id) {
+      const b = state.historyBatches.find(x => x.id === id);
+      if (!b) return;
+      state.mobileBatchName = b.name;
+      state.mobileBatchRecords = [...b.records];
+      state.mobileSessionStarted = true;
+      state.previewHistoryBatchId = null;
+      state.mobileTab = 'work';
+      renderMobile();
+      showToast(`已在「作業」分頁開啟：${b.name}`);
+    }
+
+    function renderMobileHistoryTab(screen) {
+      if (state.previewHistoryBatchId) {
+        const b = state.historyBatches.find(x => x.id === state.previewHistoryBatchId);
+        if (b) {
+          const sum = b.records.reduce((acc, r) => acc + (parseInt(r.total, 10) || 0), 0);
+          screen.innerHTML = `
+            <div class="px-3.5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
+              <button onclick="state.previewHistoryBatchId=null; renderMobile();" class="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-bold text-slate-900 truncate">${b.name}</div>
+                <div class="text-[11px] text-slate-500">共 ${b.records.length} 張 · NT$ ${sum.toLocaleString()}</div>
+              </div>
+              <button onclick="reopenHistoryBatch('${b.id}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 transition">開啟</button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-3 space-y-2">
+              ${b.records.length === 0 ? `<div class="text-xs text-slate-400 text-center py-10">此批次尚無發票</div>` :
+                b.records.map(r => `
+                  <div class="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <div class="font-mono text-xs font-semibold text-slate-900">${r.invoiceNo}</div>
+                      <div class="text-[11px] text-slate-500 mt-0.5">${r.sellerName} · ${r.date}</div>
+                    </div>
+                    <div class="font-mono text-sm font-bold text-slate-900">$${r.total}</div>
+                  </div>
+                `).join('')}
+            </div>
+          `;
+          return;
+        }
+      }
+
+      screen.innerHTML = `
+        <div class="px-4 py-3 bg-white border-b border-slate-200"><div class="text-sm font-bold text-slate-900">歷史作業批次</div></div>
+        <div class="flex-1 overflow-y-auto p-3 space-y-2.5">
+          ${state.historyBatches.map(b => {
+            const sum = b.records.reduce((acc, r) => acc + (parseInt(r.total, 10) || 0), 0);
+            return `
+              <div onclick="openHistoryBatchPreview('${b.id}')" class="p-3 rounded-xl bg-white border border-slate-200 hover:border-slate-300 cursor-pointer space-y-2 transition">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-slate-900">${b.name}</span>
+                  <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium">${b.archived ? '已封存' : '作業紀錄'}</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>共 ${b.records.length} 張發票 · NT$ ${sum.toLocaleString()}</span>
+                  <span class="text-slate-400">預覽 ›</span>
+                </div>
+                <div class="flex gap-2 pt-1" onclick="event.stopPropagation()">
+                  <button onclick="openMobileShareSheet()" class="flex-1 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">匯出 / 分享 PDF</button>
+                  <button onclick="showToast('已刪除本機圖檔釋放空間')" class="px-3 py-1.5 rounded-lg border border-red-200 text-xs font-medium text-red-600 hover:bg-red-50">清理空間</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderMobileSettingsTab(screen) {
+      screen.innerHTML = `
+        <div class="px-4 py-3 bg-white border-b border-slate-200"><div class="text-sm font-bold text-slate-900">設定</div></div>
+        <div class="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
+          <div class="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between">
+            <div class="font-semibold text-slate-900">Google 帳號</div>
+            <button onclick="resetMobileToLogin()" class="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700">登出</button>
+          </div>
+          <div class="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between">
+            <div>
+              <div class="font-semibold text-slate-900">欄位範本</div>
+              <div class="text-[11px] text-slate-500">已啟用 ${state.fields.filter(f=>f.enabled).length} 個欄位</div>
+            </div>
+            <button onclick="openSettingsModal()" class="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700">編輯</button>
+          </div>
+          <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-3">
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="font-semibold text-slate-900">5% 反推</div>
+                <div class="text-[11px] text-slate-500">無未稅／稅額時自動計算</div>
+              </div>
+              <input type="checkbox" ${state.taxReverseEnabled ? 'checked' : ''} onchange="state.taxReverseEnabled=this.checked" class="w-4 h-4 accent-slate-900" />
+            </label>
+            <div class="border-t border-slate-100"></div>
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="font-semibold text-slate-900">PDF 頁眉開關</div>
+                <div class="text-[11px] text-slate-500">每頁頂部印出辨識摘要行</div>
+              </div>
+              <input type="checkbox" ${state.pdfHeaderEnabled ? 'checked' : ''} onchange="state.pdfHeaderEnabled=this.checked" class="w-4 h-4 accent-slate-900" />
+            </label>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- 7. Compact 2-Column Edit Form + iOS Wheel Date Picker + 【儲存】 ---
+    function closeMobileOverlay() {
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.add('hidden');
+      ov.className = 'hidden absolute inset-0 z-30 bg-slate-900/45 flex items-end';
+    }
+
+    function buildCompactEditFormHtml(dataObj, prefix, saveFnCall, title) {
+      const enabled = state.fields.filter(f => f.enabled);
+      return `
+        <div class="w-full bg-white rounded-t-2xl p-4 max-h-[84%] flex flex-col shadow-2xl">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-200">
+            <span class="text-sm font-bold text-slate-900">${title}</span>
+            <button onclick="closeMobileOverlay()" class="text-xs text-slate-500">取消</button>
+          </div>
+
+          <div class="flex-1 overflow-y-auto py-3 grid grid-cols-2 gap-2.5">
+            ${enabled.map(f => {
+              const v = dataObj[f.key] ?? '';
+              const spanClass = f.short ? 'col-span-1' : 'col-span-2';
+              if (f.key === 'date') {
+                return `
+                  <div class="${spanClass}">
+                    <span class="text-[11px] font-semibold text-slate-600 block">${f.label}</span>
+                    <button type="button" onclick="openWheelDatePicker('${prefix}-date')" id="${prefix}-date-btn" data-val="${v}" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-left font-mono text-slate-900 bg-white hover:bg-slate-50 flex items-center justify-between">
+                      <span id="${prefix}-date-text">${v || '選擇日期'}</span>
+                      <span class="text-[10px] text-slate-400">▾</span>
+                    </button>
+                    <input id="${prefix}-date" type="hidden" value="${v}" />
+                  </div>
+                `;
+              }
+              return `
+                <label class="${spanClass} block">
+                  <span class="text-[11px] font-semibold text-slate-600">${f.label}</span>
+                  <input id="${prefix}-${f.key}" type="text" value="${String(v).replace(/"/g, '&quot;')}" oninput="this.classList.toggle('empty-field', this.value.trim()==='')" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-900 ${v===''?'empty-field':''}"/>
+                </label>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Wheel Date Picker Drawer (Hidden until date tapped) -->
+          <div id="wheel-picker-drawer" class="hidden border-t border-slate-200 pt-2.5 pb-1 mt-1 bg-slate-50 -mx-4 px-4">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-semibold text-slate-600">滾動選取日期（年 / 月 / 日）</span>
+              <button type="button" onclick="confirmWheelDate()" class="text-xs font-bold text-slate-900 px-2 py-0.5 rounded bg-white border border-slate-200">完成</button>
+            </div>
+            <div class="relative grid grid-cols-3 gap-1 h-[96px] bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <div class="pointer-events-none absolute inset-x-1 top-[32px] h-[32px] rounded-lg bg-slate-900/5 border-y border-slate-300/70"></div>
+              <div id="wheel-year" class="wheel-col overflow-y-auto text-xs font-mono font-semibold text-slate-800"></div>
+              <div id="wheel-month" class="wheel-col overflow-y-auto text-xs font-mono font-semibold text-slate-800"></div>
+              <div id="wheel-day" class="wheel-col overflow-y-auto text-xs font-mono font-semibold text-slate-800"></div>
+            </div>
+          </div>
+
+          <button onclick="${saveFnCall}" class="mt-3 w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm">儲存</button>
+        </div>
+      `;
+    }
+
+    let activeDateTargetPrefix = null;
+    let wheelSelected = { y: 2026, m: 12, d: 19 };
+
+    function openWheelDatePicker(inputId) {
+      activeDateTargetPrefix = inputId;
+      const cur = (document.getElementById(inputId).value || '2026-12-19').split('-');
+      wheelSelected = { y: parseInt(cur[0]) || 2026, m: parseInt(cur[1]) || 12, d: parseInt(cur[2]) || 19 };
+      const drawer = document.getElementById('wheel-picker-drawer');
+      drawer.classList.remove('hidden');
+
+      const years = [2024, 2025, 2026, 2027, 2028];
+      const months = Array.from({ length: 12 }, (_, i) => i + 1);
+      const days = Array.from({ length: 31 }, (_, i) => i + 1);
+
+      const fillWheel = (elId, items, curVal, suffix, key) => {
+        const el = document.getElementById(elId);
+        el.innerHTML = `<div class="wheel-item"></div>` +
+          items.map(v => `<div onclick="pickWheelVal('${key}', ${v})" class="wheel-item cursor-pointer ${v===curVal ? 'text-slate-900 font-bold' : 'text-slate-400'}">${String(v).padStart(2,'0')}${suffix}</div>`).join('') +
+          `<div class="wheel-item"></div>`;
+        const idx = items.indexOf(curVal);
+        if (idx >= 0) el.scrollTop = idx * 32;
+        el.onscroll = () => {
+          const i = Math.round(el.scrollTop / 32);
+          if (items[i] !== undefined) {
+            wheelSelected[key] = items[i];
+          }
+        };
+      };
+
+      fillWheel('wheel-year', years, wheelSelected.y, '年', 'y');
+      fillWheel('wheel-month', months, wheelSelected.m, '月', 'm');
+      fillWheel('wheel-day', days, wheelSelected.d, '日', 'd');
+    }
+
+    function pickWheelVal(key, val) {
+      wheelSelected[key] = val;
+      confirmWheelDate(false);
+      openWheelDatePicker(activeDateTargetPrefix);
+    }
+
+    function confirmWheelDate(close = true) {
+      const formatted = `${wheelSelected.y}-${String(wheelSelected.m).padStart(2,'0')}-${String(wheelSelected.d).padStart(2,'0')}`;
+      if (activeDateTargetPrefix) {
+        document.getElementById(activeDateTargetPrefix).value = formatted;
+        document.getElementById(activeDateTargetPrefix + '-text').textContent = formatted;
+      }
+      if (close) document.getElementById('wheel-picker-drawer').classList.add('hidden');
+    }
+
+    function openMobileNewEditOverlay() {
+      const sample = { ...state.samplePool[state.samplePoolIndex % state.samplePool.length] };
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.remove('hidden');
+      ov.className = 'absolute inset-0 z-30 bg-slate-900/45 flex items-end';
+      ov.innerHTML = buildCompactEditFormHtml(sample, 'mob-edit', 'saveMobileNewEdit()', '修正辨識資料');
+    }
+
+    function saveMobileNewEdit() {
+      const tpl = state.samplePool[state.samplePoolIndex % state.samplePool.length];
+      state.samplePoolIndex++;
+      const newRec = { ...tpl, id: 'inv-' + Date.now(), status: 'confirmed', synced: true, sheetRow: 15 + state.records.length };
+      state.fields.filter(f => f.enabled).forEach(f => {
+        const el = document.getElementById('mob-edit-' + f.key);
+        if (el) newRec[f.key] = el.value;
+      });
+      state.mobileBatchRecords.unshift(newRec);
+      state.records.unshift(newRec);
+      state.mobileCameraOpen = false;
+      closeMobileOverlay();
+      renderAll();
+      showToast(`已儲存並寫入 Google Sheets（${newRec.invoiceNo}）`);
+    }
+
+    function openMobileEditOverlay(id) {
+      const rec = state.mobileBatchRecords.find(r => r.id === id);
+      if (!rec) return;
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.remove('hidden');
+      ov.className = 'absolute inset-0 z-30 bg-slate-900/45 flex items-end';
+      ov.innerHTML = buildCompactEditFormHtml(rec, 'mob-upd', `saveMobileExistingEdit('${rec.id}')`, '編輯發票資料');
+    }
+
+    function saveMobileExistingEdit(id) {
+      const rec = state.mobileBatchRecords.find(r => r.id === id);
+      if (!rec) return;
+      state.fields.filter(f => f.enabled).forEach(f => {
+        const el = document.getElementById('mob-upd-' + f.key);
+        if (el) rec[f.key] = el.value;
+      });
+      closeMobileOverlay();
+      renderAll();
+      showToast(`已儲存並更新 Google Sheets 對應列（${rec.invoiceNo}）`);
+    }
+
+    function openMobileSentListOverlay() {
+      const ov = document.getElementById('mobile-overlay');
+      ov.classList.remove('hidden');
+      ov.className = 'absolute inset-0 z-30 bg-slate-900/45 flex items-end';
+      ov.innerHTML = `
+        <div class="w-full bg-white rounded-t-2xl p-4 max-h-[75%] flex flex-col shadow-2xl">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-200">
+            <span class="text-sm font-bold text-slate-900">已傳送紀錄（${state.sentFromPhone.length}）</span>
+            <button onclick="closeMobileOverlay()" class="text-xs text-slate-500">關閉</button>
+          </div>
+          <div class="flex-1 overflow-y-auto py-3 space-y-2">
+            ${state.sentFromPhone.length === 0 ? `<div class="text-xs text-slate-400 text-center py-8">尚未傳送發票</div>` :
+              state.sentFromPhone.map((r, i) => `
+                <div onclick="previewSentThumb(${i})" class="p-2.5 rounded-xl border border-slate-200 flex items-center gap-3 hover:bg-slate-50 cursor-pointer">
+                  <div class="w-10 h-12 rounded bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-mono text-slate-500 shrink-0">IMG</div>
+                  <div class="flex-1 min-w-0">
+                    <div class="font-mono text-xs font-semibold text-slate-900 truncate">${r.invoiceNo}</div>
+                    <div class="text-[11px] text-slate-500 truncate">${r.sellerName} · $${r.total}</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">✓ 已送達</span>
+                </div>
+              `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function previewSentThumb(index) {
+      const r = state.sentFromPhone[index];
+      const ov = document.getElementById('mobile-overlay');
+      ov.innerHTML = `
+        <div class="w-full bg-white rounded-t-2xl p-4 max-h-[85%] flex flex-col items-center shadow-2xl">
+          <div class="w-full flex items-center justify-between pb-2.5 border-b border-slate-200 mb-3">
+            <button onclick="openMobileSentListOverlay()" class="text-xs text-slate-600">← 返回清單</button>
+            <span class="font-mono text-xs font-bold text-slate-900">${r.invoiceNo}</span>
+            <button onclick="closeMobileOverlay()" class="text-xs text-slate-500">關閉</button>
+          </div>
+          <div class="overflow-y-auto py-1">${renderInvoiceSvg(r, true, false)}</div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // DESKTOP MODALS
+    // =========================================================================
+    function closeGlobalModal() { document.getElementById('global-modal').classList.add('hidden'); }
+    function openPairingModal() {
+      const m = document.getElementById('global-modal');
+      m.classList.remove('hidden');
+      document.getElementById('global-modal-card').innerHTML = `
+        <div class="p-5 text-center space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-slate-900">區網手機配對</span>
+            <button onclick="closeGlobalModal()" class="text-xs text-slate-400 hover:text-slate-700">✕</button>
+          </div>
+          <p class="text-xs text-slate-500">請在 iPhone「作業」頁右上角點【掃碼配對】，掃描下方一次性配對碼：</p>
+          <div class="mx-auto w-40 h-40 rounded-xl border-2 border-slate-900 p-3 bg-white flex items-center justify-center">
+            <svg viewBox="0 0 100 100" class="w-full h-full">
+              <rect x="4" y="4" width="28" height="28" fill="#0f172a"/><rect x="10" y="10" width="16" height="16" fill="#fff"/><rect x="14" y="14" width="8" height="8" fill="#0f172a"/>
+              <rect x="68" y="4" width="28" height="28" fill="#0f172a"/><rect x="74" y="10" width="16" height="16" fill="#fff"/><rect x="78" y="14" width="8" height="8" fill="#0f172a"/>
+              <rect x="4" y="68" width="28" height="28" fill="#0f172a"/><rect x="10" y="74" width="16" height="16" fill="#fff"/><rect x="14" y="78" width="8" height="8" fill="#0f172a"/>
+              <rect x="42" y="10" width="14" height="14" fill="#0f172a"/><rect x="40" y="40" width="20" height="20" fill="#0f172a"/>
+              <rect x="70" y="44" width="18" height="12" fill="#0f172a"/><rect x="46" y="72" width="16" height="20" fill="#0f172a"/><rect x="74" y="72" width="18" height="18" fill="#0f172a"/>
+            </svg>
+          </div>
+          <div class="text-[11px] font-mono text-slate-400">LAN 192.168.1.42:54820 · Token 有效 5 分鐘</div>
+          <button onclick="togglePairing()" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+            ${state.paired ? '中斷目前手機連線' : '模擬 iPhone 掃碼完成配對'}
+          </button>
+        </div>
+      `;
+    }
+
+    function openSettingsModal() {
+      const m = document.getElementById('global-modal');
+      m.classList.remove('hidden');
+      document.getElementById('global-modal-card').innerHTML = `
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+            <span class="text-sm font-bold text-slate-900">欄位範本設定</span>
+            <button onclick="closeGlobalModal()" class="text-xs text-slate-400 hover:text-slate-700">✕</button>
+          </div>
+          <div class="space-y-1.5 max-h-60 overflow-y-auto">
+            ${state.fields.map((f, i) => `
+              <label class="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 bg-slate-50/70 text-xs cursor-pointer">
+                <span class="font-medium text-slate-800">${f.label}</span>
+                <input type="checkbox" ${f.enabled ? 'checked' : ''} onchange="state.fields[${i}].enabled=this.checked; renderAll();" class="w-4 h-4 accent-slate-900" />
+              </label>
+            `).join('')}
+          </div>
+          <div class="pt-2 border-t border-slate-200 flex justify-end">
+            <button onclick="closeGlobalModal(); showToast('欄位範本已儲存');" class="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">完成</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function openExportPdfModal(origin) {
+      const confirmed = state.records.filter(r => r.status === 'confirmed');
+      const m = document.getElementById('global-modal');
+      m.classList.remove('hidden');
+      document.getElementById('global-modal-card').innerHTML = `
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+            <span class="text-sm font-bold text-slate-900">匯出整批合併 PDF（Windows）</span>
+            <button onclick="closeGlobalModal()" class="text-xs text-slate-400 hover:text-slate-700">✕</button>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5 text-slate-700">
+            <div>• 檔案名稱：<span class="font-mono font-semibold">2026-12-19_報帳批次.pdf</span></div>
+            <div>• 頁數規格：A4 直式共 <strong>${confirmed.length}</strong> 頁（每頁 1 張梯形校正發票）</div>
+            <div>• 頁眉摘要：<strong>${state.pdfHeaderEnabled ? '已開啟' : '已關閉'}</strong></div>
+          </div>
+          <button onclick="closeGlobalModal(); showToast('已成功匯出合併 PDF（共 ${confirmed.length} 頁）');" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">確認匯出合併 PDF</button>
+        </div>
+      `;
+    }
+
+    function renderAll() { renderDesktop(); renderMobile(); }
+    setViewMode('both');
+    renderAll();
+  </script>
+</body>
+</html>

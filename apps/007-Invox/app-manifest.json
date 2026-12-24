@@ -1,0 +1,11 @@
+{
+  "id": "007",
+  "name": "Invox",
+  "description": "零雲端成本的台灣發票掃描與即時建表工具，支援原生梯形校正、免費本機 QR/OCR 辨識、區網雙端同步校對、Google Sheets 即時寫入與合併 PDF 歸檔。",
+  "tags": ["Flutter", "iOS", "Windows", "OCR", "Google Sheets", "PDF"],
+  "platform": "iOS / Windows",
+  "status": "planning",
+  "demoUrl": "",
+  "docUrl": "apps/007-Invox/README.md",
+  "coverImage": "assets/cover.png"
+}
