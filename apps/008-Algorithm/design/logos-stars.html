@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algorithm logo 比較</title>
+<link rel="stylesheet" href="../src/styles.css">
+<style>
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .panel { margin: 0; }
+  .panel p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+  .sizes { display: flex; align-items: center; justify-content: center; gap: 20px; }
+</style>
+</head>
+<body>
+<header><strong>挑一個 logo（大、頁首、分頁三種大小）</strong>
+  <button type="button" onclick="const d=document.documentElement.dataset; d.theme=d.theme==='dark'?'light':'dark'">深色／淺色</button>
+</header>
+<main><div class="cards">
+<section class="panel"><h3>1. 節點 A（保留）</h3><p>目前網站上這個</p><div class="sizes"><img src="logo-1.svg" width="120" height="120" alt=""><img src="logo-1.svg" width="32" height="32" alt=""><img src="logo-1.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>A. 繁星</h3><p>滿天星點，幾顆特別亮</p><div class="sizes"><img src="logo-star-a.svg" width="120" height="120" alt=""><img src="logo-star-a.svg" width="32" height="32" alt=""><img src="logo-star-a.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>B. 星座 A</h3><p>亮星連成字母 A</p><div class="sizes"><img src="logo-star-b.svg" width="120" height="120" alt=""><img src="logo-star-b.svg" width="32" height="32" alt=""><img src="logo-star-b.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>C. 星系</h3><p>光點旋成螺旋</p><div class="sizes"><img src="logo-star-c.svg" width="120" height="120" alt=""><img src="logo-star-c.svg" width="32" height="32" alt=""><img src="logo-star-c.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>D. 星塵 A</h3><p>一堆光點聚成字母 A</p><div class="sizes"><img src="logo-star-d.svg" width="120" height="120" alt=""><img src="logo-star-d.svg" width="32" height="32" alt=""><img src="logo-star-d.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>E. 星網</h3><p>光點彼此連結，像資料在流動</p><div class="sizes"><img src="logo-star-e.svg" width="120" height="120" alt=""><img src="logo-star-e.svg" width="32" height="32" alt=""><img src="logo-star-e.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>F. 滿天繁星</h3><p>滿滿的細小星點，幾顆帶星芒</p><div class="sizes"><img src="logo-star-f.svg" width="120" height="120" alt=""><img src="logo-star-f.svg" width="32" height="32" alt=""><img src="logo-star-f.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>G. 星夜</h3><p>梵谷《星夜》的漩渦與黃色星光</p><div class="sizes"><img src="logo-star-g.svg" width="120" height="120" alt=""><img src="logo-star-g.svg" width="32" height="32" alt=""><img src="logo-star-g.svg" width="16" height="16" alt=""></div></section>
+</div></main>
+</body>
+</html>

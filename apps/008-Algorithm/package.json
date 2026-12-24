@@ -1,0 +1,10 @@
+{
+  "name": "008-algorithm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "用動畫與逐步解說看懂技術概念的互動網站",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "dev": "node server.js"
+  }
+}

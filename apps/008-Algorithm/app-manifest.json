@@ -1,0 +1,11 @@
+{
+  "id": "008",
+  "name": "Algorithm",
+  "description": "用動畫與逐步解說看懂技術概念的互動網站",
+  "tags": ["JavaScript", "HTML", "CSS", "Web"],
+  "platform": "Web",
+  "status": "in-progress",
+  "demoUrl": "",
+  "docUrl": "README.md",
+  "coverImage": []
+}

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algorithm logo 比較</title>
+<link rel="stylesheet" href="../src/styles.css">
+<style>
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .panel { margin: 0; }
+  .panel p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+  .sizes { display: flex; align-items: center; justify-content: center; gap: 20px; }
+</style>
+<style>.cards{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))!important}</style></head>
+<body>
+<header><strong>挑一個 logo（大、頁首、分頁三種大小）</strong>
+  <button type="button" onclick="const d=document.documentElement.dataset; d.theme=d.theme==='dark'?'light':'dark'">深色／淺色</button>
+</header>
+<main><div class="cards">
+<section class="panel"><h3>M. 銀河亮星</h3><p>H 加 K：銀河中心一顆散射的亮星</p><div class="sizes"><img src="logo-sky-m.svg" width="220" height="220" alt=""><img src="logo-sky-m.svg" width="32" height="32" alt=""><img src="logo-sky-m.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>N. 金色散射</h3><p>K 的暖色版，像黃昏的第一顆星</p><div class="sizes"><img src="logo-sky-n.svg" width="220" height="220" alt=""><img src="logo-sky-n.svg" width="32" height="32" alt=""><img src="logo-sky-n.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>O. 極光銀河</h3><p>H 換成青綠色，跟網站的點綴色呼應</p><div class="sizes"><img src="logo-sky-o.svg" width="220" height="220" alt=""><img src="logo-sky-o.svg" width="32" height="32" alt=""><img src="logo-sky-o.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>P. 漩渦星塵</h3><p>L 轉起來，像被吸進銀河中心</p><div class="sizes"><img src="logo-sky-p.svg" width="220" height="220" alt=""><img src="logo-sky-p.svg" width="32" height="32" alt=""><img src="logo-sky-p.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>Q. 流星雨</h3><p>L 改成從右上角灑下來</p><div class="sizes"><img src="logo-sky-q.svg" width="220" height="220" alt=""><img src="logo-sky-q.svg" width="32" height="32" alt=""><img src="logo-sky-q.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>R. 星軌</h3><p>長時間曝光，星星繞著中心畫圈</p><div class="sizes"><img src="logo-sky-r.svg" width="220" height="220" alt=""><img src="logo-sky-r.svg" width="32" height="32" alt=""><img src="logo-sky-r.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>S. 星空 A</h3><p>三顆散射亮星連成 A，接回原本的 logo</p><div class="sizes"><img src="logo-sky-s.svg" width="220" height="220" alt=""><img src="logo-sky-s.svg" width="32" height="32" alt=""><img src="logo-sky-s.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>K. 星光散射</h3><p>你喜歡的</p><div class="sizes"><img src="logo-sky-scatter.svg" width="220" height="220" alt=""><img src="logo-sky-scatter.svg" width="32" height="32" alt=""><img src="logo-sky-scatter.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>H. 銀河</h3><p>你喜歡的</p><div class="sizes"><img src="logo-sky-milkyway.svg" width="220" height="220" alt=""><img src="logo-sky-milkyway.svg" width="32" height="32" alt=""><img src="logo-sky-milkyway.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>L. 放射星塵</h3><p>你覺得特別的</p><div class="sizes"><img src="logo-sky-burst.svg" width="220" height="220" alt=""><img src="logo-sky-burst.svg" width="32" height="32" alt=""><img src="logo-sky-burst.svg" width="16" height="16" alt=""></div></section>
+</div></main>
+</body>
+</html>
