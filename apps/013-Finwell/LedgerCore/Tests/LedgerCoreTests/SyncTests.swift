@@ -319,6 +319,53 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    private func trade(_ side: TradeSide, _ shares: Decimal, day: Double) -> StockTrade {
+        StockTrade(side: side, symbol: "2330", shares: shares, price: 10,
+                   date: Date(timeIntervalSinceReferenceDate: day * 86_400), accountID: cash.id)
+    }
+
+    func testAnAccountDeletedOnOneDeviceSurvivesWhenTheOtherTradedWithIt() async throws {
+        for deleterFirst in [true, false] {
+            let cloud = FakeCloud()
+            let phone = Device(cloud), mac = Device(cloud)
+            try phone.edit(at: 1) { $0.accounts = [cash] }
+            try await phone.sync()
+            try await mac.sync()
+
+            try phone.edit(at: 20) { XCTAssertTrue($0.removeAccount(cash.id)) }
+            try mac.edit(at: 10) { try! $0.saveTrade(trade(.buy, 10, day: 1)) }
+            for device in deleterFirst ? [phone, mac, phone, mac] : [mac, phone, mac, phone] { try await device.sync() }
+
+            for device in [phone, mac] {
+                XCTAssertEqual(device.ledger.accounts, [cash], "deleterFirst: \(deleterFirst)")
+                XCTAssertEqual(device.ledger.balance(of: cash.id), 900, "deleterFirst: \(deleterFirst)")
+            }
+        }
+    }
+
+    /// 兩台離線各自賣出同一批股票：兩筆都保留、持股不為負，刪掉一筆後恢復正常。
+    func testSalesOfTheSameSharesOnTwoDevicesAreKeptAndReportedAsOversold() async throws {
+        let (phone, mac) = try await pair()
+        try phone.edit(at: 10) { try! $0.saveTrade(trade(.buy, 100, day: 1)) }
+        for device in [phone, mac] { try await device.sync() }
+        let first = trade(.sell, 100, day: 2), second = trade(.sell, 60, day: 3)
+        try phone.edit(at: 20) { try! $0.saveTrade(first) }
+        try mac.edit(at: 30) { try! $0.saveTrade(second) }
+        for device in [phone, mac, phone] { try await device.sync() }
+
+        XCTAssertEqual(phone.ledger, mac.ledger)
+        let holding = try XCTUnwrap(phone.ledger.holdings().first)
+        XCTAssertEqual(holding.shares, 0)
+        XCTAssertEqual(holding.oversoldShares, 60)
+        XCTAssertEqual(holding.realizedProfit, 0)
+
+        // 不相干的買賣照常記，修正用的刪除也可以。
+        try phone.edit(at: 40) { try! $0.saveTrade(trade(.buy, 5, day: 4)) }
+        try phone.edit(at: 50) { try! $0.removeTrade(second.id) }
+        XCTAssertEqual(phone.ledger.holdings().first?.oversoldShares, 0)
+        XCTAssertEqual(phone.ledger.holdings().first?.shares, 5)
+    }
+
     /// 加入順位欄位之前存的第 2 版檔案。這段不可改。
     func testAVersion2FileWithoutOrderKeepsItsListOrderWhenMerged() async throws {
         let phone = Device(cloud)
