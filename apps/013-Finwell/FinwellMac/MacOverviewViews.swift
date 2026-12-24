@@ -12,6 +12,7 @@ struct MacAccountsView: View {
             if holdings.contains(where: { $0.shares > 0 }) {
                 LabeledContent("股票持股（以成本計）", value: holdings.reduce(0) { $0 + $1.cost }.money)
             }
+            MacLoansSection()
             ForEach(AccountKind.allCases, id: \.self) { kind in
                 let accounts = model.ledger.accounts.filter { $0.kind == kind }
                 if !accounts.isEmpty {

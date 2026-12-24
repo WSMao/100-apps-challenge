@@ -2,7 +2,7 @@ import LedgerCore
 import SwiftUI
 
 struct EntryView: View {
-    private enum Field { case name, merchant, note }
+    private enum Field { case counterparty, name, merchant, note }
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -26,6 +26,15 @@ struct EntryView: View {
         _showsKeypad = State(initialValue: true)
     }
 
+    /// 從應收應付清單收回或償還：預先填好對象與未結金額，可改成部分金額。
+    init(settling loan: Loan, amount: Decimal) {
+        existing = nil
+        _draft = State(initialValue: Record(loan: loan, amount: amount, date: .now, accountID: UUID()))
+        _keypad = State(initialValue: AmountKeypad(value: amount))
+        _choosingCategory = State(initialValue: false)
+        _showsKeypad = State(initialValue: true)
+    }
+
     init(editing record: Record) {
         existing = record
         _draft = State(initialValue: record)
@@ -43,7 +52,9 @@ struct EntryView: View {
             if existing == nil { kindTabs }
             ScrollView {
                 VStack(spacing: 10) {
-                    if draft.kind == .transfer {
+                    if draft.loan != nil {
+                        loanFields
+                    } else if draft.kind == .transfer {
                         transferAccounts
                     } else if choosingCategory {
                         categoryGrid
@@ -65,6 +76,10 @@ struct EntryView: View {
         .background(Theme.background)
         .onAppear(perform: fillDefaults)
         .onChange(of: draft.kind) {
+            choosingCategory = true
+            fillDefaults()
+        }
+        .onChange(of: draft.loan == nil) {
             choosingCategory = true
             fillDefaults()
         }
@@ -92,18 +107,64 @@ struct EntryView: View {
     private var kindTabs: some View {
         HStack(spacing: 0) {
             ForEach(RecordKind.allCases, id: \.self) { kind in
-                Button { draft.kind = kind } label: {
-                    VStack(spacing: 6) {
-                        Text(kind.title).foregroundStyle(draft.kind == kind ? .primary : .secondary)
-                        Rectangle().fill(draft.kind == kind ? Theme.accent : .clear).frame(height: 2)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .bottom)
-                    .contentShape(Rectangle())
+                tab(kind.title, selected: draft.loan == nil && draft.kind == kind) {
+                    draft.loan = nil
+                    draft.kind = kind
                 }
-                .buttonStyle(.plain)
+            }
+            tab("借還", selected: draft.loan != nil) {
+                guard draft.loan == nil else { return }
+                draft.loan = Loan(action: .advance, counterparty: "")
+                draft.kind = .expense
             }
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.5) }
+    }
+
+    private func tab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Text(title).foregroundStyle(selected ? .primary : .secondary)
+                Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .bottom)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 代墊借還
+
+    private var loanFields: some View {
+        let action = Binding(get: { draft.loan?.action ?? .advance }, set: {
+            draft.loan?.action = $0
+            draft.kind = $0.kind
+        })
+        let counterparty = Binding(get: { draft.loan?.counterparty ?? "" }, set: { draft.loan?.counterparty = $0 })
+        let known = model.ledger.counterparties
+        return VStack(spacing: 8) {
+            Picker("動作", selection: action) {
+                ForEach(LoanAction.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            box {
+                TextField("對象", text: counterparty).focused($focus, equals: .counterparty)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("counterparty")
+                if !known.isEmpty {
+                    Menu {
+                        ForEach(known, id: \.self) { name in Button(name) { counterparty.wrappedValue = name } }
+                    } label: {
+                        Image(systemName: "person.2")
+                    }
+                    .accessibilityLabel("選擇對象")
+                }
+            }
+            if action.wrappedValue.settles != nil {
+                let left = model.ledger.outstanding(action.wrappedValue, with: counterparty.wrappedValue, excluding: draft.id)
+                Text("未結 \(left.money)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: - 類別
@@ -304,7 +365,8 @@ struct EntryView: View {
 
     private func saveTemplate() {
         guard let record = validated() else { return }
-        let title = record.name.isEmpty ? record.subcategory ?? selectedCategory?.name ?? record.kind.title : record.name
+        let title = record.loan != nil ? record.title(category: nil)
+            : record.name.isEmpty ? record.subcategory ?? selectedCategory?.name ?? record.kind.title : record.name
         model.update { $0.templates.append(Template(title: title, record: record)) }
         warning = "已存成範本「\(title)」，長按中間按鈕即可使用"
     }

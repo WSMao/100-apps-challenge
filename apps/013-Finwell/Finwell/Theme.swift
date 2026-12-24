@@ -9,6 +9,11 @@ enum Theme {
     static let card = Color("Card")
     static let line = Color.primary.opacity(0.12)
 
+    /// 代墊借還不是收支，不用支出與收入的顏色。
+    static func color(for record: Record) -> Color {
+        record.loan == nil ? color(for: record.kind) : .secondary
+    }
+
     static func color(for kind: RecordKind) -> Color {
         switch kind {
         case .expense: expense

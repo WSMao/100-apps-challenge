@@ -56,7 +56,11 @@ struct RecordRow: View {
     var body: some View {
         let category = model.category(record.categoryID)
         HStack(spacing: 12) {
-            CategoryIcon(category: record.kind == .transfer ? nil : category)
+            if record.loan == nil {
+                CategoryIcon(category: record.kind == .transfer ? nil : category)
+            } else {
+                IconCircle(symbol: "person.2.fill", color: Theme.accent)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(record.title(category: category))
                 if !subtitle.isEmpty {
@@ -67,7 +71,7 @@ struct RecordRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(record.amount.money)
                     .font(.system(.body, design: .rounded, weight: .medium))
-                    .foregroundStyle(Theme.color(for: record.kind))
+                    .foregroundStyle(Theme.color(for: record))
                 HStack(spacing: 4) {
                     if let project = model.ledger.projects.first(where: { $0.id == record.projectID }) {
                         Pill(text: project.name, color: .pink)
@@ -138,11 +142,11 @@ struct RecordDetailView: View {
                     tool("square.and.pencil", "編輯") { editing = true }
                 }
                 Spacer()
-                Image(systemName: category?.symbol ?? "arrow.left.arrow.right")
+                Image(systemName: record.loan != nil ? "person.2.fill" : category?.symbol ?? "arrow.left.arrow.right")
                     .font(.system(size: 52, weight: .light))
                     .frame(width: 130, height: 130)
                     .overlay { Circle().stroke(.white, lineWidth: 2) }
-                Text(category?.name ?? "轉帳").font(.title3).padding(.top, 16)
+                Text(record.loan?.action.title ?? category?.name ?? "轉帳").font(.title3).padding(.top, 16)
                 Spacer()
             }
             .padding(12)
@@ -164,6 +168,9 @@ struct RecordDetailView: View {
                         info("arrow.right.circle", model.account(record.toAccountID)?.name)
                     } else {
                         info("tag", model.ledger.projects.first { $0.id == record.projectID }?.name)
+                    }
+                    if let loan = record.loan {
+                        info("person", loan.counterparty)
                     }
                     info("storefront", record.merchant)
                     info("calendar", record.date.slashTitle)

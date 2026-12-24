@@ -20,6 +20,8 @@ public struct Record: Codable, Identifiable, Hashable, Sendable {
     /// 排程自動入帳的紀錄才有：來自哪個排程的哪一期。
     public var scheduleID: UUID?
     public var period: String?
+    /// 代墊、借入、收回、償還才有。`kind` 依 `loan.action.kind`。
+    public var loan: Loan?
 
     public init(kind: RecordKind, amount: Decimal, date: Date, accountID: UUID, toAccountID: UUID? = nil, categoryID: UUID? = nil) {
         self.kind = kind
