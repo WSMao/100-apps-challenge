@@ -56,12 +56,15 @@ extension Ledger {
         return newestLast.last { $0.date < end } ?? newestLast.first
     }
 
+    /// 手上股票的總成本（台幣）。
+    public var holdingsCost: Decimal { holdings().reduce(0) { $0 + $1.cost } }
+
     /// 帳戶餘額、持股、應收減應付，外幣用最新匯率換成台幣。還沒有行情，持股以成本計。
     public func netWorthSummary(quotes: [ExchangeRate] = []) -> NetWorth {
         var amounts: [String: Decimal] = [:]
         for account in accounts { amounts[account.currency, default: 0] += balance(of: account.id) }
         // 持股的買賣只能用台幣帳戶，成本就是台幣。
-        amounts[Self.homeCurrency, default: 0] += holdings().reduce(0) { $0 + $1.cost }
+        amounts[Self.homeCurrency, default: 0] += holdingsCost
         for loan in outstandingLoans() { amounts[loan.currency, default: 0] += loan.receivable - loan.payable }
         return converted(amounts, quotes: quotes)
     }

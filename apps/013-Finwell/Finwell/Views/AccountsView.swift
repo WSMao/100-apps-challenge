@@ -47,7 +47,7 @@ struct AccountsView: View {
                         IconCircle(symbol: "chart.line.uptrend.xyaxis", color: Theme.accent)
                         Text("股票持股")
                         Spacer()
-                        Text(model.ledger.holdings().reduce(0) { $0 + $1.cost }.money)
+                        Text(model.ledger.holdingsCost.money)
                             .font(.system(.body, design: .rounded, weight: .semibold))
                     }
                 }

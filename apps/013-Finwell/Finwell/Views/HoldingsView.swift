@@ -13,7 +13,7 @@ struct HoldingsView: View {
         List {
             if !holdings.isEmpty {
                 Section {
-                    LabeledContent("持股成本", value: held.reduce(0) { $0 + $1.cost }.money)
+                    LabeledContent("持股成本", value: model.ledger.holdingsCost.money)
                     LabeledContent("已實現損益") { ProfitText(value: holdings.reduce(0) { $0 + $1.realizedProfit }) }
                     let dividends = holdings.reduce(0) { $0 + $1.dividendIncome }
                     if dividends != 0 {

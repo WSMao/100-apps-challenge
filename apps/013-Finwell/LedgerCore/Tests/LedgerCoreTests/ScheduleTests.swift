@@ -235,6 +235,17 @@ final class ScheduleTests: XCTestCase {
     }
 }
 
+/// 由內容決定的識別碼已經存在使用者的帳本裡，算法不能變。
+final class DeterministicIDTests: XCTestCase {
+    private let first = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+    private let second = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
+
+    func testDerivedIdentifiersNeverChange() {
+        XCTAssertEqual(Schedule.recordID(scheduleID: first, period: "m2026-12").uuidString, "EC87C2F7-A978-8A73-8C93-7B32BA263A6C")
+        XCTAssertEqual(ReconciliationMark(entryID: first, accountID: second).id.uuidString, "A758572A-DF2A-804B-A9B5-A56E517691F5")
+    }
+}
+
 /// 排程和同步合併的互動。
 final class ScheduleSyncTests: XCTestCase {
     private func newStore() -> LedgerStore {

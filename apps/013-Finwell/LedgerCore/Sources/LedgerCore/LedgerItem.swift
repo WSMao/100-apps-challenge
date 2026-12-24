@@ -46,6 +46,19 @@ public struct LedgerItem: Equatable, Sendable, Identifiable {
     }
 }
 
+extension LedgerItem.Value {
+    /// 這個項目讓哪些帳戶不可刪除。範本不算：刪帳戶時一起刪掉。
+    var referencedAccountIDs: [UUID] {
+        switch self {
+        case .record(let record): [record.accountID] + (record.toAccountID.map { [$0] } ?? [])
+        case .trade(let trade): [trade.accountID]
+        case .stockAction(let action): action.accountID.map { [$0] } ?? []
+        case .schedule(let schedule): [schedule.record.accountID]
+        case .account, .category, .project, .template, .reconciliation: []
+        }
+    }
+}
+
 extension LedgerItem: Codable {
     static let unordered = -1
 
