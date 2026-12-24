@@ -55,6 +55,12 @@ struct MacRootView: View {
             }
         }
         .sheet(isPresented: $showsEntry) { MacEntryView() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.postDueRecords()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            model.postDueRecords()
+        }
         .alert("注意", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("好", role: .cancel) {}
         } message: {

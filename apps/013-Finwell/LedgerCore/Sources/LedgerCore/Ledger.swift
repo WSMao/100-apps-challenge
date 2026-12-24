@@ -20,14 +20,16 @@ public struct Ledger: Codable, Equatable, Sendable {
     public var templates: [Template]
     public var records: [Record]
     public var trades: [StockTrade]
+    public var schedules: [Schedule]
 
-    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], trades: [StockTrade] = []) {
+    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], trades: [StockTrade] = [], schedules: [Schedule] = []) {
         self.accounts = accounts
         self.categories = categories
         self.projects = projects
         self.templates = templates
         self.records = records
         self.trades = trades
+        self.schedules = schedules
     }
 
     /// 第 1 版存檔沒有後來加入的集合。
@@ -39,6 +41,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         templates = try box.decode([Template].self, forKey: .templates)
         records = try box.decode([Record].self, forKey: .records)
         trades = try box.decodeIfPresent([StockTrade].self, forKey: .trades) ?? []
+        schedules = try box.decodeIfPresent([Schedule].self, forKey: .schedules) ?? []
     }
 
     public func balance(of accountID: UUID) -> Decimal {
@@ -142,11 +145,12 @@ public struct Ledger: Codable, Equatable, Sendable {
         records.removeAll { $0.id == id }
     }
 
-    /// 仍有紀錄或股票買賣使用的帳戶不可刪除。
+    /// 仍有紀錄、股票買賣或排程使用的帳戶不可刪除。
     @discardableResult
     public mutating func removeAccount(_ id: UUID) -> Bool {
         guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }),
-              !trades.contains(where: { $0.accountID == id }) else { return false }
+              !trades.contains(where: { $0.accountID == id }),
+              !schedules.contains(where: { $0.record.accountID == id }) else { return false }
         accounts.removeAll { $0.id == id }
         templates.removeAll { $0.record.accountID == id || $0.record.toAccountID == id }
         return true

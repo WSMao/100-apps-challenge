@@ -13,6 +13,7 @@ struct EntryRequest: Identifiable {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab = AppTab.home
     @State private var selectedDay = Date.now
     @State private var entry: EntryRequest?
@@ -38,6 +39,12 @@ struct RootView: View {
             EntryView(kind: request.kind, template: request.template, date: selectedDay)
         }
         .sheet(isPresented: $showsTemplates) { QuickTemplatesView(date: selectedDay) }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { model.postDueRecords() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            model.postDueRecords()
+        }
         .alert("注意", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("好", role: .cancel) {}
         } message: {
