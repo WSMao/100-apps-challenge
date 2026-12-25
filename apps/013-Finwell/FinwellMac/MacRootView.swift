@@ -60,7 +60,9 @@ struct MacRootView: View {
         .sheet(isPresented: $showsEntry) { MacEntryView() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.postDueRecords()
+            Task { await model.refreshRates() }
         }
+        .task { await model.refreshRates() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             model.postDueRecords()
         }

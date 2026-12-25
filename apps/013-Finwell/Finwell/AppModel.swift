@@ -12,17 +12,23 @@ enum Launch {
 @Observable
 final class AppModel {
     private(set) var ledger: Ledger
-    /// 手動更新的匯率。本機快取，不進帳本。
+    /// 抓到或手動更新的匯率。本機快取，不進帳本。
     private(set) var quotes: [ExchangeRate]
     private let rateCache: RateCache?
+    /// nil 代表不連網抓匯率（展示資料與測試）。
+    private let rateProvider: (any ExchangeRateProvider)?
+    /// 最近一次更新抓不到的幣別。
+    private(set) var staleCurrencies: [String] = []
+    private var ratesFetched: Date?
     var errorMessage: String?
     /// nil 代表不寫入磁碟（展示用資料）。
     private let store: LedgerStore?
     /// 不寫入磁碟時，用它記住刪過哪些紀錄；有存檔時由刪除標記負責。
     private var removedRecordIDs: Set<UUID> = []
 
-    init(ledger: Ledger, store: LedgerStore?) {
+    init(ledger: Ledger, store: LedgerStore?, rateProvider: (any ExchangeRateProvider)? = nil) {
         self.ledger = ledger
+        self.rateProvider = rateProvider
         self.store = store
         rateCache = store.map { RateCache(url: $0.url.deletingPathExtension().appendingPathExtension("rates.json")) }
         quotes = rateCache?.load() ?? []
@@ -30,6 +36,27 @@ final class AppModel {
 
     func updateRate(_ currency: String, to rate: Decimal) {
         quotes = RateCache.replacing(ExchangeRate(currency: currency, rate: rate, date: .now), in: quotes)
+        staleCurrencies.removeAll { $0 == currency }
+        saveRates()
+    }
+
+    /// 抓各幣別的最新匯率。六小時內抓過就不再抓。
+    func refreshRates() async {
+        guard let rateProvider, ratesFetched.map({ Date.now.timeIntervalSince($0) > 6 * 3600 }) ?? true else { return }
+        ratesFetched = .now
+        let currencies = Ledger.supportedCurrencies.filter { $0 != Ledger.homeCurrency }
+        let result = await RateCache.refresh(quotes, currencies: currencies, from: rateProvider)
+        // 抓的期間可能手動改過，以現在手上較新的為準。
+        for quote in result.quotes where !quotes.contains(where: { $0.currency == quote.currency && $0.date > quote.date }) {
+            quotes = RateCache.replacing(quote, in: quotes)
+        }
+        staleCurrencies = result.failed
+        // 一個都沒抓到多半是沒網路，下次回到前景再試。
+        if result.failed.count == currencies.count { ratesFetched = nil }
+        saveRates()
+    }
+
+    private func saveRates() {
         do {
             try rateCache?.save(quotes)
         } catch {
@@ -55,8 +82,12 @@ final class AppModel {
         #else
         let store = LedgerStore(url: standard)
         #endif
+        var rates: (any ExchangeRateProvider)? = FrankfurterRates()
+        #if DEBUG
+        if DebugOptions.ledgerFile != nil { rates = nil }
+        #endif
         do {
-            let model = AppModel(ledger: try store.loadOrStart(), store: store)
+            let model = AppModel(ledger: try store.loadOrStart(), store: store, rateProvider: rates)
             model.postDueRecords()
             return .ready(model)
         } catch {

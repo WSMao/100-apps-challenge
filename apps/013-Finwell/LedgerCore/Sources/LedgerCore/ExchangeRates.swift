@@ -84,9 +84,44 @@ extension Ledger {
     }
 }
 
-/// 匯率來源。第一版還沒有選定網路來源，匯率都是手動輸入。
+/// 匯率來源。
 public protocol ExchangeRateProvider: Sendable {
     func rate(for currency: String) async throws -> ExchangeRate
+}
+
+/// Frankfurter 的公開匯率（各國央行資料），免金鑰。
+/// 台灣銀行牌告的下載網址擋自動程式，所以沒有用它。
+public struct FrankfurterRates: ExchangeRateProvider {
+    public typealias Fetch = @Sendable (URL) async throws -> (data: Data, status: Int)
+
+    private let fetch: Fetch
+
+    public init(fetch: @escaping Fetch = { url in
+        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 15))
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }) {
+        self.fetch = fetch
+    }
+
+    private struct Unavailable: Error {}
+
+    private struct Reply: Decodable {
+        let date: String
+        let rate: Decimal
+    }
+
+    public func rate(for currency: String) async throws -> ExchangeRate {
+        let url = URL(string: "https://api.frankfurter.dev/v2/rate/\(currency)/\(Ledger.homeCurrency)")!
+        let (data, status) = try await fetch(url)
+        guard status == 200 else { throw Unavailable() }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        let parts = reply.date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, reply.rate > 0,
+              let date = Calendar(identifier: .gregorian)
+                .date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        else { throw Unavailable() }
+        return ExchangeRate(currency: currency, rate: reply.rate, date: date)
+    }
 }
 
 /// 手動更新或抓到的最新匯率。本機快取，不進帳本、不同步。
@@ -111,12 +146,16 @@ public struct RateCache: Sendable {
     }
 
     /// 抓不到的幣別沿用最後一次的匯率（日期不變），並列在 `failed`。
+    /// 抓到的匯率比手上的舊（例如今天手動改過），保留手上的。
     public static func refresh(_ quotes: [ExchangeRate], currencies: [String],
                                from provider: some ExchangeRateProvider) async -> (quotes: [ExchangeRate], failed: [String]) {
         var quotes = quotes, failed: [String] = []
         for currency in currencies {
             do {
-                quotes = replacing(try await provider.rate(for: currency), in: quotes)
+                let fetched = try await provider.rate(for: currency)
+                if !quotes.contains(where: { $0.currency == currency && $0.date > fetched.date }) {
+                    quotes = replacing(fetched, in: quotes)
+                }
             } catch {
                 failed.append(currency)
             }
