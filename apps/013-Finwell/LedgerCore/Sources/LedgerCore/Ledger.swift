@@ -3,6 +3,8 @@ import Foundation
 public struct Totals: Equatable, Sendable {
     public var expense: Decimal = 0
     public var income: Decimal = 0
+    /// 缺匯率、沒算進去的收支筆數。
+    public var unconverted = 0
     public var net: Decimal { income - expense }
     public init() {}
 }
@@ -19,31 +21,43 @@ public struct Ledger: Codable, Equatable, Sendable {
     public var projects: [Project]
     public var templates: [Template]
     public var records: [Record]
+    public var trades: [StockTrade]
+    public var stockActions: [StockAction]
+    public var schedules: [Schedule]
+    public var reconciliations: [ReconciliationMark]
 
-    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = []) {
+    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = [], trades: [StockTrade] = [], stockActions: [StockAction] = [], schedules: [Schedule] = [], reconciliations: [ReconciliationMark] = []) {
         self.accounts = accounts
         self.categories = categories
         self.projects = projects
         self.templates = templates
         self.records = records
+        self.trades = trades
+        self.stockActions = stockActions
+        self.schedules = schedules
+        self.reconciliations = reconciliations
+    }
+
+    /// 第 1 版存檔沒有後來加入的集合。
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        accounts = try box.decode([Account].self, forKey: .accounts)
+        categories = try box.decode([Category].self, forKey: .categories)
+        projects = try box.decode([Project].self, forKey: .projects)
+        templates = try box.decode([Template].self, forKey: .templates)
+        records = try box.decode([Record].self, forKey: .records)
+        trades = try box.decodeIfPresent([StockTrade].self, forKey: .trades) ?? []
+        stockActions = try box.decodeIfPresent([StockAction].self, forKey: .stockActions) ?? []
+        schedules = try box.decodeIfPresent([Schedule].self, forKey: .schedules) ?? []
+        reconciliations = try box.decodeIfPresent([ReconciliationMark].self, forKey: .reconciliations) ?? []
     }
 
     public func balance(of accountID: UUID) -> Decimal {
-        var balance = accounts.first { $0.id == accountID }?.initialBalance ?? 0
-        for record in records {
-            if record.accountID == accountID {
-                balance += record.kind == .income ? record.amount : -record.amount
-            }
-            if record.kind == .transfer && record.toAccountID == accountID {
-                balance += record.amount
-            }
-        }
-        return balance
+        movements(of: accountID).reduce(accounts.first { $0.id == accountID }?.initialBalance ?? 0) { $0 + $1.amount }
     }
 
-    public var netWorth: Decimal {
-        accounts.reduce(0) { $0 + balance(of: $1.id) }
-    }
+    /// 見 `netWorthSummary`；缺匯率的幣別不在裡面，要顯示給使用者時用它。
+    public var netWorth: Decimal { netWorthSummary().total }
 
     public func records(onDayOf date: Date, calendar: Calendar = .current) -> [Record] {
         records.filter { calendar.isDate($0.date, inSameDayAs: date) }.sorted { $0.date > $1.date }
@@ -55,11 +69,13 @@ public struct Ledger: Codable, Equatable, Sendable {
 
     public static func totals(of records: [Record]) -> Totals {
         records.reduce(into: Totals()) { totals, record in
-            switch record.kind {
-            case .expense: totals.expense += record.amount
-            case .income: totals.income += record.amount
-            case .transfer: break
+            guard record.loan == nil else { return }
+            guard record.kind != .transfer else { return }
+            guard let amount = record.homeAmount else {
+                totals.unconverted += 1
+                return
             }
+            if record.kind == .expense { totals.expense += amount } else { totals.income += amount }
         }
     }
 
@@ -68,15 +84,8 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
 
     public func breakdown(_ kind: RecordKind, inMonthOf date: Date, calendar: Calendar = .current) -> [CategorySlice] {
-        let matching = records(inMonthOf: date, calendar: calendar).filter { $0.kind == kind }
-        let sum = matching.reduce(Decimal(0)) { $0 + $1.amount }
-        guard sum != 0 else { return [] }
-        return Dictionary(grouping: matching, by: \.categoryID)
-            .map { id, group in
-                let total = group.reduce(Decimal(0)) { $0 + $1.amount }
-                return CategorySlice(categoryID: id, total: total, share: NSDecimalNumber(decimal: total / sum).doubleValue)
-            }
-            .sorted { ($0.total, $1.categoryID?.uuidString ?? "") > ($1.total, $0.categoryID?.uuidString ?? "") }
+        Self.slices(kind, by: .category, of: records(inMonthOf: date, calendar: calendar))
+            .map { CategorySlice(categoryID: $0.id, total: $0.total, share: $0.share) }
     }
 
     public func spending(on accountID: UUID, in cycle: BillingCycle, calendar: Calendar = .current) -> Decimal {
@@ -91,9 +100,9 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
 
     /// 最近用過的金額（新到舊、不重複），供鍵盤上方快速帶入。
-    public func recentAmounts(_ kind: RecordKind, limit: Int) -> [Decimal] {
+    public func recentAmounts(_ kind: RecordKind, currency: String = Ledger.homeCurrency, limit: Int) -> [Decimal] {
         var seen = Set<Decimal>()
-        let newest = records.filter { $0.kind == kind }.sorted { $0.date > $1.date }
+        let newest = records.filter { $0.kind == kind && ($0.currency ?? Self.homeCurrency) == currency }.sorted { $0.date > $1.date }
         return Array(newest.map(\.amount).filter { seen.insert($0).inserted }.prefix(limit))
     }
 
@@ -125,10 +134,10 @@ public struct Ledger: Codable, Equatable, Sendable {
         records.removeAll { $0.id == id }
     }
 
-    /// 仍有紀錄使用的帳戶不可刪除。
+    /// 仍有紀錄、股票買賣、現金股利或排程使用的帳戶不可刪除。
     @discardableResult
     public mutating func removeAccount(_ id: UUID) -> Bool {
-        guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }) else { return false }
+        guard !itemValues.contains(where: { $0.value.referencedAccountIDs.contains(id) }) else { return false }
         accounts.removeAll { $0.id == id }
         templates.removeAll { $0.record.accountID == id || $0.record.toAccountID == id }
         return true

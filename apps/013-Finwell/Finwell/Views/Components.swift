@@ -1,6 +1,16 @@
 import LedgerCore
 import SwiftUI
 
+extension View {
+    /// 存不進去時告訴使用者原因。
+    func refusalAlert(_ reason: Binding<String?>) -> some View {
+        alert(reason.wrappedValue ?? "", isPresented: Binding(get: { reason.wrappedValue != nil },
+                                                              set: { if !$0 { reason.wrappedValue = nil } })) {
+            Button("好", role: .cancel) {}
+        }
+    }
+}
+
 struct CategoryIcon: View {
     var category: LedgerCore.Category?
     var size: CGFloat = 40
@@ -49,14 +59,6 @@ struct Pill: View {
     }
 }
 
-extension Record {
-    func title(category: LedgerCore.Category?) -> String {
-        if !name.isEmpty { return name }
-        if kind == .transfer { return "轉帳" }
-        return subcategory ?? category?.name ?? "未分類"
-    }
-}
-
 struct RecordRow: View {
     @Environment(AppModel.self) private var model
     let record: Record
@@ -64,7 +66,11 @@ struct RecordRow: View {
     var body: some View {
         let category = model.category(record.categoryID)
         HStack(spacing: 12) {
-            CategoryIcon(category: record.kind == .transfer ? nil : category)
+            if record.loan == nil {
+                CategoryIcon(category: record.kind == .transfer ? nil : category)
+            } else {
+                IconCircle(symbol: "person.2.fill", color: Theme.accent)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(record.title(category: category))
                 if !subtitle.isEmpty {
@@ -73,9 +79,9 @@ struct RecordRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(record.amount.money)
+                Text(record.amountText)
                     .font(.system(.body, design: .rounded, weight: .medium))
-                    .foregroundStyle(Theme.color(for: record.kind))
+                    .foregroundStyle(Theme.color(for: record))
                 HStack(spacing: 4) {
                     if let project = model.ledger.projects.first(where: { $0.id == record.projectID }) {
                         Pill(text: project.name, color: .pink)
@@ -119,10 +125,13 @@ struct RecordDetailView: View {
     let recordID: UUID
     @State private var editing = false
     @State private var confirmsDelete = false
+    /// 複製被拒絕的原因。
+    @State private var refusal: String?
 
     var body: some View {
         if let record = model.ledger.records.first(where: { $0.id == recordID }) {
             content(record)
+                .refusalAlert($refusal)
                 .fullScreenCover(isPresented: $editing) { EntryView(editing: record) }
         }
     }
@@ -137,20 +146,22 @@ struct RecordDetailView: View {
                     Spacer()
                     tool("trash", "刪除紀錄") { confirmsDelete = true }
                     tool("doc.on.doc", "複製") {
-                        var copy = record
-                        copy.id = UUID()
-                        copy.date = .now
-                        model.update { $0.save(copy) }
-                        dismiss()
+                        do {
+                            let copy = try model.ledger.copy(of: record, on: .now, quotes: model.quotes)
+                            model.update { $0.save(copy) }
+                            dismiss()
+                        } catch {
+                            refusal = error.localizedDescription
+                        }
                     }
                     tool("square.and.pencil", "編輯") { editing = true }
                 }
                 Spacer()
-                Image(systemName: category?.symbol ?? "arrow.left.arrow.right")
+                Image(systemName: record.loan != nil ? "person.2.fill" : category?.symbol ?? "arrow.left.arrow.right")
                     .font(.system(size: 52, weight: .light))
                     .frame(width: 130, height: 130)
                     .overlay { Circle().stroke(.white, lineWidth: 2) }
-                Text(category?.name ?? "轉帳").font(.title3).padding(.top, 16)
+                Text(record.loan?.action.title ?? category?.name ?? "轉帳").font(.title3).padding(.top, 16)
                 Spacer()
             }
             .padding(12)
@@ -161,7 +172,7 @@ struct RecordDetailView: View {
                 HStack {
                     Text(record.title(category: category)).font(.title3)
                     Spacer()
-                    Text((record.kind == .expense ? "−" : record.kind == .income ? "+" : "") + record.amount.money)
+                    Text((record.kind == .expense ? "−" : record.kind == .income ? "+" : "") + record.amountText)
                         .font(.system(.title2, design: .rounded, weight: .medium))
                 }
                 Divider()
@@ -172,6 +183,15 @@ struct RecordDetailView: View {
                         info("arrow.right.circle", model.account(record.toAccountID)?.name)
                     } else {
                         info("tag", model.ledger.projects.first { $0.id == record.projectID }?.name)
+                    }
+                    if let loan = record.loan {
+                        info("person", loan.counterparty)
+                    }
+                    if let rate = record.rate {
+                        info("arrow.triangle.2.circlepath", "匯率 \(rate.rateText)")
+                    }
+                    if let received = record.toAmount {
+                        info("arrow.down.circle", "轉入 \(received.money(in: model.ledger.currency(of: record.toAccountID)))")
                     }
                     info("storefront", record.merchant)
                     info("calendar", record.date.slashTitle)
@@ -210,16 +230,33 @@ struct RecordDetailView: View {
 struct RecordListView: View {
     @Environment(AppModel.self) private var model
     let title: String
+    /// 帳戶頁另外列出用這個帳戶收付的股票買賣與現金股利。
+    var tradeAccountID: UUID?
     let filter: (Record) -> Bool
 
     var body: some View {
         let records = model.ledger.records.filter(filter).sorted { $0.date > $1.date }
+        let trades = model.ledger.trades.filter { $0.accountID == tradeAccountID }.sorted { $0.date > $1.date }
+        let dividends = model.ledger.stockActions
+            .filter { $0.accountID != nil && $0.accountID == tradeAccountID }.sorted { $0.date > $1.date }
         List {
             ForEach(records) { EditableRecordRow(record: $0) }
+            if !trades.isEmpty {
+                Section("股票買賣") {
+                    ForEach(trades) { TradeRow(trade: $0) }
+                }
+                .listRowBackground(Theme.card)
+            }
+            if !dividends.isEmpty {
+                Section("現金股利") {
+                    ForEach(dividends) { StockActionRow(action: $0) }
+                }
+                .listRowBackground(Theme.card)
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .overlay { if records.isEmpty { ContentUnavailableView("沒有紀錄", systemImage: "tray") } }
+        .overlay { if records.isEmpty && trades.isEmpty && dividends.isEmpty { ContentUnavailableView("沒有紀錄", systemImage: "tray") } }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -248,10 +285,15 @@ struct SummaryStrip: View {
     let totals: Totals
 
     var body: some View {
-        HStack {
-            item("支出", totals.expense, Theme.expense)
-            item("收入", totals.income, Theme.income)
-            item("結餘", totals.net, .primary)
+        VStack(spacing: 6) {
+            HStack {
+                item("支出", totals.expense, Theme.expense)
+                item("收入", totals.income, Theme.income)
+                item("結餘", totals.net, .primary)
+            }
+            if totals.unconverted > 0 {
+                Text("有 \(totals.unconverted) 筆外幣紀錄缺匯率，未計入").font(.caption).foregroundStyle(Theme.expense)
+            }
         }
         .padding(.vertical, 12)
         .background(Theme.card, in: .rect(cornerRadius: 16))

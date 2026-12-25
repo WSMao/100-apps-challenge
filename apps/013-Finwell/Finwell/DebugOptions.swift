@@ -3,10 +3,12 @@ import Foundation
 import LedgerCore
 
 /// 供截圖與 UI 測試使用的啟動參數，例如 `-sampleData -screen reports`。
+/// `-ledgerFile <路徑>` 改讀寫指定的帳本檔。
 enum DebugOptions {
     static var useSampleData: Bool { ProcessInfo.processInfo.arguments.contains("-sampleData") }
     static var useEmptyData: Bool { ProcessInfo.processInfo.arguments.contains("-emptyData") }
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
+    static var ledgerFile: URL? { UserDefaults.standard.string(forKey: "ledgerFile").map { URL(filePath: $0) } }
 }
 
 extension Ledger {
@@ -39,6 +41,17 @@ extension Ledger {
         add(5, "薪資", nil, 52000, bank, "十二月薪水")
         add(6, "醫療", "門診", 200, cash)
         add(8, "居家", "房租", 12000, bank)
+
+        func trade(_ daysAgo: Int, _ side: TradeSide, _ symbol: String, _ name: String, _ shares: Decimal, _ price: Decimal, _ fee: Decimal, _ tax: Decimal = 0) {
+            var trade = StockTrade(side: side, symbol: symbol, shares: shares, price: price, fee: fee, tax: tax,
+                                   date: calendar.date(byAdding: .day, value: -daysAgo, to: now)!, accountID: bank)
+            trade.name = name
+            ledger.trades.append(trade)
+        }
+
+        trade(30, .buy, "0050", "元大台灣50", 100, 180, 20)
+        trade(20, .buy, "2330", "台積電", 20, 1000, 28)
+        trade(7, .sell, "0050", "元大台灣50", 40, 195, 20, 7)
 
         ledger.records[0].merchant = "早安美芝城"
         let lunch = ledger.records[1]

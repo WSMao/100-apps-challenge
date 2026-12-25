@@ -222,7 +222,7 @@ struct SearchView: View {
             let results = model.ledger.records.filter { record in
                 guard !query.isEmpty else { return false }
                 let text = [record.name, record.merchant, record.note, record.subcategory ?? "",
-                            model.category(record.categoryID)?.name ?? ""].joined(separator: " ")
+                            model.category(record.categoryID)?.name ?? "", record.loan?.counterparty ?? ""].joined(separator: " ")
                 return text.localizedCaseInsensitiveContains(query)
             }.sorted { $0.date > $1.date }
             List {

@@ -13,6 +13,7 @@ struct EntryRequest: Identifiable {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab = AppTab.home
     @State private var selectedDay = Date.now
     @State private var entry: EntryRequest?
@@ -38,6 +39,16 @@ struct RootView: View {
             EntryView(kind: request.kind, template: request.template, date: selectedDay)
         }
         .sheet(isPresented: $showsTemplates) { QuickTemplatesView(date: selectedDay) }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active {
+                model.postDueRecords()
+                Task { await model.refreshRates() }
+            }
+        }
+        .task { await model.refreshRates() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            model.postDueRecords()
+        }
         .alert("注意", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("好", role: .cancel) {}
         } message: {
@@ -112,6 +123,7 @@ struct QuickTemplatesView: View {
     @State private var query = ""
     @State private var editing: Template?
     @State private var added: String?
+    @State private var refusal: String?
 
     var body: some View {
         NavigationStack {
@@ -137,6 +149,7 @@ struct QuickTemplatesView: View {
                 }
             }
             .fullScreenCover(item: $editing) { EntryView(template: $0, date: date) }
+            .refusalAlert($refusal)
             .alert(added.map { "已新增「\($0)」" } ?? "", isPresented: Binding(get: { added != nil }, set: { if !$0 { added = nil } })) {
                 Button("好", role: .cancel) {}
             }
@@ -154,7 +167,7 @@ struct QuickTemplatesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Text(template.title).font(.subheadline)
-                    Text(template.record.amount.money)
+                    Text(template.record.amountText)
                         .font(.system(.title3, design: .rounded, weight: .semibold))
                         .foregroundStyle(Theme.color(for: template.record.kind))
                 }
@@ -163,11 +176,13 @@ struct QuickTemplatesView: View {
             HStack {
                 Spacer()
                 Button {
-                    var record = template.record
-                    record.id = UUID()
-                    record.date = .onDay(date)
-                    model.update { $0.save(record) }
-                    added = template.title
+                    do {
+                        let record = try model.ledger.copy(of: template.record, on: .onDay(date), quotes: model.quotes)
+                        model.update { $0.save(record) }
+                        added = template.title
+                    } catch {
+                        refusal = error.localizedDescription
+                    }
                 } label: {
                     Image(systemName: "checkmark.circle.fill").font(.title2)
                 }

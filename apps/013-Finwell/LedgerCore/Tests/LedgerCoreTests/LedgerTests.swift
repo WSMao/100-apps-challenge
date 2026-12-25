@@ -138,3 +138,155 @@ final class LedgerTests: XCTestCase {
         XCTAssertNil(book.allowance(for: Project(name: "旅行"), on: day(2026, 12, 22), calendar: calendar))
     }
 }
+
+final class LedgerStoreFormatTests: XCTestCase {
+    private func file(_ contents: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data(contents.utf8).write(to: url)
+        return url
+    }
+
+    /// 第 1 版的存檔格式（沒有版本號），所有欄位都有值。這段不可改：它守住舊帳本一定讀得回來。
+    private let version1 = """
+    {"accounts":[
+       {"id":"11111111-1111-1111-1111-111111111111","name":"現金","kind":"cash","initialBalance":100},
+       {"id":"33333333-3333-3333-3333-333333333333","name":"信用卡","kind":"creditCard","initialBalance":0,"statementDay":5,"dueDay":20}],
+     "categories":[{"id":"44444444-4444-4444-4444-444444444444","kind":"expense","name":"飲食","symbol":"fork.knife","color":255,"subcategories":["午餐"]}],
+     "projects":[{"id":"55555555-5555-5555-5555-555555555555","name":"生活開銷","monthlyBudget":20000}],
+     "templates":[{"id":"66666666-6666-6666-6666-666666666666","title":"午餐","record":
+       {"id":"77777777-7777-7777-7777-777777777777","kind":"expense","amount":90,"date":0,
+        "accountID":"11111111-1111-1111-1111-111111111111","name":"","merchant":"","note":""}}],
+     "records":[
+       {"id":"22222222-2222-2222-2222-222222222222","kind":"expense","amount":30,"date":0,
+        "accountID":"11111111-1111-1111-1111-111111111111","categoryID":"44444444-4444-4444-4444-444444444444",
+        "subcategory":"午餐","projectID":"55555555-5555-5555-5555-555555555555","name":"便當","merchant":"巷口","note":"加蛋"},
+       {"id":"88888888-8888-8888-8888-888888888888","kind":"transfer","amount":20,"date":0,
+        "accountID":"11111111-1111-1111-1111-111111111111","toAccountID":"33333333-3333-3333-3333-333333333333",
+        "name":"","merchant":"","note":""}]}
+    """
+
+    func testFileWrittenBeforeVersioningStillLoads() throws {
+        let ledger = try XCTUnwrap(try LedgerStore(url: file(version1)).load())
+        XCTAssertEqual(ledger.accounts.map { ledger.balance(of: $0.id) }, [50, 20])
+        XCTAssertEqual(ledger.accounts[1].statementDay, 5)
+        XCTAssertEqual(ledger.accounts[1].dueDay, 20)
+        XCTAssertEqual(ledger.categories[0].subcategories, ["午餐"])
+        XCTAssertEqual(ledger.projects[0].monthlyBudget, 20000)
+        XCTAssertEqual(ledger.templates[0].record.amount, 90)
+        let lunch = ledger.records[0]
+        XCTAssertEqual(lunch.categoryID, ledger.categories[0].id)
+        XCTAssertEqual(lunch.projectID, ledger.projects[0].id)
+        XCTAssertEqual([lunch.subcategory, lunch.name, lunch.merchant, lunch.note], ["午餐", "便當", "巷口", "加蛋"])
+    }
+
+    private func newStore() -> LedgerStore {
+        LedgerStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    private let cash = Account(name: "現金", kind: .cash, initialBalance: 100)
+    private let food = Category(kind: .expense, name: "飲食", symbol: "fork.knife", color: 1)
+    private let monday = Date(timeIntervalSinceReferenceDate: 1000)
+    private let tuesday = Date(timeIntervalSinceReferenceDate: 2000)
+
+    func testSavedFileRecordsItsFormatVersion() throws {
+        let store = newStore()
+        try store.save(Ledger())
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
+        XCTAssertEqual(json?["version"] as? Int, 8)
+    }
+
+    func testEachItemIsStoredWithItsIdentifierAndModificationTime() throws {
+        let store = newStore()
+        XCTAssertEqual(try store.items(), [])
+        try store.save(Ledger(accounts: [cash], categories: [food]), at: monday)
+
+        XCTAssertEqual(try store.items(), [
+            LedgerItem(id: .init(.account, cash.id), modifiedAt: monday, value: .account(cash)),
+            LedgerItem(id: .init(.category, food.id), modifiedAt: monday, value: .category(food)),
+        ])
+    }
+
+    /// 目前 App 寫出的第 1 版檔案帶有 `"version":1`，更早的沒有這個欄位。
+    func testVersion1FilesConvertKeepingEveryField() throws {
+        let stamped = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":1,\"accounts\"")
+        for contents in [version1, stamped] {
+            let store = LedgerStore(url: try file(contents))
+            let written = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: store.url.path)[.modificationDate] as? Date)
+            // 期望值直接用第 1 版的解碼結果（欄位由上一個測試逐項守住）。
+            let original = try JSONDecoder().decode(Ledger.self, from: Data(contents.utf8))
+
+            let converted = try XCTUnwrap(try store.load())
+            XCTAssertEqual(converted, original)
+            XCTAssertEqual(try store.items().map(\.modifiedAt), Array(repeating: written, count: 7))
+
+            try store.save(converted, at: written.addingTimeInterval(60))
+            XCTAssertEqual(try store.load(), original)
+        }
+    }
+
+    func testVersion2FilesStillLoad() throws {
+        let saved = #"{"version":2,"items":[{"kind":"account","id":"11111111-1111-1111-1111-111111111111","modifiedAt":0,"value":{"id":"11111111-1111-1111-1111-111111111111","name":"現金","kind":"cash","initialBalance":50}}]}"#
+        let ledger = try XCTUnwrap(try LedgerStore(url: file(saved)).load())
+        XCTAssertEqual(ledger.accounts.map(\.name), ["現金"])
+        XCTAssertEqual(ledger.schedules, [])
+    }
+
+    func testFileFromANewerVersionIsRefused() throws {
+        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":9,\"accounts\"")
+        XCTAssertThrowsError(try LedgerStore(url: file(newer)).load()) {
+            XCTAssertEqual(($0 as? LedgerStore.NewerFormatError)?.version, 9)
+        }
+    }
+
+    func testOnlyNewOrChangedItemsGetANewModificationTime() throws {
+        let store = newStore()
+        try store.save(Ledger(accounts: [cash]), at: monday)
+        var renamed = cash
+        renamed.name = "皮夾"
+        try store.save(Ledger(accounts: [cash], categories: [food]), at: tuesday)
+        XCTAssertEqual(try store.items().map(\.modifiedAt), [monday, tuesday])
+
+        try store.save(Ledger(accounts: [renamed], categories: [food]), at: monday.addingTimeInterval(5000))
+        XCTAssertEqual(try store.items().map(\.modifiedAt), [monday.addingTimeInterval(5000), tuesday])
+    }
+
+    func testDeletingAnItemLeavesATombstone() throws {
+        let store = newStore()
+        var book = Ledger(accounts: [cash], categories: [food])
+        let record = Record(kind: .expense, amount: 30, date: monday, accountID: cash.id)
+        book.save(record)
+        try store.save(book, at: monday)
+
+        book.removeRecord(record.id)
+        try store.save(book, at: tuesday)
+
+        let tombstone = LedgerItem(id: .init(.record, record.id), modifiedAt: tuesday, value: nil)
+        XCTAssertEqual(try store.items().filter(\.isDeleted), [tombstone])
+        XCTAssertEqual(try store.load(), book)
+
+        // 之後的存檔保留刪除標記和它原本的刪除時間。
+        try store.save(book, at: tuesday.addingTimeInterval(100))
+        XCTAssertEqual(try store.items().filter(\.isDeleted), [tombstone])
+    }
+
+    func testRestoringADeletedItemReplacesItsTombstone() throws {
+        let store = newStore()
+        try store.save(Ledger(accounts: [cash]), at: monday)
+        try store.save(Ledger(), at: monday.addingTimeInterval(1))
+        try store.save(Ledger(accounts: [cash]), at: tuesday)
+        XCTAssertEqual(try store.items(), [LedgerItem(id: .init(.account, cash.id), modifiedAt: tuesday, value: .account(cash))])
+    }
+
+    func testAnItemWithoutContentsThatIsNotATombstoneIsRefused() throws {
+        let damaged = #"{"version":2,"items":[{"kind":"account","id":"11111111-1111-1111-1111-111111111111","modifiedAt":0}]}"#
+        XCTAssertThrowsError(try LedgerStore(url: file(damaged)).load())
+    }
+
+    func testSavingNeverOverwritesAFileItCannotRead() throws {
+        for contents in ["{\"version\":999}", "not json"] {
+            let store = LedgerStore(url: try file(contents))
+            XCTAssertThrowsError(try store.save(.starter()))
+            XCTAssertEqual(try Data(contentsOf: store.url), Data(contents.utf8))
+        }
+    }
+}

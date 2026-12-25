@@ -99,3 +99,40 @@ public struct AmountKeypad: Equatable, Sendable {
         return NSDecimalNumber(decimal: rounded).stringValue
     }
 }
+
+extension AmountKeypad {
+    /// 所有金額、股數、匯率欄位共用的嚴格解析，可以打算式。畫面鍵盤會默默忽略的輸入
+    /// （多餘的小數點、超過位數等）和不是千分位的逗號在這裡視為打錯，回傳 nil。
+    public init?(typing text: String) {
+        self.init()
+        let text = text.filter { !$0.isWhitespace }
+        guard Self.hasOnlyThousandsSeparators(text) else { return nil }
+        for character in text where character != "," {
+            if character.isASCII, let digit = character.wholeNumberValue {
+                guard currentNumber.filter(\.isNumber).count < Self.maxDigits else { return nil }
+                press(.digit(digit))
+                continue
+            }
+            switch character {
+            case ".":
+                guard !currentNumber.contains(".") else { return nil }
+                press(.decimalPoint)
+            case "+", "-", "−", "*", "×", "/", "÷":
+                guard !expression.isEmpty, !endsWithOperator else { return nil }
+                press(.operation(character == "+" ? .add : "-−".contains(character) ? .subtract : "*×".contains(character) ? .multiply : .divide))
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// 每個逗號都在整數部分，前面一到三位、之後每組三位。
+    private static func hasOnlyThousandsSeparators(_ text: String) -> Bool {
+        text.split { !($0.isNumber || $0 == "." || $0 == ",") }.allSatisfy { number in
+            guard number.contains(",") else { return true }
+            let groups = number.prefix { $0 != "." }.split(separator: ",", omittingEmptySubsequences: false)
+            return !number.drop { $0 != "." }.contains(",")
+                && (1...3).contains(groups[0].count) && groups.dropFirst().allSatisfy { $0.count == 3 }
+        }
+    }
+}

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("appearance") private var appearance = Appearance.system
+    @State private var exporting = false
 
     var body: some View {
         NavigationStack {
@@ -17,12 +18,23 @@ struct SettingsView: View {
                 Section("管理") {
                     NavigationLink("類別") { CategoriesView() }
                     NavigationLink("記帳範本") { TemplatesView() }
+                    NavigationLink("週期與分期") { SchedulesView() }
+                }
+                .listRowBackground(Theme.card)
+                Section {
+                    Button("匯出 CSV", systemImage: "square.and.arrow.up") { exporting = true }
+                        .accessibilityIdentifier("exportCSV")
+                } header: {
+                    Text("備份")
+                } footer: {
+                    Text("把整本帳存成一個檔案。檔案沒有加密，請自行保管。")
                 }
                 .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("設定")
+            .ledgerExporter(isPresented: $exporting)
         }
     }
 }
@@ -33,7 +45,7 @@ struct TemplatesView: View {
     var body: some View {
         List {
             ForEach(model.ledger.templates) { template in
-                LabeledContent(template.title, value: template.record.amount.money)
+                LabeledContent(template.title, value: template.record.amountText)
             }
             .onDelete { offsets in model.update { $0.templates.remove(atOffsets: offsets) } }
         }
