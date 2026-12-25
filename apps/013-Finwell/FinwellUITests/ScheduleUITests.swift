@@ -82,8 +82,10 @@ final class ScheduleUITests: XCTestCase {
         app.swipeUp()
         tapWhenItExists(app.buttons["提前結清"])
         tapWhenItExists(app.alerts.buttons["結清"])
-        XCTAssertTrue(listed.waitForExistence(timeout: 5))
-        XCTAssertTrue(listed.label.contains("已結清"), listed.label)
+        let settled = expectation(for: NSPredicate(format: "label CONTAINS %@", "已結清"), evaluatedWith: listed)
+        if XCTWaiter().wait(for: [settled], timeout: 10) != .completed {
+            XCTFail("沒有結清。按鈕：" + app.buttons.allElementsBoundByIndex.map { "\($0.identifier)|\($0.label)" }.joined(separator: ", "))
+        }
 
         // 今天有第一期和結清兩筆。
         tapWhenItExists(app.buttons["回首頁"])

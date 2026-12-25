@@ -33,6 +33,9 @@ struct AccountsView: View {
                         }
                         .buttonStyle(.borderless)
                         .accessibilityIdentifier("rate-\(currency)")
+                        if latest != nil, model.staleCurrencies.contains(currency) {
+                            Text("\(currency) 匯率更新失敗，沿用上面這個").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     if model.ledger.holdings().contains(where: { $0.shares > 0 }) {
                         Text("股票以持股成本計入").font(.caption).foregroundStyle(.secondary)

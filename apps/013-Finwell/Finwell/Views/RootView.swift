@@ -40,8 +40,12 @@ struct RootView: View {
         }
         .sheet(isPresented: $showsTemplates) { QuickTemplatesView(date: selectedDay) }
         .onChange(of: scenePhase) {
-            if scenePhase == .active { model.postDueRecords() }
+            if scenePhase == .active {
+                model.postDueRecords()
+                Task { await model.refreshRates() }
+            }
         }
+        .task { await model.refreshRates() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             model.postDueRecords()
         }

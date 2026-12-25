@@ -16,6 +16,9 @@ struct MacAccountsView: View {
                 let latest = net.rates.first { $0.currency == currency }
                 LabeledContent("匯率") {
                     if let latest { Text(latest.title) }
+                    if latest != nil, model.staleCurrencies.contains(currency) {
+                        Text("更新失敗").foregroundStyle(.secondary)
+                    }
                     Button(latest == nil ? "輸入 \(currency) 匯率" : "更新") {
                         newRate = latest.map { "\($0.rate)" } ?? ""
                         updatingRate = currency
