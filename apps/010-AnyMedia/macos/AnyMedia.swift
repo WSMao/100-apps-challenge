@@ -82,7 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
   func windowWillClose(_: Notification) {
     Task {
       if let address, await hasUnfinishedDownloads(address) { return }
-      NSApp.terminate(nil)
+      // Not from inside this task: terminating waits for another one, which could not start before this one ends.
+      NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0, inModes: [.common])
     }
   }
 
