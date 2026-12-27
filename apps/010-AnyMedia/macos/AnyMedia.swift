@@ -1,6 +1,17 @@
 import AppKit
 import WebKit
 
+/// The page. A mouse wheel that was set to zoom can send single steps instead of a whole gesture. WebKit
+/// ignores those, so the page gets them as what it makes of a gesture: a wheel event with Control.
+final class Page: WKWebView {
+  override func magnify(with event: NSEvent) {
+    guard event.phase.isEmpty else { return super.magnify(with: event) }
+    let place = convert(event.locationInWindow, from: nil)
+    evaluateJavaScript(
+      "document.elementFromPoint(\(place.x), \(place.y))?.dispatchEvent(new WheelEvent('wheel', { deltaY: \(-100 * event.magnification), clientX: \(place.x), clientY: \(place.y), ctrlKey: true, bubbles: true, cancelable: true }))")
+  }
+}
+
 /// The Mac app: starts the local service, shows its page in a window, and stops it on quitting.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
@@ -134,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     settings.preferences.isElementFullscreenEnabled = true
     // Pointing at the timeline shows a picture of a video that was not played yet.
     settings.mediaTypesRequiringUserActionForPlayback = []
-    page = WKWebView(frame: .zero, configuration: settings)
+    page = Page(frame: .zero, configuration: settings)
     page.uiDelegate = self
     page.navigationDelegate = self
     page.isHidden = true

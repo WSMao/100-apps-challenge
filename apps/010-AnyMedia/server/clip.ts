@@ -71,6 +71,9 @@ function chipVideoArgs(description: string): string[] {
   return [...codec, '-q:v', '65', ...evenSides];
 }
 
+const encoders = { chip: chipVideoArgs, software: videoArgs };
+export type Encoder = keyof typeof encoders;
+
 const aacArgs = ['-c:a', 'aac', '-b:a', '256k'];
 
 // A copy can only begin on a keyframe. Without make_zero the lead-in would be hidden by an edit
@@ -82,6 +85,8 @@ export interface Cut {
   output: string;
   segment: Segment;
   mode: CutMode;
+  /** What re-encodes in precise mode. Parts to be joined must all have the same. */
+  encoder: Encoder;
   sound: boolean;
   /** Aborting kills ffmpeg. */
   signal: AbortSignal;
@@ -93,7 +98,7 @@ export interface Cut {
  * Writes one segment of `input` as its own MP4. Precise mode starts and ends at exactly the asked
  * times; fast mode keeps the encoded streams, so it can be off by some seconds.
  */
-export async function cutSegment(ffmpegPath: string, { input, output, segment, mode, sound, signal, onProgress }: Cut): Promise<void> {
+export async function cutSegment(ffmpegPath: string, { input, output, segment, mode, encoder, sound, signal, onProgress }: Cut): Promise<void> {
   const description = await describe(ffmpegPath, input, signal);
   assertInside(segment, description);
   const args = [
@@ -101,7 +106,7 @@ export async function cutSegment(ffmpegPath: string, { input, output, segment, m
     // Before -i: ffmpeg skips to the keyframe, then (when re-encoding) decodes and drops frames up to the asked one.
     ...['-ss', String(segment.start), '-i', input, '-t', String(segment.end - segment.start)],
     ...['-map', '0:v:0', ...(sound ? ['-map', '0:a:0?'] : [])],
-    ...(mode === 'fast' ? copyArgs : [...videoArgs(description), ...(sound ? aacArgs : [])]),
+    ...(mode === 'fast' ? copyArgs : [...encoders[encoder](description), ...(sound ? aacArgs : [])]),
     ...['-movflags', '+faststart', output],
   ];
   const readStdout = progressReader(segment.end - segment.start, onProgress);
@@ -151,7 +156,7 @@ export async function makePlayable(ffmpegPath: string, { input, output, signal, 
   const label = /Video: hevc.*\(hev1 /.test(description);
   if (!picture && !sound && !label) return false;
 
-  const pictures = picture ? [chipVideoArgs(description), videoArgs(description)] : [['-c:v', 'copy', ...(label ? ['-tag:v', 'hvc1'] : [])]];
+  const pictures = picture ? [encoders.chip(description), encoders.software(description)] : [['-c:v', 'copy', ...(label ? ['-tag:v', 'hvc1'] : [])]];
   for (const pictureArgs of pictures) {
     const args = [
       ...['-nostdin', '-v', 'error', '-progress', 'pipe:1', '-y', '-i', input, '-map', '0:v:0', '-map', '0:a:0?'],

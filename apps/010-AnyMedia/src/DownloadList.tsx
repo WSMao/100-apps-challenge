@@ -63,8 +63,10 @@ function Saved({ filePaths, savedAt }: { filePaths: string[]; savedAt?: string }
   );
 }
 
+const stageNames = { downloading: '下載中', cutting: '剪輯中', converting: '轉檔中' };
+
 function DownloadItem({ download, savedAt }: { download: Download; savedAt?: string }) {
-  const { id, status, progress, bytesPerSecond } = download;
+  const { id, status, stage, progress, bytesPerSecond } = download;
   return (
     <li className={row}>
       <div className="flex items-start gap-2">
@@ -108,7 +110,7 @@ function DownloadItem({ download, savedAt }: { download: Download; savedAt?: str
           <p className="text-sm text-muted tabular-nums">
             {status === 'queued'
               ? '等待中'
-              : `下載中 ${progress}%${bytesPerSecond === null ? '' : `・${megabytes(bytesPerSecond)} MB/s`}`}
+              : `${stageNames[stage]} ${progress}%${bytesPerSecond === null ? '' : `・${megabytes(bytesPerSecond)} MB/s`}`}
           </p>
         </>
       )}

@@ -2,6 +2,7 @@ import { useState, type Ref } from 'react';
 import type { VideoInfo } from '../../shared/api.ts';
 import { icons } from '../icons.tsx';
 import type { PlayerHandle } from './player.ts';
+import { PlayerPair } from './PlayerPair.tsx';
 import { RelayPlayer } from './RelayPlayer.tsx';
 import { YouTubePlayer } from './YouTubePlayer.tsx';
 
@@ -9,13 +10,15 @@ interface PreviewProps {
   video: VideoInfo;
   ref: Ref<PlayerHandle>;
   playing: boolean;
+  /** Playing skips over what was cut away. */
+  skips: boolean;
   onToggle(): void;
   onReady(): void;
   onPlayChange(): void;
 }
 
 /** Plays a looked-up video: YouTube's own player where allowed, else the relayed file, else its thumbnail. */
-export function Preview({ video, ref, playing, onToggle, onReady, onPlayChange }: PreviewProps) {
+export function Preview({ video, ref, playing, skips, onToggle, onReady, onPlayChange }: PreviewProps) {
   const { youtubeId, relayPath } = video.preview;
   const [embedFailed, setEmbedFailed] = useState(false);
   const [fileFailed, setFileFailed] = useState(false);
@@ -26,19 +29,23 @@ export function Preview({ video, ref, playing, onToggle, onReady, onPlayChange }
     // It brings a play button of its own, and its terms ask that nothing covers it.
     return (
       <div className={frame}>
-        <YouTubePlayer ref={ref} videoId={youtubeId} onReady={onReady} onPlayChange={onPlayChange} onUnavailable={() => setEmbedFailed(true)} />
+        <PlayerPair ref={ref} pair={skips} onReady={onReady} onPlayChange={onPlayChange} onUnavailable={() => setEmbedFailed(true)}>
+          {({ inFront: _, ...props }) => <YouTubePlayer videoId={youtubeId} {...props} />}
+        </PlayerPair>
       </div>
     );
   }
   if (relayPath !== null && !fileFailed) {
     return (
       <div className={`group ${frame}`}>
-        <RelayPlayer ref={ref} src={relayPath} onReady={onReady} onPlayChange={onPlayChange} onUnavailable={() => setFileFailed(true)} />
+        <PlayerPair ref={ref} pair={skips} onReady={onReady} onPlayChange={onPlayChange} onUnavailable={() => setFileFailed(true)}>
+          {(props) => <RelayPlayer src={relayPath} {...props} />}
+        </PlayerPair>
         <button
           type="button"
           aria-label={playing ? '暫停' : '播放'}
           onClick={onToggle}
-          className="absolute inset-0 flex cursor-pointer items-center justify-center"
+          className="absolute inset-0 z-2 flex cursor-pointer items-center justify-center"
         >
           <span
             className={`flex size-17 items-center justify-center rounded-full bg-ground/80 text-white ${playing ? 'opacity-0 transition-opacity group-hover:opacity-100' : ''}`}

@@ -7,12 +7,19 @@ export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/Libra
 
 fail() { print -ru2 -- "$1"; exit 1 }
 
-for tool in node pnpm; do
-  command -v $tool >/dev/null || fail "找不到 $tool。請在終端機執行：brew install $tool"
+# The first one on PATH can be an old one left by another installer, so the first that is new enough.
+for node in ${(f)"$(whence -ap node)"}; do
+  if "$node" -e 'const [major, minor] = process.versions.node.split("."); process.exit(major > 22 || (major == 22 && minor >= 18) ? 0 : 1)' 2>/dev/null; then
+    export PATH="${node:h}:$PATH"
+    found=1
+    break
+  fi
 done
+[[ -n $found ]] || fail '找不到 Node.js 22.18 以上版本。請在終端機執行：brew install node'
+command -v pnpm >/dev/null || fail '找不到 pnpm。請在終端機執行：brew install pnpm'
 
 port=$(node --input-type=module -e "import { loadConfig } from './server/config.ts'; console.log(loadConfig().port)") ||
-  fail '無法讀取設定。請確認 Node.js 是 22.18 以上版本。'
+  fail '無法讀取設定，請檢查 .env 的內容。'
 url="http://127.0.0.1:$port"
 if curl -s -m 2 "$url" | grep -q '<title>AnyMedia</title>'; then
   print "AnyMedia 已啟動：$url"

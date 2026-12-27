@@ -362,6 +362,170 @@ test('zoom around the white line, and see every key at a glance', async ({ page 
   await expect(help).toHaveCount(0);
 });
 
+/** Splits the 30 seconds into 0–5, 5–10, 10–20 and 20–30. */
+async function splitInFour(page: Page) {
+  for (const second of [5, 10, 20]) {
+    await hoverAt(page, second);
+    await page.keyboard.press('Meta+b');
+  }
+  await expectClips(page, ['0:00 到 0:05', '0:05 到 0:10', '0:10 到 0:20', '0:20 到 0:30']);
+}
+const marked = (page: Page) => clips(page).and(page.locator('[aria-current=true]'));
+async function withCommand(page: Page, act: () => Promise<void>) {
+  await page.keyboard.down('Meta');
+  await act();
+  await page.keyboard.up('Meta');
+}
+
+test('choose several clips with Command, delete them together, and move them together', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, { title: 'Several' });
+  await splitInFour(page);
+  // A click chooses the first; Command adds to it, and takes out again.
+  await page.mouse.click(...(await pointAt(page, 2.5)));
+  await withCommand(page, async () => {
+    for (const second of [7.5, 15, 7.5]) await page.mouse.click(...(await pointAt(page, second)));
+  });
+  await expect(marked(page)).toHaveCount(2);
+  await expect(page.getByText('已選 2 段')).toBeVisible();
+  // Pointing at another one does not change what is chosen.
+  await hoverAt(page, 25);
+  await expect(marked(page)).toHaveCount(2);
+  await page.keyboard.press('Backspace');
+  await expectClips(page, ['0:05 到 0:10', '0:20 到 0:30']);
+  await page.keyboard.press('Meta+z');
+  await expect(clips(page)).toHaveCount(4);
+  await expect(marked(page)).toHaveCount(0);
+
+  await withCommand(page, async () => {
+    for (const second of [2.5, 7.5]) await page.mouse.click(...(await pointAt(page, second)));
+  });
+  await drag(page, 7.5, 29);
+  await expectClips(page, ['0:10 到 0:20', '0:20 到 0:30', '0:00 到 0:05', '0:05 到 0:10']);
+  await page.mouse.move(0, 0);
+  await expect(marked(page)).toHaveCount(2);
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expectClips(page, ['0:10 到 0:20', '0:00 到 0:05', '0:05 到 0:10', '0:20 到 0:30']);
+  // A plain click is about that one only.
+  await page.mouse.click(...(await pointAt(page, 12.5)));
+  await page.mouse.move(0, 0);
+  await expect(marked(page)).toHaveAccessibleName(/^第 2 段/);
+  expect(errors).toEqual([]);
+});
+
+test('draw a box from the empty space to choose clips', async ({ page }) => {
+  await lookUp(page, { title: 'Boxed' });
+  await splitInFour(page);
+  const box = page.getByTestId('box');
+  const { y, height } = (await timeline(page).boundingBox())!;
+  const [from] = await pointAt(page, 12);
+  const [to] = await pointAt(page, 7);
+  await page.mouse.move(from, y + height - 5);
+  await page.mouse.down();
+  await page.mouse.move(to, y + 60, { steps: 5 });
+  await expect(box).toBeVisible();
+  await expect(marked(page)).toHaveCount(2);
+  await page.mouse.up();
+  await expect(box).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(marked(page)).toHaveCount(2);
+
+  // The page around it will do too: above, and below among the words.
+  for (const start of [y - 8, y + height + 25]) {
+    await page.mouse.click(from, y + height - 5);
+    await expect(marked(page)).toHaveCount(0);
+    await page.mouse.move((await pointAt(page, 22))[0], start);
+    await page.mouse.down();
+    await page.mouse.move(to, y + 60, { steps: 5 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await expect(marked(page)).toHaveCount(3);
+  }
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+  await page.mouse.click(from, y + height - 5);
+  await withCommand(page, () => drag(page, 7, 13));
+  await expect(marked(page)).toHaveCount(2);
+
+  // With Command it can begin on a clip, and adds.
+  await withCommand(page, () => drag(page, 28, 26));
+  await expect(marked(page)).toHaveCount(3);
+  // The order is still the same: nothing was dragged along.
+  await expectClips(page, ['0:00 到 0:05', '0:05 到 0:10', '0:10 到 0:20', '0:20 到 0:30']);
+  // A click in the empty space chooses nothing.
+  await page.mouse.click(from, y + height - 5);
+  await page.mouse.move(0, 0);
+  await expect(marked(page)).toHaveCount(0);
+});
+
+test('the side wheel zooms around the mouse; with Shift it scrolls', async ({ page }) => {
+  await lookUp(page, { title: 'Wheel' });
+  const width = async () => (await timeline(page).boundingBox())!.width;
+  const before = await width();
+  await hoverAt(page, 9);
+  const [mouse] = await pointAt(page, 9);
+  for (let n = 0; n < 6; n++) await page.mouse.wheel(80, 0);
+  await expect.poll(width).toBeCloseTo(before * 4, 0);
+  expect((await pointAt(page, 9))[0]).toBeCloseTo(mouse, -1);
+
+  const left = () => page.getByTestId('timeline-view').evaluate((view) => view.scrollLeft);
+  const scrolled = await left();
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(100, 0);
+  await page.keyboard.up('Shift');
+  await expect.poll(left).toBeGreaterThan(scrolled + 50);
+  expect(await width()).toBeCloseTo(before * 4, 0);
+
+  for (let n = 0; n < 8; n++) await page.mouse.wheel(-80, 0);
+  await expect.poll(width).toBeCloseTo(before, 0);
+
+  // A side wheel that was set to zoom pinches, which the browser tells as a wheel with Control.
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -70);
+  await page.keyboard.up('Control');
+  await expect.poll(width).toBeCloseTo(before * 2, 0);
+});
+
+test('playing over a part that was cut away changes to a player that waits there already', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, { title: 'Smooth' });
+  // Kept: 0–2, 10–12 and 20–30.
+  for (const [from, to] of [[12, 20], [2, 10]] as const) {
+    await hoverAt(page, from);
+    await page.keyboard.press('Meta+b');
+    await hoverAt(page, to);
+    await page.keyboard.press('q');
+  }
+  await expectClips(page, ['0:00 到 0:02', '0:10 到 0:12', '0:20 到 0:30']);
+  await clickAt(page, 0);
+  await expect(page.locator('video')).toHaveCount(2);
+  // Notes how long the picture in front stands still, from one frame of the page to the next.
+  await page.evaluate(() => {
+    const seen = ((window as any).seen = { still: 0, wrong: 0, fronts: [] as number[] });
+    let last = { time: -1, at: performance.now() };
+    const look = () => {
+      const video = document.querySelector<HTMLVideoElement>('video[aria-label]')!;
+      const number = Array.from(document.querySelectorAll('video')).indexOf(video);
+      if (seen.fronts.at(-1) !== number) seen.fronts.push(number);
+      const now = performance.now();
+      if (video.currentTime !== last.time) last = { time: video.currentTime, at: now };
+      if (video.currentTime > 0.5) seen.still = Math.max(seen.still, now - last.at);
+      if ((video.currentTime > 2.15 && video.currentTime < 9.9) || (video.currentTime > 12.15 && video.currentTime < 19.9)) seen.wrong++;
+      if (video.currentTime < 21) requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Space');
+  await expect.poll(() => player(page).evaluate((video: HTMLVideoElement) => video.currentTime), { timeout: 15_000 }).toBeGreaterThan(21);
+  await page.keyboard.press('k');
+  const seen = await page.evaluate(() => (window as any).seen);
+  expect(seen.fronts).toEqual([0, 1, 0]);
+  expect(seen.wrong).toBe(0);
+  expect(seen.still).toBeLessThan(500);
+  await expect(page.locator('video').nth(1)).toHaveJSProperty('paused', true);
+  expect(errors).toEqual([]);
+});
+
 test('type the seconds to take off, also for a video with no preview', async ({ page }) => {
   const errors = consoleErrorsOf(page);
   await lookUp(page, { title: 'Trimmed', preview: false });

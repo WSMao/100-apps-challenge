@@ -1,8 +1,8 @@
 import { useImperativeHandle, useRef } from 'react';
-import type { PlayerProps } from './player.ts';
+import type { SinglePlayerProps } from './player.ts';
 
 /** The browser's own player, fed by the local service. */
-export function RelayPlayer({ src, ref, onReady, onPlayChange, onUnavailable }: PlayerProps & { src: string }) {
+export function RelayPlayer({ src, ref, inFront, onReady, onPlayChange, onUnavailable }: SinglePlayerProps & { src: string }) {
   const video = useRef<HTMLVideoElement>(null);
   /** Asked for while still on the way to another place. */
   const next = useRef<number | null>(null);
@@ -25,6 +25,13 @@ export function RelayPlayer({ src, ref, onReady, onPlayChange, onUnavailable }: 
     isPaused: () => video.current?.paused ?? true,
     hasEnded: () => video.current?.ended ?? false,
     maxRate: 8,
+    mute(on) {
+      if (video.current) video.current.muted = on;
+    },
+    waitsAt(seconds) {
+      const now = video.current;
+      return !!now && now.paused && !now.seeking && now.readyState >= now.HAVE_FUTURE_DATA && Math.abs(now.currentTime - seconds) < 0.1;
+    },
   }));
 
   function arrived() {
@@ -39,7 +46,7 @@ export function RelayPlayer({ src, ref, onReady, onPlayChange, onUnavailable }: 
       src={src}
       playsInline
       preload="auto"
-      aria-label="影片預覽"
+      aria-label={inFront ? '影片預覽' : undefined}
       className="size-full bg-black"
       onLoadedMetadata={onReady}
       onSeeked={arrived}

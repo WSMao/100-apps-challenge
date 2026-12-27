@@ -95,7 +95,7 @@ describe('a video in a format QuickTime cannot play', () => {
     await siteHas(source, { vcodec: 'vp09.00.40.08', progress: [['18', 1000, 1000]], hold: true });
     const { id } = await startDownload(service, { url });
 
-    await vi.waitFor(async () => expect((await readDownload(service, id)).progress).toBe(50), 20_000);
+    await vi.waitFor(async () => expect(await readDownload(service, id)).toMatchObject({ stage: 'downloading', progress: 50 }), 20_000);
     await ytDlp.release();
   });
 });

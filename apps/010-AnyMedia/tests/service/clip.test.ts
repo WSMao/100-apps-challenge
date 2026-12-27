@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -190,7 +190,7 @@ describe('while ffmpeg is cutting', () => {
     const read = await startStuck();
 
     // A quarter of the 4-second segment is done.
-    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'downloading', progress: 62 }), 20_000);
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'downloading', stage: 'cutting', progress: 62 }), 20_000);
   });
 
   it('can be cancelled, leaving nothing behind', async () => {
@@ -211,6 +211,30 @@ describe('while ffmpeg is cutting', () => {
 
     expect(await readdir(outputDir)).toEqual([]);
     service = await startService({ ytDlpPath: ytDlp.path, outputDir });
+  });
+});
+
+describe("when the Mac's video chip gives up halfway", () => {
+  it('cuts every part again without it, so the joined video is not a mix', async () => {
+    await service.close();
+    const flaky = path.join(clips, 'flaky-ffmpeg');
+    // Its second use of the chip fails.
+    await writeFile(
+      flaky,
+      `#!/bin/sh\ncase "$*" in *videotoolbox*) if [ -e "$0.used" ]; then exit 1; fi; touch "$0.used";; esac\nexec ffmpeg "$@"\n`,
+    );
+    await chmod(flaky, 0o755);
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: flaky });
+    await siteHas(source);
+
+    const done = await download({ segments: [{ start: 1, end: 2 }, { start: 4, end: 5 }] });
+
+    expect(done.status).toBe('completed');
+    const { streams } = await probe(done.filePath!);
+    const video = streams.find((s) => s.codec_type === 'video')!;
+    expect(video).toMatchObject({ codec_name: 'h264', nb_read_frames: '50' });
+    // x264 signs its work in the stream itself.
+    expect((await readFile(done.filePath!)).toString('latin1').match(/x264 - core/g)).toHaveLength(2);
   });
 });
 

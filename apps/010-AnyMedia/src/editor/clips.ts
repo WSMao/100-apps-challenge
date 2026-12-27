@@ -74,21 +74,41 @@ export function cutAt(kind: CutKind, x: number, clips: Segment[]): Cut {
   return { clips: next, x: held(kind === 'split' || kind === 'right' ? x : from, next), note: cutNotes[kind] };
 }
 
-export function moved(from: number, to: number, clips: Segment[]): Segment[] {
-  const next = [...clips];
-  next.splice(to, 0, ...next.splice(from, 1));
+const others = (indexes: number[], clips: Segment[]) => clips.filter((_, n) => !indexes.includes(n));
+
+/** Takes these clips out, in the order they are in, and puts them together before the `to`th of the others. */
+export function moved(indexes: number[], to: number, clips: Segment[]): Segment[] {
+  const next = others(indexes, clips);
+  next.splice(to, 0, ...clips.filter((_, n) => indexes.includes(n)));
   return next;
 }
 
-/** Which place a clip takes when its left side is dragged to `left`: past the middle of a neighbour, they swap. */
-export function dropPlace(index: number, left: number, clips: Segment[]): number {
-  const { start, end } = clips[index]!;
-  return clips.filter((clip, n) => {
-    if (n === index) return false;
-    const middle = startOf(n, clips) + (clip.end - clip.start) / 2;
-    return middle < (n < index ? left : left + end - start);
-  }).length;
+/** Which place clips take when their left side is dragged to `left`: past the middle of a neighbour, they swap. */
+export function dropPlace(indexes: number[], left: number, clips: Segment[]): number {
+  const rest = others(indexes, clips);
+  return rest.filter(({ start, end }, n) => startOf(n, rest) + (end - start) / 2 < left).length;
 }
+
+/** The clips that a stretch of the timeline touches. */
+export function touchedBy(one: number, other: number, clips: Segment[]): number[] {
+  const [from, to] = [Math.min(one, other), Math.max(one, other)];
+  return clips.map((_, n) => n).filter((n) => startOf(n, clips) < to && startOf(n + 1, clips) > from);
+}
+
+/** Deletes several clips. The position stays on its picture, or goes to where that was. */
+export function without(indexes: number[], x: number, clips: Segment[]): Cut {
+  const next = others(indexes, clips);
+  if (next.length === 0) return { problem: '至少要留下一段。' };
+  const gone = indexes.reduce((sum, n) => sum + Math.max(0, Math.min(x, startOf(n + 1, clips)) - startOf(n, clips)), 0);
+  return { clips: next, x: held(x - gone, next), note: `已刪除 ${indexes.length} 段，後面的已往前靠攏。` };
+}
+
+/** Where playing on from a clip next has to skip: when on the timeline, and to where. Parts that simply play on need no skip. */
+export function nextSkip(index: number, clips: Segment[]): { at: number; to: number } | null {
+  const next = clips.findIndex(({ start }, n) => n > index && skips(clips[n - 1]!.end, start));
+  return next < 0 ? null : { at: startOf(next, clips), to: clips[next]!.start };
+}
+export const skips = (end: number, start: number) => Math.abs(start - end) > 0.1;
 
 /** Moves one edge of a clip, no further than the next kept part of the video, so nothing is kept twice. */
 export function stretched(index: number, edge: 'start' | 'end', by: number, clips: Segment[], length: number): Segment[] {

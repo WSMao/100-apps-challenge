@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '../../shared/clip.ts';
-import { cutAt, dropPlace, headOf, held, moved, nextCut, placeAt, segmentsOf, stretched, tailOf, trimmedTo } from '../../src/editor/clips.ts';
+import { cutAt, dropPlace, headOf, held, moved, nextCut, nextSkip, placeAt, segmentsOf, stretched, tailOf, touchedBy, trimmedTo, without } from '../../src/editor/clips.ts';
 
 const list = (...pairs: [number, number][]): Segment[] => pairs.map(([start, end]) => ({ start, end }));
 // 30 seconds, then 38: 68 on the timeline of a 95-second video.
@@ -43,11 +43,11 @@ describe('cutting', () => {
 
 describe('dragging', () => {
   it('swaps once the leading edge is past the middle of the neighbour', () => {
-    expect(dropPlace(0, 18, two)).toBe(0);
-    expect(dropPlace(0, 20, two)).toBe(1);
-    expect(dropPlace(1, 16, two)).toBe(1);
-    expect(dropPlace(1, 14, two)).toBe(0);
-    expect(moved(0, 1, two)).toEqual(list([52, 90], [10, 40]));
+    expect(dropPlace([0], 18, two)).toBe(0);
+    expect(dropPlace([0], 20, two)).toBe(1);
+    expect(dropPlace([1], 16, two)).toBe(1);
+    expect(dropPlace([1], 14, two)).toBe(0);
+    expect(moved([0], 1, two)).toEqual(list([52, 90], [10, 40]));
   });
 
   it('moves an edge as far as the next kept part, and leaves something', () => {
@@ -89,5 +89,42 @@ describe('what is downloaded', () => {
 
   it('keeps the order chosen, to the millisecond', () => {
     expect(segmentsOf(list([52.00049, 90], [10, 40]), 95, 'merged')).toEqual(list([52, 90], [10, 40]));
+  });
+});
+
+describe('several clips at once', () => {
+  // 10, 20, 10 and 5 seconds long.
+  const four = list([0, 10], [20, 40], [50, 60], [70, 75]);
+
+  it('moves them together, in their own order', () => {
+    expect(moved([1, 3], 0, four)).toEqual(list([20, 40], [70, 75], [0, 10], [50, 60]));
+    expect(moved([0, 1], 2, four)).toEqual(list([50, 60], [70, 75], [0, 10], [20, 40]));
+  });
+
+  it('finds their place among the others', () => {
+    // Without the first two, the others are at 0–10 and 10–15.
+    expect(dropPlace([0, 1], 4, four)).toBe(0);
+    expect(dropPlace([0, 1], 6, four)).toBe(1);
+    expect(dropPlace([0, 1], 13, four)).toBe(2);
+  });
+
+  it('finds the ones a box touches, drawn either way', () => {
+    expect(touchedBy(9, 31, four)).toEqual([0, 1, 2]);
+    expect(touchedBy(31, 9, four)).toEqual([0, 1, 2]);
+    expect(touchedBy(10, 30, four)).toEqual([1]);
+    expect(touchedBy(60, 80, four)).toEqual([]);
+  });
+
+  it('deletes them, with the position staying on its picture', () => {
+    expect(without([0, 2], 35, four)).toMatchObject({ clips: list([20, 40], [70, 75]), x: 20 });
+    expect(without([0, 2], 15, four)).toMatchObject({ x: 5 });
+    expect(without([0, 1, 2, 3], 0, four)).toEqual({ problem: '至少要留下一段。' });
+  });
+
+  it('knows the next place to skip to, past parts that simply play on', () => {
+    expect(nextSkip(0, list([0, 10], [10, 20], [30, 40]))).toEqual({ at: 20, to: 30 });
+    expect(nextSkip(1, four)).toEqual({ at: 30, to: 50 });
+    expect(nextSkip(3, four)).toBeNull();
+    expect(nextSkip(0, list([0, 10], [10, 20]))).toBeNull();
   });
 });

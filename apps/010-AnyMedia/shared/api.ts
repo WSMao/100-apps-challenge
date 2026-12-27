@@ -48,6 +48,8 @@ export interface VideoInfoResponse {
 export type DownloadStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled';
 
 /** Several segments become one file, or one file each. */
+export type DownloadStage = 'downloading' | 'cutting' | 'converting';
+
 export type OutputMode = 'merged' | 'separate';
 
 /** One download job, as the service reports it. */
@@ -66,6 +68,8 @@ export interface Download {
   /** Whether the saved file keeps its sound. */
   sound: boolean;
   status: DownloadStatus;
+  /** What a running download is busy with. */
+  stage: DownloadStage;
   /** 0–100. */
   progress: number;
   /** Null when nothing is being fetched, or the speed is not known yet. */

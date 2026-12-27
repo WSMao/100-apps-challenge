@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useRef } from 'react';
-import type { PlayerProps } from './player.ts';
+import type { SinglePlayerProps } from './player.ts';
 import { loadYouTubeApi, playerStates, type YouTubePlayerApi } from './youtubeApi.ts';
 
 /** Each place asked for is a message to YouTube's frame, so not more often than this. */
@@ -7,10 +7,12 @@ const seekEveryMs = 120;
 /** Its clock lags behind a seek. After this long it is believed whatever it says. */
 const arrivesWithinMs = 2000;
 
-export function YouTubePlayer({ videoId, ref, onReady, onPlayChange, onUnavailable }: PlayerProps & { videoId: string }) {
+export function YouTubePlayer({ videoId, ref, onReady, onPlayChange, onUnavailable }: Omit<SinglePlayerProps, 'inFront'> & { videoId: string }) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerApi | null>(null);
   const goal = useRef<{ seconds: number; at: number } | null>(null);
+  /** Where it was last sent. */
+  const place = useRef(0);
   const waiting = useRef<number | undefined>(undefined);
   /** Showing a place before the first play starts the video, which then has to be stopped again. */
   const settling = useRef(false);
@@ -23,6 +25,8 @@ export function YouTubePlayer({ videoId, ref, onReady, onPlayChange, onUnavailab
       settling.current = false;
       now.pauseVideo();
       now.unMute();
+      // It has played on a little by now.
+      now.seekTo(place.current, true);
       return;
     }
     // Loading and not having started yet are neither playing nor paused.
@@ -54,6 +58,7 @@ export function YouTubePlayer({ videoId, ref, onReady, onPlayChange, onUnavailab
     seek(seconds) {
       const last = goal.current?.at ?? 0;
       goal.current = { seconds, at: Date.now() };
+      place.current = seconds;
       waiting.current ??= window.setTimeout(send, Math.max(0, last + seekEveryMs - Date.now()));
     },
     duration: () => player.current?.getDuration() ?? 0,
@@ -72,6 +77,12 @@ export function YouTubePlayer({ videoId, ref, onReady, onPlayChange, onUnavailab
     },
     hasEnded: () => player.current?.getPlayerState() === playerStates.ended,
     maxRate: 2,
+    mute: (on) => (on ? player.current?.mute() : player.current?.unMute()),
+    waitsAt(seconds) {
+      const now = player.current;
+      if (!now || settling.current || waiting.current !== undefined) return false;
+      return now.getPlayerState() === playerStates.paused && Math.abs(now.getCurrentTime() - seconds) < 0.3;
+    },
   }));
 
   useEffect(() => {

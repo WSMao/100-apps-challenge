@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { Download, NewDownload, OutputMode } from '../shared/api.ts';
 import { isCutMode, segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { styledName, titleInFileName } from '../shared/fileName.ts';
-import { cutSegment, dropSound, joinClips, makePlayable, mustConvert } from './clip.ts';
+import { cutSegment, dropSound, joinClips, makePlayable, mustConvert, type Encoder } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
 import { canRunFfmpeg } from './tools.ts';
@@ -122,8 +122,20 @@ export function createDownloads(settings: DownloadSettings) {
   const waiting: Download[] = [];
   let active: { job: Download; abort: AbortController; done: Promise<void> } | null = null;
 
+  /** Cuts with the Mac's video chip, or all over again without it: joined parts must not be a mix. */
+  async function clip(job: Download, input: Finished, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<Finished[]> {
+    try {
+      return await clipWith('chip', job, input, signal, onProgress);
+    } catch (error) {
+      const again = job.cutMode === 'precise' && error instanceof ServiceError && error.code === 'clip_failed';
+      if (!again) throw error;
+      return clipWith('software', job, input, signal, onProgress);
+    }
+  }
+
   /** Cuts the wanted segments of `input`, in the order given, and joins them unless each is wanted by itself. */
-  async function clip(
+  async function clipWith(
+    encoder: Encoder,
     { segments, output, cutMode, sound }: Download,
     { file: input, name }: Finished,
     signal: AbortSignal,
@@ -131,8 +143,7 @@ export function createDownloads(settings: DownloadSettings) {
   ): Promise<Finished[]> {
     const total = segments.reduce((sum, { start, end }) => sum + end - start, 0);
     // A folder of their own, so a part never has the same name as the video.
-    const folder = path.join(path.dirname(input), 'parts');
-    await mkdir(folder);
+    const folder = await mkdtemp(path.join(path.dirname(input), 'parts-'));
     const parts: string[] = [];
     let done = 0;
     for (const [index, segment] of segments.entries()) {
@@ -143,6 +154,7 @@ export function createDownloads(settings: DownloadSettings) {
         output: part,
         segment,
         mode: cutMode,
+        encoder,
         sound,
         signal,
         onProgress: (fraction) => onProgress((done + fraction * length) / total),
@@ -210,6 +222,7 @@ export function createDownloads(settings: DownloadSettings) {
       const name = `${stem}.mp4`;
       let finished: Finished[] = [{ file: path.join(staging, downloaded), name }];
       if (job.segments.length) {
+        job.stage = 'cutting';
         finished = await clip(job, finished[0]!, signal, (fraction) => reach(share + fraction * (1 - share)));
       } else {
         // A precise cut plays in QuickTime already, and a fast one is never re-encoded.
@@ -220,7 +233,10 @@ export function createDownloads(settings: DownloadSettings) {
           file = silent;
         }
         const playable = path.join(await mkdtemp(path.join(staging, 'playable-')), 'playable.mp4');
-        const onProgress = (fraction: number) => reach(share + fraction * (1 - share));
+        const onProgress = (fraction: number) => {
+          job.stage = 'converting';
+          reach(share + fraction * (1 - share));
+        };
         // A video that cannot be converted is still worth keeping as it came.
         if (await makePlayable(settings.ffmpegPath, { input: file, output: playable, signal, onProgress })) file = playable;
         finished = [{ file, name }];
@@ -253,6 +269,7 @@ export function createDownloads(settings: DownloadSettings) {
     const job = active ? undefined : waiting.shift();
     if (!job) return;
     job.status = 'downloading';
+    job.stage = 'downloading';
     const abort = new AbortController();
     const done = run(job, abort.signal)
       .catch((error: unknown) => {
@@ -291,6 +308,7 @@ export function createDownloads(settings: DownloadSettings) {
         cutMode: chosenCutMode(request.cutMode),
         sound: chosenSound(request.sound),
         status: 'queued',
+        stage: 'downloading',
         progress: 0,
         bytesPerSecond: null,
         filePath: null,

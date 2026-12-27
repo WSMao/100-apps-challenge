@@ -100,11 +100,12 @@ export function VideoEditor({ video, leap, quality, children, busy, onDownload }
 
   return (
     <div className="flex flex-wrap items-start gap-7">
-      <section aria-label="剪輯" className="flex min-w-0 flex-[999_1_min(32rem,100%)] flex-col gap-4">
+      <section aria-label="剪輯" className="-mb-10 flex min-w-0 flex-[999_1_min(32rem,100%)] flex-col gap-4 pb-10 select-none">
         <Preview
           ref={player}
           video={video}
           playing={speed !== 0}
+          skips={clips.length > 1}
           onToggle={editor.toggle}
           onReady={() => setPlayerLength(player.current?.duration() ?? 0)}
           onPlayChange={editor.playChanged}

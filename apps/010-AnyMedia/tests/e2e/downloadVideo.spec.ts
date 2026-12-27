@@ -125,3 +125,19 @@ test('download before the video is read, in the default quality', async ({ page 
   await settings.click();
   await expect(standard.locator('option:checked')).toHaveText('最高畫質');
 });
+
+test('says when a video is being cut or converted instead of fetched', async ({ page }) => {
+  let stage = 'cutting';
+  const running = { id: 'a', url: 'https://videos.test/a', title: 'Clip', height: null, segments: [], output: 'merged', cutMode: 'precise', sound: true };
+  await page.route('**/api/downloads', (route) =>
+    route.fulfill({
+      json: { downloads: [{ ...running, status: 'downloading', stage, progress: 73, bytesPerSecond: null, filePath: null, filePaths: [], error: null }] },
+    }),
+  );
+  await page.goto(service.url);
+  await openDownloads(page);
+
+  await expect(page.getByText('剪輯中 73%')).toBeVisible();
+  stage = 'converting';
+  await expect(page.getByText('轉檔中 73%')).toBeVisible();
+});
