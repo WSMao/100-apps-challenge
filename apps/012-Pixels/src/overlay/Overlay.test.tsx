@@ -188,6 +188,17 @@ describe('Overlay window capture', () => {
     expect(highlight()).toBeNull();
   });
 
+  it('shows the window capture cursor while Space has it picking windows', async () => {
+    const { surface } = await frozenOverlay();
+    expect(surface.classList.contains('window-mode')).toBe(false);
+
+    await pressSpace();
+    expect(surface.classList.contains('window-mode')).toBe(true);
+
+    await pressSpace();
+    expect(surface.classList.contains('window-mode')).toBe(false);
+  });
+
   it('goes back to region selection on a second Space', async () => {
     const { api, surface } = await frozenOverlay();
     api.windowAt.mockResolvedValue(WINDOW);

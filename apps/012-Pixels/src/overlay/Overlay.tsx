@@ -138,7 +138,7 @@ export function Overlay({ api }: { api: PixelsApi }) {
 
   return (
     <div
-      className={mode === 'window' || taken ? 'overlay picking-window' : 'overlay'}
+      className={taken ? 'overlay taken' : mode === 'window' ? 'overlay window-mode' : 'overlay'}
       aria-label={t('overlay.selection')}
       onPointerDown={(event) => {
         if (!primary(event) || !frame || taken) return;
