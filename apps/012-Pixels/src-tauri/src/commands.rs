@@ -17,9 +17,9 @@ use crate::{
     Capture, Images,
 };
 
-/// Which frozen screen the overlay `window` is for.
-fn screen_of(window: &WebviewWindow) -> Result<usize, String> {
-    shell::windows::overlay_index(window.label())
+/// The id of the screen the overlay `window` is for.
+fn screen_of(window: &WebviewWindow) -> Result<u32, String> {
+    shell::windows::overlay_screen(window.label())
         .ok_or_else(|| internal(&format!("{} is no overlay", window.label())))
 }
 
@@ -50,10 +50,14 @@ pub fn reveal_overlay(
     capture: State<Capture>,
 ) -> Result<(), String> {
     let at = screen_of(&window)?;
-    if capture.lock().map_err(text)?.frozen(at).is_none() {
-        return Ok(());
-    }
-    shell::windows::show(&app, window.label())
+    let under_cursor = {
+        let capture = capture.lock().map_err(text)?;
+        if capture.frozen(at).is_none() {
+            return Ok(());
+        }
+        capture.under_cursor() == Some(at)
+    };
+    shell::windows::show_overlay(&app, window.label(), under_cursor)
 }
 
 #[tauri::command]
@@ -73,7 +77,7 @@ pub fn finish_selection(
     });
     let at = screen_of(&window)?;
     capture.lock().map_err(text)?.finish_selection(at, rect)?;
-    shell::capture::completed(&app, destination, at)
+    shell::capture::completed(&app, destination, Some(at))
 }
 
 #[tauri::command]

@@ -263,3 +263,20 @@ describe('Overlay on a screen without the cursor', () => {
     expect(guides()).toBeNull();
   });
 });
+
+describe('Overlay across quick captures', () => {
+  it('ignores the frame of a capture that a newer one has replaced', async () => {
+    const { api, listeners } = fakePixels();
+    render(<Overlay api={api} />);
+    let first: (frame: ReturnType<typeof image>) => void = () => {};
+    api.frozenFrame
+      .mockImplementationOnce(() => new Promise((resolve) => (first = resolve)))
+      .mockResolvedValueOnce(image(800, 600));
+
+    await act(async () => listeners.frozen({ x: 10, y: 10 }));
+    await act(async () => listeners.frozen({ x: 20, y: 20 }));
+    await act(async () => first(image(100, 50)));
+
+    expect(api.revealOverlay).toHaveBeenCalledTimes(1);
+  });
+});

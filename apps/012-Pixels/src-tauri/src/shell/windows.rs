@@ -12,9 +12,9 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut};
 use crate::{capture::ScreenInfo, i18n::internal};
 
 pub const EDITOR: &str = "editor";
-/// The overlay on the screen under the cursor. A capture covers every other screen with
-/// one more overlay, `overlay-1`, `overlay-2` and so on.
-pub const OVERLAY: &str = "overlay";
+/// Every screen has an overlay of its own, `overlay-<screen id>`, so an overlay never
+/// moves between screens.
+const OVERLAY_PREFIX: &str = "overlay-";
 pub const WHITEBOARD: &str = "whiteboard";
 
 /// macOS: no Dock icon or Cmd+Tab entry. Windows needs nothing: hidden windows have no
@@ -59,12 +59,13 @@ pub fn handle_event(window: &Window, event: &WindowEvent) {
 
 /// Whether something of ours covers a screen: the capture overlay or the whiteboard.
 pub fn surface_is_up(app: &AppHandle) -> Result<bool, String> {
-    for label in [OVERLAY, WHITEBOARD] {
-        if window(app, label)?.is_visible().map_err(text)? {
-            return Ok(true);
-        }
+    if window(app, WHITEBOARD)?.is_visible().map_err(text)? {
+        return Ok(true);
     }
-    Ok(false)
+    Ok(app
+        .webview_windows()
+        .iter()
+        .any(|(label, window)| is_overlay(label) && window.is_visible().unwrap_or(false)))
 }
 
 /// Makes a hidden window the size of `screen`.
@@ -90,13 +91,57 @@ pub fn place(app: &AppHandle, label: &str, screen: ScreenInfo) -> Result<(), Str
     }
 }
 
+/// Puts the hidden overlay `label` over `screen`. macOS: straight in points, as a
+/// conversion through the window's current scale is wrong for another screen.
+pub fn place_overlay(app: &AppHandle, label: &str, screen: ScreenInfo) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSScreen, NSWindow};
+        use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+
+        let window = window(app, label)?;
+        let ns_window = window.ns_window().map_err(text)? as usize;
+        let (done, placed) = std::sync::mpsc::channel();
+        window
+            .run_on_main_thread(move || {
+                let Some(main) = MainThreadMarker::new() else {
+                    return;
+                };
+                // Cocoa counts up from the bottom of the primary screen; ScreenInfo down
+                // from its top.
+                let Some(primary) = NSScreen::screens(main).firstObject() else {
+                    return;
+                };
+                let bottom = primary.frame().size.height
+                    - f64::from(screen.y)
+                    - f64::from(screen.height);
+                let frame = NSRect::new(
+                    NSPoint::new(f64::from(screen.x), bottom),
+                    NSSize::new(f64::from(screen.width), f64::from(screen.height)),
+                );
+                // SAFETY: Tauri's NSWindow, used on the main thread while the window lives.
+                let ns_window: &NSWindow = unsafe { &*(ns_window as *const NSWindow) };
+                ns_window.setFrame_display(frame, false);
+                let _ = done.send(());
+            })
+            .map_err(text)?;
+        // Placed before the overlay is told to paint, so it lays out at its size.
+        let _ = placed.recv_timeout(std::time::Duration::from_secs(1));
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    place(app, label, screen)
+}
+
+/// Shows the overlay `label`; only the one under the cursor takes the focus.
+pub fn show_overlay(app: &AppHandle, label: &str, focus: bool) -> Result<(), String> {
+    let window = window(app, label)?;
+    hold_overlay_keys(app, true);
+    raise_overlay(&window, focus)
+}
+
 pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = window(app, label)?;
-    if is_overlay(label) {
-        hold_overlay_keys(app, true);
-        // Only the screen under the cursor takes the focus; the cursor moves it on.
-        return raise_overlay(&window, label == OVERLAY);
-    }
     // Sharing lowers the overlay.
     window.set_always_on_top(true).map_err(text)?;
     window.show().map_err(text)?;
@@ -154,38 +199,30 @@ pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
     window.hide().map_err(text)
 }
 
-/// The label of the overlay for screen `at` of a capture (0 is under the cursor).
-pub fn overlay_label(at: usize) -> String {
-    if at == 0 {
-        OVERLAY.to_owned()
-    } else {
-        format!("{OVERLAY}-{at}")
-    }
+/// The label of the overlay of screen `id`.
+pub fn overlay_label(id: u32) -> String {
+    format!("{OVERLAY_PREFIX}{id}")
 }
 
-/// Which screen of a capture the overlay `label` is for; `None` if it is no overlay.
-pub fn overlay_index(label: &str) -> Option<usize> {
-    if label == OVERLAY {
-        return Some(0);
-    }
-    label.strip_prefix(OVERLAY)?.strip_prefix('-')?.parse().ok()
+/// The id of the screen the overlay `label` is for; `None` if it is no overlay.
+pub fn overlay_screen(label: &str) -> Option<u32> {
+    label.strip_prefix(OVERLAY_PREFIX)?.parse().ok()
 }
 
 pub fn is_overlay(label: &str) -> bool {
-    overlay_index(label).is_some()
+    overlay_screen(label).is_some()
 }
 
-/// Makes sure there is an overlay for each of `count` screens, and returns how many
-/// were already there. A new one is still loading, so it can only serve the next capture.
-pub fn ensure_overlays(app: &AppHandle, count: usize) -> usize {
-    let mut ready = count;
-    for at in 1..count {
-        let label = overlay_label(at);
+/// Makes sure each of `screens` has an overlay, and returns those that already had
+/// one. A new one is still loading, so it can only serve the next capture.
+pub fn ensure_overlays(app: &AppHandle, screens: &[u32]) -> Vec<u32> {
+    let mut ready = Vec::new();
+    for &id in screens {
+        let label = overlay_label(id);
         if app.get_webview_window(&label).is_some() {
+            ready.push(id);
             continue;
         }
-        ready = ready.min(at);
-        // Built like the overlay in tauri.conf.json.
         let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("overlay.html".into()))
             .decorations(false)
             .always_on_top(true)
@@ -244,7 +281,8 @@ fn follow_cursor(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let mut focused: Option<String> = Some(OVERLAY.to_owned());
+        // The overlay that took the focus when it came up.
+        let mut focused: Option<String> = None;
         while FOLLOWING.load(Ordering::SeqCst) == mine {
             std::thread::sleep(std::time::Duration::from_millis(50));
             let Ok((x, y)) = super::capture::cursor_on_desktop(&app) else {

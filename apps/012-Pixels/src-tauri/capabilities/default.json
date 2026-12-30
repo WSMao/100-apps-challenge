@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["editor", "overlay", "overlay-*", "whiteboard"],
+  "windows": ["editor", "overlay-*", "whiteboard"],
   "permissions": ["core:default"]
 }

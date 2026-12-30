@@ -85,6 +85,7 @@ pub trait ScreenSource {
 
 /// One screen as it was when the capture began.
 struct FrozenScreen {
+    screen: ScreenInfo,
     frame: RgbaImage,
     /// Its windows, frontmost first, in the frame's image pixels.
     windows: Vec<PixelRect>,
@@ -92,8 +93,7 @@ struct FrozenScreen {
 
 pub struct CaptureService<S> {
     source: S,
-    /// The screens of the capture under way, the one under the cursor first. A screen
-    /// is named by its place here.
+    /// The screens of the capture under way, the one under the cursor first.
     frozen: Vec<FrozenScreen>,
     cursor: Option<PixelPoint>,
     result: Option<RgbaImage>,
@@ -146,7 +146,11 @@ impl<S: ScreenSource> CaptureService<S> {
                 .iter()
                 .filter_map(|window| on_frame(*window, *screen, &frame))
                 .collect();
-            frozen.push(FrozenScreen { frame, windows });
+            frozen.push(FrozenScreen {
+                screen: *screen,
+                frame,
+                windows,
+            });
         }
         let (screen, frame) = (screens[0], &frozen[0].frame);
         let to_pixel = |offset: i32, points: u32, pixels: u32| {
@@ -234,14 +238,27 @@ impl<S: ScreenSource> CaptureService<S> {
             .ok_or_else(|| message("error.noScreen", &[("point", &format!("{point:?}"))]).into())
     }
 
-    /// The frontmost window of frozen screen `at` containing its image pixel `(x, y)`.
-    pub fn window_at(&self, at: usize, x: i32, y: i32) -> Option<PixelRect> {
-        self.frozen
-            .get(at)?
+    /// Every screen, as the OS lists them.
+    pub fn screens(&self) -> Result<Vec<ScreenInfo>, String> {
+        self.source.screens()
+    }
+
+    fn frozen_screen(&self, id: u32) -> Option<&FrozenScreen> {
+        self.frozen.iter().find(|frozen| frozen.screen.id == id)
+    }
+
+    /// The frontmost window of frozen screen `id` containing its image pixel `(x, y)`.
+    pub fn window_at(&self, id: u32, x: i32, y: i32) -> Option<PixelRect> {
+        self.frozen_screen(id)?
             .windows
             .iter()
             .copied()
             .find(|window| window.contains(x, y))
+    }
+
+    /// The id of the frozen screen the cursor was on.
+    pub fn under_cursor(&self) -> Option<u32> {
+        self.frozen.first().map(|frozen| frozen.screen.id)
     }
 
     /// Where the cursor was on the last frozen frame.
@@ -249,9 +266,9 @@ impl<S: ScreenSource> CaptureService<S> {
         self.cursor
     }
 
-    /// Crops frozen screen `at` into the capture result and ends the capture.
-    pub fn finish_selection(&mut self, at: usize, rect: PixelRect) -> Result<(), String> {
-        let frozen = self.frozen(at).ok_or("no capture to select from")?;
+    /// Crops frozen screen `id` into the capture result and ends the capture.
+    pub fn finish_selection(&mut self, id: u32, rect: PixelRect) -> Result<(), String> {
+        let frozen = self.frozen(id).ok_or("no capture to select from")?;
         let (left, width) = clamp_span(rect.x, rect.width, frozen.width());
         let (top, height) = clamp_span(rect.y, rect.height, frozen.height());
         if width == 0 || height == 0 {
@@ -276,9 +293,9 @@ impl<S: ScreenSource> CaptureService<S> {
         self.result.take()
     }
 
-    /// The frame of frozen screen `at`.
-    pub fn frozen(&self, at: usize) -> Option<&RgbaImage> {
-        self.frozen.get(at).map(|screen| &screen.frame)
+    /// The frame of frozen screen `id`.
+    pub fn frozen(&self, id: u32) -> Option<&RgbaImage> {
+        self.frozen_screen(id).map(|screen| &screen.frame)
     }
 }
 

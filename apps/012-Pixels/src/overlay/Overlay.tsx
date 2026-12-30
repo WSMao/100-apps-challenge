@@ -35,8 +35,12 @@ export function Overlay({ api }: { api: PixelsApi }) {
   /** A full screen capture to finish once its frame is painted. */
   const unfinished = useRef<CaptureDestination | null>(null);
 
+  /** Counts captures, so a frame that arrives after a newer capture began is dropped. */
+  const capture = useRef(0);
+
   useEffect(() => {
     function reset() {
+      capture.current += 1;
       setStart(null);
       setFrame(null);
       setTaken(null);
@@ -48,22 +52,26 @@ export function Overlay({ api }: { api: PixelsApi }) {
       parseSettings(await api.loadSettings().catch(() => null), api.platform);
     const unsubscribe = api.onCaptureFrozen(async (cursor, next, modifiers) => {
       reset();
+      const mine = capture.current;
       setMode(next);
       // The other screens get a crosshair once the pointer comes over them.
       setAim(cursor && { at: cursor, nudge: { x: 0, y: 0 } });
       hotkey.current = modifiers;
       const [frozen, loaded] = await Promise.all([api.frozenFrame(), load()]);
+      if (capture.current !== mine) return;
       setSettings(loaded);
       setFrame(frozen);
     });
     const unsubscribeScreen = api.onScreenFrozen(async (modifiers, held) => {
       reset();
+      const mine = capture.current;
       const loaded = await load();
+      if (capture.current !== mine) return;
       const to = destination(held, modifiers, loaded.destinationModifiers);
       // Without a toolbar there is nothing to see, so the overlay never comes up.
       if (to.show !== 'toolbar') return void api.finishSelection(null, to);
       const frozen = await api.frozenFrame();
-      if (!frozen) return;
+      if (!frozen || capture.current !== mine) return;
       unfinished.current = to;
       setSettings(loaded);
       setTaken({ x: 0, y: 0, width: frozen.width, height: frozen.height });

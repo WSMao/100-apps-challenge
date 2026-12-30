@@ -13,6 +13,8 @@ pub mod shortcuts;
 
 use std::sync::Mutex;
 
+use tauri::Manager;
+
 use capture::CaptureService;
 use inbox::Inbox;
 
@@ -42,8 +44,9 @@ pub fn run() {
             shell::share::clear(app.handle());
             shell::tray::create(app.handle())?;
             // Ready before the first capture, which would otherwise wait for them to load.
-            let screens = app.available_monitors().map_or(1, |screens| screens.len());
-            shell::windows::ensure_overlays(app.handle(), screens);
+            let screens = app.state::<Capture>().lock().ok().and_then(|c| c.screens().ok());
+            let ids: Vec<u32> = screens.unwrap_or_default().iter().map(|s| s.id).collect();
+            shell::windows::ensure_overlays(app.handle(), &ids);
             #[cfg(target_os = "macos")]
             // Until the web side has read the settings and calls `set_language`.
             #[cfg(target_os = "macos")]

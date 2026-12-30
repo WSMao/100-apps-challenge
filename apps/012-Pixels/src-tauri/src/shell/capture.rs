@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
     editor, output,
-    windows::{self, EDITOR, OVERLAY},
+    windows::{self, EDITOR},
 };
 use crate::{
     capture::{CaptureError, PixelPoint},
@@ -85,7 +85,7 @@ fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
             copy: false,
             show: Show::Editor,
         },
-        0,
+        None,
     )?)
 }
 
@@ -106,16 +106,21 @@ pub enum Show {
     None,
 }
 
-/// Sends the finished capture where `destination` says; it was taken on screen `at`.
-pub fn completed(app: &AppHandle, destination: CaptureDestination, at: usize) -> Result<(), String> {
-    match destination.show {
+/// Sends the finished capture where `destination` says. `screen` is the id of the screen
+/// it was taken on, where a toolbar goes.
+pub fn completed(
+    app: &AppHandle,
+    destination: CaptureDestination,
+    screen: Option<u32>,
+) -> Result<(), String> {
+    match (destination.show, screen) {
         // The toolbar is drawn on the overlay, which a full screen capture has not shown yet.
-        Show::Toolbar => {
-            let label = windows::overlay_label(at);
+        (Show::Toolbar, Some(screen)) => {
+            let label = windows::overlay_label(screen);
             windows::hide_overlays_except(app, Some(&label))?;
-            windows::show(app, &label)?;
+            windows::show_overlay(app, &label, true)?;
         }
-        Show::Editor | Show::None => windows::hide_overlays(app)?,
+        _ => windows::hide_overlays(app)?,
     }
     let image = app
         .state::<Capture>()
@@ -178,8 +183,10 @@ fn try_freeze<T: Serialize + Clone>(
         let mut capture = capture.lock().map_err(|e| e.to_string())?;
         (capture.capture_at(point)?, capture.cursor())
     };
-    windows::place(app, OVERLAY, screen)?;
-    app.emit_to(OVERLAY, event, payload(cursor))
+    windows::ensure_overlays(app, &[screen.id]);
+    let label = windows::overlay_label(screen.id);
+    windows::place_overlay(app, &label, screen)?;
+    app.emit_to(label.as_str(), event, payload(cursor))
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -194,12 +201,13 @@ fn try_freeze_all(app: &AppHandle, mode: Mode, hotkey: Vec<Modifier>) -> Result<
         let mut capture = capture.lock().map_err(|e| e.to_string())?;
         (capture.capture_all(point)?, capture.cursor())
     };
-    let ready = windows::ensure_overlays(app, screens.len());
-    for (at, screen) in screens.into_iter().enumerate().take(ready) {
-        let label = windows::overlay_label(at);
-        windows::place(app, &label, screen)?;
+    let under = screens[0].id;
+    let ready = windows::ensure_overlays(app, &screens.iter().map(|s| s.id).collect::<Vec<_>>());
+    for screen in screens.into_iter().filter(|s| ready.contains(&s.id)) {
+        let label = windows::overlay_label(screen.id);
+        windows::place_overlay(app, &label, screen)?;
         let frozen = Frozen {
-            cursor: if at == 0 { cursor } else { None },
+            cursor: if screen.id == under { cursor } else { None },
             mode,
             hotkey: hotkey.clone(),
         };

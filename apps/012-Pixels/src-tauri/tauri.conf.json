@@ -26,17 +26,6 @@
         "dragDropEnabled": false
       },
       {
-        "label": "overlay",
-        "url": "overlay.html",
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "visible": false,
-        "visibleOnAllWorkspaces": true,
-        "acceptFirstMouse": true
-      },
-      {
         "label": "whiteboard",
         "url": "whiteboard.html",
         "title": "Pixels",

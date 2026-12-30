@@ -52,7 +52,7 @@ mod tests {
         );
 
         service
-            .finish_selection(0, PixelRect {
+            .finish_selection(screen.id, PixelRect {
                 x: 300,
                 y: 100,
                 width: 40,
