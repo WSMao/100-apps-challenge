@@ -17,29 +17,49 @@ use crate::{
     Capture, Images,
 };
 
-#[tauri::command]
-pub fn frozen_frame(capture: State<Capture>) -> Result<Response, String> {
-    Ok(response(capture.lock().map_err(text)?.frozen()))
+/// Which frozen screen the overlay `window` is for.
+fn screen_of(window: &WebviewWindow) -> Result<usize, String> {
+    shell::windows::overlay_index(window.label())
+        .ok_or_else(|| internal(&format!("{} is no overlay", window.label())))
 }
 
-/// The frontmost window under an image pixel of the frozen frame.
+/// The frozen frame of the asking overlay's screen.
 #[tauri::command]
-pub fn window_at(capture: State<Capture>, x: i32, y: i32) -> Result<Option<PixelRect>, String> {
-    Ok(capture.lock().map_err(text)?.window_at(x, y))
+pub fn frozen_frame(window: WebviewWindow, capture: State<Capture>) -> Result<Response, String> {
+    let at = screen_of(&window)?;
+    Ok(response(capture.lock().map_err(text)?.frozen(at)))
 }
 
-/// Called by the overlay once the frozen frame is painted, so it never flashes.
+/// The frontmost window under an image pixel of the asking overlay's frozen frame.
 #[tauri::command]
-pub fn reveal_overlay(app: AppHandle, capture: State<Capture>) -> Result<(), String> {
-    if capture.lock().map_err(text)?.frozen().is_none() {
+pub fn window_at(
+    window: WebviewWindow,
+    capture: State<Capture>,
+    x: i32,
+    y: i32,
+) -> Result<Option<PixelRect>, String> {
+    let at = screen_of(&window)?;
+    Ok(capture.lock().map_err(text)?.window_at(at, x, y))
+}
+
+/// Called by an overlay once its frozen frame is painted, so it never flashes.
+#[tauri::command]
+pub fn reveal_overlay(
+    app: AppHandle,
+    window: WebviewWindow,
+    capture: State<Capture>,
+) -> Result<(), String> {
+    let at = screen_of(&window)?;
+    if capture.lock().map_err(text)?.frozen(at).is_none() {
         return Ok(());
     }
-    shell::windows::show(&app, shell::windows::OVERLAY)
+    shell::windows::show(&app, window.label())
 }
 
 #[tauri::command]
 pub fn finish_selection(
     app: AppHandle,
+    window: WebviewWindow,
     capture: State<Capture>,
     rect: Option<PixelRect>,
     destination: shell::capture::CaptureDestination,
@@ -51,14 +71,15 @@ pub fn finish_selection(
         width: u32::MAX,
         height: u32::MAX,
     });
-    capture.lock().map_err(text)?.finish_selection(rect)?;
-    shell::capture::completed(&app, destination)
+    let at = screen_of(&window)?;
+    capture.lock().map_err(text)?.finish_selection(at, rect)?;
+    shell::capture::completed(&app, destination, at)
 }
 
 #[tauri::command]
 pub fn cancel_capture(app: AppHandle, capture: State<Capture>) -> Result<(), String> {
     capture.lock().map_err(text)?.cancel();
-    shell::windows::hide(&app, shell::windows::OVERLAY)
+    shell::windows::hide_overlays(&app)
 }
 
 /// Called by the whiteboard once it is cleared for a new session.

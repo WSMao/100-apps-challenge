@@ -3,7 +3,7 @@
 
 use std::{collections::HashMap, sync::Mutex};
 
-use tauri::{plugin::TauriPlugin, AppHandle, Emitter, Manager, Wry};
+use tauri::{plugin::TauriPlugin, AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use super::{
@@ -26,7 +26,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
                 .into_iter()
                 .find(|(key, _)| key.id() == shortcut.id())
             {
-                let _ = app.emit_to(windows::OVERLAY, "overlay-key", code);
+                windows::emit_to_overlays(app, "overlay-key", code);
                 return;
             }
             let trigger = app

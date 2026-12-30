@@ -41,6 +41,9 @@ pub fn run() {
             shell::windows::stay_in_tray(app.handle());
             shell::share::clear(app.handle());
             shell::tray::create(app.handle())?;
+            // Ready before the first capture, which would otherwise wait for them to load.
+            let screens = app.available_monitors().map_or(1, |screens| screens.len());
+            shell::windows::ensure_overlays(app.handle(), screens);
             #[cfg(target_os = "macos")]
             // Until the web side has read the settings and calls `set_language`.
             #[cfg(target_os = "macos")]

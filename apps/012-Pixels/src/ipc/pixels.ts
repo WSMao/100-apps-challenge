@@ -83,11 +83,13 @@ export interface PixelsApi {
   setAutostart(enabled: boolean): Promise<void>;
   /**
    * Overlay: a screen has just been frozen, with the cursor at this image pixel, to
-   * select in this mode.
+   * select in this mode. `cursor` is `null` on the screens the cursor is not on.
    */
   onCaptureFrozen(
-    listener: (cursor: Point, mode: CaptureMode, hotkey: Modifier[]) => void,
+    listener: (cursor: Point | null, mode: CaptureMode, hotkey: Modifier[]) => void,
   ): Promise<Unsubscribe>;
+  /** Overlay: the capture has ended without it, e.g. on another screen. */
+  onOverlayHidden(listener: () => void): Promise<Unsubscribe>;
   /**
    * Overlay: a screen has been frozen for a full screen capture with `held` down, which
    * is more than the `hotkey` of its shortcut.
@@ -207,10 +209,11 @@ export const tauriPixels: PixelsApi = {
   autostartEnabled: () => invoke('autostart_enabled'),
   setAutostart: (enabled) => invoke('set_autostart', { enabled }),
   onCaptureFrozen: (listener) =>
-    on<{ cursor: Point; mode: CaptureMode; hotkey: Modifier[] }>(
+    on<{ cursor: Point | null; mode: CaptureMode; hotkey: Modifier[] }>(
       'capture-frozen',
       ({ cursor, mode, hotkey }) => listener(cursor, mode, hotkey),
     ),
+  onOverlayHidden: (listener) => on('overlay-hidden', listener),
   onScreenFrozen: (listener) =>
     on<{ hotkey: Modifier[]; held: Modifier[] }>('screen-frozen', ({ hotkey, held }) =>
       listener(hotkey, held),

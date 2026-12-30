@@ -51,12 +51,9 @@ struct FrozenScreen {
 }
 
 /// Region or window capture: both select on the overlay.
+/// Every screen is frozen, so the selection can be made on any of them.
 pub fn start(app: &AppHandle, mode: Mode, hotkey: Vec<Modifier>) {
-    freeze(app, "capture-frozen", |cursor| Frozen {
-        cursor,
-        mode,
-        hotkey,
-    });
+    report(app, try_freeze_all(app, mode, hotkey));
 }
 
 /// The screen under the cursor, straight to the editor unless more than the shortcut's
@@ -88,6 +85,7 @@ fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
             copy: false,
             show: Show::Editor,
         },
+        0,
     )?)
 }
 
@@ -108,12 +106,16 @@ pub enum Show {
     None,
 }
 
-/// Sends the finished capture where `destination` says.
-pub fn completed(app: &AppHandle, destination: CaptureDestination) -> Result<(), String> {
+/// Sends the finished capture where `destination` says; it was taken on screen `at`.
+pub fn completed(app: &AppHandle, destination: CaptureDestination, at: usize) -> Result<(), String> {
     match destination.show {
         // The toolbar is drawn on the overlay, which a full screen capture has not shown yet.
-        Show::Toolbar => windows::show(app, OVERLAY)?,
-        Show::Editor | Show::None => windows::hide(app, OVERLAY)?,
+        Show::Toolbar => {
+            let label = windows::overlay_label(at);
+            windows::hide_overlays_except(app, Some(&label))?;
+            windows::show(app, &label)?;
+        }
+        Show::Editor | Show::None => windows::hide_overlays(app)?,
     }
     let image = app
         .state::<Capture>()
@@ -179,6 +181,31 @@ fn try_freeze<T: Serialize + Clone>(
     windows::place(app, OVERLAY, screen)?;
     app.emit_to(OVERLAY, event, payload(cursor))
         .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn try_freeze_all(app: &AppHandle, mode: Mode, hotkey: Vec<Modifier>) -> Result<(), CaptureError> {
+    if windows::surface_is_up(app)? {
+        return Ok(());
+    }
+    let point = cursor_on_desktop(app)?;
+    let (screens, cursor) = {
+        let capture = app.state::<Capture>();
+        let mut capture = capture.lock().map_err(|e| e.to_string())?;
+        (capture.capture_all(point)?, capture.cursor())
+    };
+    let ready = windows::ensure_overlays(app, screens.len());
+    for (at, screen) in screens.into_iter().enumerate().take(ready) {
+        let label = windows::overlay_label(at);
+        windows::place(app, &label, screen)?;
+        let frozen = Frozen {
+            cursor: if at == 0 { cursor } else { None },
+            mode,
+            hotkey: hotkey.clone(),
+        };
+        app.emit_to(label.as_str(), "capture-frozen", frozen)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 

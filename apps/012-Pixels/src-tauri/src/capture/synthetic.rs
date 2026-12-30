@@ -52,7 +52,7 @@ mod tests {
         );
 
         service
-            .finish_selection(PixelRect {
+            .finish_selection(0, PixelRect {
                 x: 300,
                 y: 100,
                 width: 40,

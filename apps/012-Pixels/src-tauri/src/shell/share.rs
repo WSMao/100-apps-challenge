@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use super::windows::OVERLAY;
+use super::windows::is_overlay;
 use crate::output;
 
 /// Where on the page the sheet points, in CSS pixels. Only macOS places it.
@@ -42,7 +42,7 @@ pub fn share(
     // Two shares within a second have the same name.
     let path = output::write_replacing(&folder, name, bytes)?;
     // The sheet and what it opens would otherwise be under the overlay.
-    if window.label() == OVERLAY {
+    if is_overlay(window.label()) {
         window.set_always_on_top(false).map_err(|e| e.to_string())?;
     }
     show(window, &path, anchor)

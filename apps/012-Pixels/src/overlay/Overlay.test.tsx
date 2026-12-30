@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function frozenOverlay(cursor = { x: 400, y: 300 }, mode: 'region' | 'window' = 'region') {
+async function frozenOverlay(cursor: { x: number; y: number } | null = { x: 400, y: 300 }, mode: 'region' | 'window' = 'region') {
   const { api, listeners } = fakePixels();
   render(<Overlay api={api} />);
   api.frozenFrame.mockResolvedValue(image(800, 600));
@@ -220,5 +220,46 @@ describe('Overlay window capture', () => {
     await act(async () => listeners.frozen({ x: 0, y: 0 }, 'region'));
 
     expect(highlight()).toBeNull();
+  });
+});
+
+describe('Overlay on a screen without the cursor', () => {
+  const guides = () => screen.queryByTestId('guide-vertical');
+
+  it('shows no crosshair until the pointer comes over it', async () => {
+    const { surface } = await frozenOverlay(null);
+    expect(guides()).toBeNull();
+
+    fireEvent.pointerMove(surface, { clientX: 60, clientY: 50 });
+
+    expect(guides()).not.toBeNull();
+  });
+
+  it('drops the crosshair when the pointer leaves for another screen', async () => {
+    const { surface } = await frozenOverlay();
+    expect(guides()).not.toBeNull();
+
+    fireEvent.pointerLeave(surface);
+
+    expect(guides()).toBeNull();
+  });
+
+  it('keeps a drag that has started when the pointer leaves', async () => {
+    const { api, surface } = await frozenOverlay();
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerLeave(surface);
+
+    fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
+
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 100, height: 60 }, { copy: false, show: 'editor' });
+  });
+
+  it('lets go of its frame when the capture ends on another screen', async () => {
+    const { listeners, surface } = await frozenOverlay();
+
+    await act(async () => listeners.overlayHidden());
+    fireEvent.pointerMove(surface, { clientX: 60, clientY: 50 });
+
+    expect(guides()).toBeNull();
   });
 });

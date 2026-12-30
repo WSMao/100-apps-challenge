@@ -10,19 +10,20 @@ export function image(width: number, height: number): PixelImage {
 
 /** A fake call layer whose events the test fires by hand. */
 export function fakePixels() {
-  const frozen: Array<(cursor: Point, mode: CaptureMode, hotkey: Modifier[]) => void> = [];
+  const frozen: Array<(cursor: Point | null, mode: CaptureMode, hotkey: Modifier[]) => void> = [];
   const screenFrozen: Array<(hotkey: Modifier[], held: Modifier[]) => void> = [];
   /** Images waiting for the editor, as the Rust inbox holds them. */
   const inbox: PixelImage[] = [];
   const listeners = {
     frozen: (
-      cursor: Point = { x: 0, y: 0 },
+      cursor: Point | null = { x: 0, y: 0 },
       mode: CaptureMode = 'region',
       hotkey: Modifier[] = [],
     ) => frozen.forEach((listener) => listener(cursor, mode, hotkey)),
     screenFrozen: (hotkey: Modifier[], held: Modifier[]) =>
       screenFrozen.forEach((listener) => listener(hotkey, held)),
     tool: (_tool: Tool) => {},
+    overlayHidden: () => {},
     /** Puts images in the inbox and announces them. */
     add: (...images: PixelImage[]) => {
       inbox.push(...images);
@@ -61,6 +62,10 @@ export function fakePixels() {
     onCaptureFrozen: vi.fn<PixelsApi['onCaptureFrozen']>(async (listener) => {
       frozen.push(listener);
       return () => void frozen.splice(frozen.indexOf(listener), 1);
+    }),
+    onOverlayHidden: vi.fn<PixelsApi['onOverlayHidden']>(async (listener) => {
+      listeners.overlayHidden = listener;
+      return () => {};
     }),
     onScreenFrozen: vi.fn<PixelsApi['onScreenFrozen']>(async (listener) => {
       screenFrozen.push(listener);

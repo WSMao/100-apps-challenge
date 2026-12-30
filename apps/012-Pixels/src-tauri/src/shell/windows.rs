@@ -1,12 +1,17 @@
 //! Window lifecycle. All windows are created hidden at startup (tauri.conf.json), so a
 //! capture only has to move and show them.
 
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
+};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut};
 
 use crate::{capture::ScreenInfo, i18n::internal};
 
 pub const EDITOR: &str = "editor";
+/// The overlay on the screen under the cursor. A capture covers every other screen with
+/// one more overlay, `overlay-1`, `overlay-2` and so on.
 pub const OVERLAY: &str = "overlay";
 pub const WHITEBOARD: &str = "whiteboard";
 
@@ -39,10 +44,11 @@ pub fn handle_event(window: &Window, event: &WindowEvent) {
             let _ = super::whiteboard::close(window.app_handle());
             return;
         }
-        let _ = window.hide();
-        if window.label() == OVERLAY {
-            hold_overlay_keys(window.app_handle(), false);
+        if is_overlay(window.label()) {
+            let _ = hide_overlays(window.app_handle());
+            return;
         }
+        let _ = window.hide();
         if window.label() == EDITOR {
             set_in_dock(window.app_handle(), false);
         }
@@ -90,20 +96,99 @@ pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
     // Simple fullscreen is what lets the window cover the menu bar and Dock.
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(true).map_err(text)?;
-    if label == OVERLAY {
-        hold_overlay_keys(app, true);
+    if !is_overlay(label) {
+        return window.set_focus().map_err(text);
     }
-    window.set_focus().map_err(text)
+    hold_overlay_keys(app, true);
+    // The keys are held globally, so only the screen under the cursor needs the focus.
+    if label == OVERLAY {
+        window.set_focus().map_err(text)?;
+    }
+    Ok(())
 }
 
 pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = window(app, label)?;
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(false).map_err(text)?;
+    window.hide().map_err(text)
+}
+
+/// The label of the overlay for screen `at` of a capture (0 is under the cursor).
+pub fn overlay_label(at: usize) -> String {
+    if at == 0 {
+        OVERLAY.to_owned()
+    } else {
+        format!("{OVERLAY}-{at}")
+    }
+}
+
+/// Which screen of a capture the overlay `label` is for; `None` if it is no overlay.
+pub fn overlay_index(label: &str) -> Option<usize> {
     if label == OVERLAY {
+        return Some(0);
+    }
+    label.strip_prefix(OVERLAY)?.strip_prefix('-')?.parse().ok()
+}
+
+pub fn is_overlay(label: &str) -> bool {
+    overlay_index(label).is_some()
+}
+
+/// Makes sure there is an overlay for each of `count` screens, and returns how many
+/// were already there. A new one is still loading, so it can only serve the next capture.
+pub fn ensure_overlays(app: &AppHandle, count: usize) -> usize {
+    let mut ready = count;
+    for at in 1..count {
+        let label = overlay_label(at);
+        if app.get_webview_window(&label).is_some() {
+            continue;
+        }
+        ready = ready.min(at);
+        // Built like the overlay in tauri.conf.json.
+        let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("overlay.html".into()))
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .visible_on_all_workspaces(true)
+            .accept_first_mouse(true)
+            .build();
+        if let Err(error) = built {
+            eprintln!("could not make {label}: {error}");
+        }
+    }
+    ready
+}
+
+/// Ends a capture on screen: hides every overlay but `except`, and tells them to let go
+/// of their frames.
+pub fn hide_overlays_except(app: &AppHandle, except: Option<&str>) -> Result<(), String> {
+    for (label, window) in app.webview_windows() {
+        if !is_overlay(&label) || Some(label.as_str()) == except {
+            continue;
+        }
+        let _ = window.emit_to(label.as_str(), "overlay-hidden", ());
+        if window.is_visible().map_err(text)? {
+            hide(app, &label)?;
+        }
+    }
+    if except.is_none() {
         hold_overlay_keys(app, false);
     }
-    window.hide().map_err(text)
+    Ok(())
+}
+
+pub fn hide_overlays(app: &AppHandle) -> Result<(), String> {
+    hide_overlays_except(app, None)
+}
+
+/// Sends `event` to every overlay.
+pub fn emit_to_overlays<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    let _ = app.emit_filter(event, payload, |target| {
+        matches!(target, EventTarget::WebviewWindow { label } if is_overlay(label))
+    });
 }
 
 /// The keys the overlay listens for, held as global shortcuts while it is up, with the

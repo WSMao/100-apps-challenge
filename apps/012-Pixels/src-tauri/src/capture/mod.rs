@@ -83,11 +83,18 @@ pub trait ScreenSource {
     fn capture(&self, screen_id: u32) -> Result<RgbaImage, String>;
 }
 
+/// One screen as it was when the capture began.
+struct FrozenScreen {
+    frame: RgbaImage,
+    /// Its windows, frontmost first, in the frame's image pixels.
+    windows: Vec<PixelRect>,
+}
+
 pub struct CaptureService<S> {
     source: S,
-    frozen: Option<RgbaImage>,
-    /// The windows of the frozen frame, frontmost first, in its image pixels.
-    windows: Vec<PixelRect>,
+    /// The screens of the capture under way, the one under the cursor first. A screen
+    /// is named by its place here.
+    frozen: Vec<FrozenScreen>,
     cursor: Option<PixelPoint>,
     result: Option<RgbaImage>,
     /// The id of the screen the whiteboard is on.
@@ -98,8 +105,7 @@ impl<S: ScreenSource> CaptureService<S> {
     pub fn new(source: S) -> Self {
         Self {
             source,
-            frozen: None,
-            windows: Vec::new(),
+            frozen: Vec::new(),
             cursor: None,
             result: None,
             whiteboard: None,
@@ -109,7 +115,40 @@ impl<S: ScreenSource> CaptureService<S> {
     /// Freezes the screen containing `point` (desktop coordinates).
     pub fn capture_at(&mut self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
         let screen = self.screen_at(point)?;
-        let frame = self.source.capture(screen.id)?;
+        self.freeze(point, vec![screen])?;
+        Ok(screen)
+    }
+
+    /// Freezes every screen, the one containing `point` first, and returns them in that
+    /// order.
+    pub fn capture_all(&mut self, point: (i32, i32)) -> Result<Vec<ScreenInfo>, CaptureError> {
+        let under = self.screen_at(point)?;
+        let mut screens = vec![under];
+        screens.extend(
+            self.source
+                .screens()?
+                .into_iter()
+                .filter(|screen| screen.id != under.id),
+        );
+        self.freeze(point, screens.clone())?;
+        Ok(screens)
+    }
+
+    /// Freezes `screens`; `point` is on the first.
+    fn freeze(&mut self, point: (i32, i32), screens: Vec<ScreenInfo>) -> Result<(), CaptureError> {
+        self.frozen.clear();
+        // Without a window list region capture still works, so a failure is not fatal.
+        let windows = self.source.windows().unwrap_or_default();
+        let mut frozen = Vec::with_capacity(screens.len());
+        for screen in &screens {
+            let frame = self.source.capture(screen.id)?;
+            let windows = windows
+                .iter()
+                .filter_map(|window| on_frame(*window, *screen, &frame))
+                .collect();
+            frozen.push(FrozenScreen { frame, windows });
+        }
+        let (screen, frame) = (screens[0], &frozen[0].frame);
         let to_pixel = |offset: i32, points: u32, pixels: u32| {
             (i64::from(offset) * i64::from(pixels) / i64::from(points)) as u32
         };
@@ -117,16 +156,8 @@ impl<S: ScreenSource> CaptureService<S> {
             x: to_pixel(point.0 - screen.x, screen.width, frame.width()),
             y: to_pixel(point.1 - screen.y, screen.height, frame.height()),
         });
-        // Without a window list region capture still works, so a failure is not fatal.
-        self.windows = self
-            .source
-            .windows()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|window| on_frame(window, screen, &frame))
-            .collect();
-        self.frozen = Some(frame);
-        Ok(screen)
+        self.frozen = frozen;
+        Ok(())
     }
 
     /// Takes the whole screen containing `point` as the capture result, with no selection.
@@ -203,10 +234,11 @@ impl<S: ScreenSource> CaptureService<S> {
             .ok_or_else(|| message("error.noScreen", &[("point", &format!("{point:?}"))]).into())
     }
 
-    /// The frontmost window of the frozen frame containing the image pixel `(x, y)`.
-    pub fn window_at(&self, x: i32, y: i32) -> Option<PixelRect> {
-        self.frozen.as_ref()?;
-        self.windows
+    /// The frontmost window of frozen screen `at` containing its image pixel `(x, y)`.
+    pub fn window_at(&self, at: usize, x: i32, y: i32) -> Option<PixelRect> {
+        self.frozen
+            .get(at)?
+            .windows
             .iter()
             .copied()
             .find(|window| window.contains(x, y))
@@ -217,21 +249,21 @@ impl<S: ScreenSource> CaptureService<S> {
         self.cursor
     }
 
-    /// Crops the frozen frame into the capture result and ends the selection.
-    pub fn finish_selection(&mut self, rect: PixelRect) -> Result<(), String> {
-        let frozen = self.frozen.as_ref().ok_or("no capture to select from")?;
+    /// Crops frozen screen `at` into the capture result and ends the capture.
+    pub fn finish_selection(&mut self, at: usize, rect: PixelRect) -> Result<(), String> {
+        let frozen = self.frozen(at).ok_or("no capture to select from")?;
         let (left, width) = clamp_span(rect.x, rect.width, frozen.width());
         let (top, height) = clamp_span(rect.y, rect.height, frozen.height());
         if width == 0 || height == 0 {
             return Err(message("error.emptySelection", &[]));
         }
         self.result = Some(imageops::crop_imm(frozen, left, top, width, height).to_image());
-        self.frozen = None;
+        self.frozen.clear();
         Ok(())
     }
 
     pub fn cancel(&mut self) {
-        self.frozen = None;
+        self.frozen.clear();
     }
 
     /// The last finished capture.
@@ -244,8 +276,9 @@ impl<S: ScreenSource> CaptureService<S> {
         self.result.take()
     }
 
-    pub fn frozen(&self) -> Option<&RgbaImage> {
-        self.frozen.as_ref()
+    /// The frame of frozen screen `at`.
+    pub fn frozen(&self, at: usize) -> Option<&RgbaImage> {
+        self.frozen.get(at).map(|screen| &screen.frame)
     }
 }
 

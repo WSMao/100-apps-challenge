@@ -49,7 +49,8 @@ export function Overlay({ api }: { api: PixelsApi }) {
     const unsubscribe = api.onCaptureFrozen(async (cursor, next, modifiers) => {
       reset();
       setMode(next);
-      setAim({ at: cursor, nudge: { x: 0, y: 0 } });
+      // The other screens get a crosshair once the pointer comes over them.
+      setAim(cursor && { at: cursor, nudge: { x: 0, y: 0 } });
       hotkey.current = modifiers;
       const [frozen, loaded] = await Promise.all([api.frozenFrame(), load()]);
       setSettings(loaded);
@@ -68,6 +69,7 @@ export function Overlay({ api }: { api: PixelsApi }) {
       setTaken({ x: 0, y: 0, width: frozen.width, height: frozen.height });
       setFrame(frozen);
     });
+    const unsubscribeHidden = api.onOverlayHidden(reset);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         void api.cancelCapture();
@@ -82,6 +84,7 @@ export function Overlay({ api }: { api: PixelsApi }) {
     return () => {
       void unsubscribe.then((stop) => stop());
       void unsubscribeScreen.then((stop) => stop());
+      void unsubscribeHidden.then((stop) => stop());
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [api]);
@@ -150,6 +153,10 @@ export function Overlay({ api }: { api: PixelsApi }) {
         if (frame && !taken) setAim(aimAt(event, frame));
       }}
       onPointerUp={finish}
+      // Off to another screen; a drag under way stays here until it is released.
+      onPointerLeave={() => {
+        if (!start && !taken) setAim(null);
+      }}
       onContextMenu={(event) => event.preventDefault()}
     >
       <canvas ref={canvas} />

@@ -77,10 +77,10 @@ fn freezes_the_screen_under_the_cursor_including_negative_coordinates() {
     let mut service = CaptureService::new(FakeScreens);
 
     assert_eq!(service.capture_at((-1, 3)).unwrap(), LEFT);
-    assert_eq!(service.frozen().unwrap().dimensions(), (10, 5));
+    assert_eq!(service.frozen(0).unwrap().dimensions(), (10, 5));
 
     assert_eq!(service.capture_at((0, 0)).unwrap(), PRIMARY);
-    assert_eq!(service.frozen().unwrap().dimensions(), (16, 12));
+    assert_eq!(service.frozen(0).unwrap().dimensions(), (16, 12));
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn finishing_a_selection_crops_the_frozen_frame_in_image_pixels() {
     service.capture_at((0, 0)).unwrap();
 
     service
-        .finish_selection(PixelRect {
+        .finish_selection(0, PixelRect {
             x: 3,
             y: 4,
             width: 5,
@@ -101,7 +101,7 @@ fn finishing_a_selection_crops_the_frozen_frame_in_image_pixels() {
     assert_eq!(result.dimensions(), (5, 2));
     assert_eq!(result.get_pixel(0, 0), &Rgba([3, 4, 1, 255]));
     assert_eq!(result.get_pixel(4, 1), &Rgba([7, 5, 1, 255]));
-    assert!(service.frozen().is_none());
+    assert!(service.frozen(0).is_none());
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn a_selection_reaching_past_the_frame_is_clamped_to_it() {
     service.capture_at((0, 0)).unwrap();
 
     service
-        .finish_selection(PixelRect {
+        .finish_selection(0, PixelRect {
             x: -2,
             y: 10,
             width: 6,
@@ -129,7 +129,7 @@ fn an_empty_selection_is_rejected_and_the_frame_stays_frozen() {
     service.capture_at((0, 0)).unwrap();
 
     assert!(service
-        .finish_selection(PixelRect {
+        .finish_selection(0, PixelRect {
             x: 2,
             y: 2,
             width: 0,
@@ -137,14 +137,14 @@ fn an_empty_selection_is_rejected_and_the_frame_stays_frozen() {
         })
         .is_err());
     assert!(service
-        .finish_selection(PixelRect {
+        .finish_selection(0, PixelRect {
             x: 99,
             y: 0,
             width: 4,
             height: 4
         })
         .is_err());
-    assert!(service.frozen().is_some());
+    assert!(service.frozen(0).is_some());
     assert!(service.result().is_none());
 }
 
@@ -153,7 +153,7 @@ fn cancelling_drops_the_frozen_frame_and_keeps_the_previous_result() {
     let mut service = CaptureService::new(FakeScreens);
     service.capture_at((0, 0)).unwrap();
     service
-        .finish_selection(PixelRect {
+        .finish_selection(0, PixelRect {
             x: 0,
             y: 0,
             width: 2,
@@ -164,7 +164,7 @@ fn cancelling_drops_the_frozen_frame_and_keeps_the_previous_result() {
 
     service.cancel();
 
-    assert!(service.frozen().is_none());
+    assert!(service.frozen(0).is_none());
     assert_eq!(service.result().unwrap().dimensions(), (2, 2));
 }
 
@@ -187,7 +187,7 @@ fn a_full_screen_capture_takes_exactly_the_screen_under_the_cursor() {
     let result = service.result().unwrap();
     assert_eq!(result.dimensions(), (10, 5));
     assert_eq!(result.get_pixel(9, 4), &Rgba([9, 4, 2, 255]));
-    assert!(service.frozen().is_none());
+    assert!(service.frozen(0).is_none());
 }
 
 /// A rectangle in image pixels.
@@ -206,9 +206,9 @@ fn the_frontmost_window_under_a_point_is_hit_with_bounds_in_image_pixels() {
     service.capture_at((0, 0)).unwrap();
 
     // PRIMARY is 2x, so desktop bounds double.
-    assert_eq!(service.window_at(5, 5), pixels(4, 4, 4, 4));
-    assert_eq!(service.window_at(3, 3), pixels(2, 2, 10, 8));
-    assert_eq!(service.window_at(0, 11), None);
+    assert_eq!(service.window_at(0, 5, 5), pixels(4, 4, 4, 4));
+    assert_eq!(service.window_at(0, 3, 3), pixels(2, 2, 10, 8));
+    assert_eq!(service.window_at(0, 0, 11), None);
 }
 
 #[test]
@@ -216,12 +216,12 @@ fn window_bounds_are_relative_to_their_screen_and_clipped_to_it() {
     let mut service = CaptureService::new(FakeScreens);
 
     service.capture_at((0, 0)).unwrap();
-    assert_eq!(service.window_at(15, 0), pixels(14, 0, 2, 4));
+    assert_eq!(service.window_at(0, 15, 0), pixels(14, 0, 2, 4));
 
     // LEFT starts at (-10, 2) and ends at x = 0.
     service.capture_at((-1, 3)).unwrap();
-    assert_eq!(service.window_at(9, 2), pixels(7, 1, 3, 2));
-    assert_eq!(service.window_at(0, 0), None);
+    assert_eq!(service.window_at(0, 9, 2), pixels(7, 1, 3, 2));
+    assert_eq!(service.window_at(0, 0, 0), None);
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn there_are_no_windows_to_hit_once_the_selection_is_over() {
 
     service.cancel();
 
-    assert_eq!(service.window_at(5, 5), None);
+    assert_eq!(service.window_at(0, 5, 5), None);
 }
 
 #[test]
@@ -240,10 +240,10 @@ fn crops_are_in_the_pixels_of_each_screen_whatever_its_scale() {
 
     for (point, screen, size) in [((-10, 2), LEFT, (10, 5)), ((5, -1), ABOVE, (18, 12))] {
         service.capture_at(point).unwrap();
-        assert_eq!(service.frozen().unwrap().dimensions(), size);
+        assert_eq!(service.frozen(0).unwrap().dimensions(), size);
 
         service
-            .finish_selection(PixelRect {
+            .finish_selection(0, PixelRect {
                 x: size.0 as i32 - 3,
                 y: 1,
                 width: 3,
@@ -306,7 +306,7 @@ fn without_screen_recording_permission_nothing_is_frozen() {
         service.capture_screen((0, 0)),
         Err(CaptureError::PermissionDenied)
     );
-    assert!(service.frozen().is_none());
+    assert!(service.frozen(0).is_none());
     assert!(service.result().is_none());
 }
 
@@ -377,4 +377,60 @@ fn a_whiteboard_capture_can_be_cut_to_a_part_given_in_layer_pixels() {
 
     assert_eq!(image.dimensions(), (6, 4));
     assert!(service.composite_whiteboard(&layer, Some([3, 3, 3, 5])).is_err());
+}
+
+#[test]
+fn freezes_every_screen_with_the_one_under_the_cursor_first() {
+    let mut service = CaptureService::new(FakeScreens);
+
+    assert_eq!(service.capture_all((-1, 3)).unwrap(), vec![LEFT, PRIMARY, ABOVE]);
+    assert_eq!(service.frozen(0).unwrap().dimensions(), (10, 5));
+    assert_eq!(service.frozen(1).unwrap().dimensions(), (16, 12));
+    assert_eq!(service.frozen(2).unwrap().dimensions(), (18, 12));
+    assert!(service.frozen(3).is_none());
+    assert_eq!(service.cursor(), Some(PixelPoint { x: 9, y: 1 }));
+}
+
+#[test]
+fn each_frozen_screen_knows_its_own_windows() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.capture_all((-1, 3)).unwrap();
+
+    assert_eq!(service.window_at(0, 9, 2), pixels(7, 1, 3, 2));
+    assert_eq!(service.window_at(1, 5, 5), pixels(4, 4, 4, 4));
+}
+
+#[test]
+fn a_selection_on_any_screen_ends_the_capture_on_all_of_them() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.capture_all((3, 2)).unwrap();
+
+    service
+        .finish_selection(
+            1,
+            PixelRect {
+                x: 2,
+                y: 1,
+                width: 3,
+                height: 2,
+            },
+        )
+        .unwrap();
+
+    let result = service.result().unwrap();
+    assert_eq!(result.dimensions(), (3, 2));
+    assert_eq!(result.get_pixel(0, 0), &Rgba([2, 1, LEFT.id as u8, 255]));
+    assert!(service.frozen(0).is_none());
+    assert!(service.frozen(1).is_none());
+}
+
+#[test]
+fn cancelling_unfreezes_every_screen() {
+    let mut service = CaptureService::new(FakeScreens);
+    service.capture_all((3, 2)).unwrap();
+
+    service.cancel();
+
+    assert!(service.frozen(0).is_none());
+    assert!(service.frozen(2).is_none());
 }
