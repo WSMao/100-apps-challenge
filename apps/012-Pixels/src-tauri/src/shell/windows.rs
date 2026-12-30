@@ -2,6 +2,7 @@
 //! capture only has to move and show them.
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut};
 
 use crate::{capture::ScreenInfo, i18n::internal};
 
@@ -39,6 +40,9 @@ pub fn handle_event(window: &Window, event: &WindowEvent) {
             return;
         }
         let _ = window.hide();
+        if window.label() == OVERLAY {
+            hold_escape(window.app_handle(), false);
+        }
         if window.label() == EDITOR {
             set_in_dock(window.app_handle(), false);
         }
@@ -86,6 +90,9 @@ pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
     // Simple fullscreen is what lets the window cover the menu bar and Dock.
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(true).map_err(text)?;
+    if label == OVERLAY {
+        hold_escape(app, true);
+    }
     window.set_focus().map_err(text)
 }
 
@@ -93,7 +100,29 @@ pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = window(app, label)?;
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(false).map_err(text)?;
+    if label == OVERLAY {
+        hold_escape(app, false);
+    }
     window.hide().map_err(text)
+}
+
+/// Escape on its own, held as a global shortcut while the overlay is up.
+pub fn escape() -> Shortcut {
+    Shortcut::new(None, Code::Escape)
+}
+
+/// The overlay is shown without the app always becoming active (it has no Dock icon), so
+/// its keys can go to the app underneath. Holding Escape globally lets a capture be
+/// cancelled either way; the shortcut handler passes it on to the overlay.
+fn hold_escape(app: &AppHandle, hold: bool) {
+    let shortcuts = app.global_shortcut();
+    if hold {
+        if !shortcuts.is_registered(escape()) {
+            let _ = shortcuts.register(escape());
+        }
+    } else {
+        let _ = shortcuts.unregister(escape());
+    }
 }
 
 fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {

@@ -3,12 +3,12 @@
 
 use std::{collections::HashMap, sync::Mutex};
 
-use tauri::{plugin::TauriPlugin, AppHandle, Manager, Wry};
+use tauri::{plugin::TauriPlugin, AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use super::{
     capture::{self, Mode, Tool},
-    whiteboard,
+    whiteboard, windows,
 };
 use crate::shortcuts::{register_all, Action, Bindings, Failure, Modifier, Trigger};
 
@@ -20,6 +20,10 @@ pub fn plugin() -> TauriPlugin<Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, shortcut, event| {
             if event.state() != ShortcutState::Pressed {
+                return;
+            }
+            if shortcut.id() == windows::escape().id() {
+                let _ = app.emit_to(windows::OVERLAY, "escape-pressed", ());
                 return;
             }
             let trigger = app
