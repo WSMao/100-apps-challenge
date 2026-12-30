@@ -41,7 +41,7 @@ pub fn handle_event(window: &Window, event: &WindowEvent) {
         }
         let _ = window.hide();
         if window.label() == OVERLAY {
-            hold_escape(window.app_handle(), false);
+            hold_overlay_keys(window.app_handle(), false);
         }
         if window.label() == EDITOR {
             set_in_dock(window.app_handle(), false);
@@ -91,7 +91,7 @@ pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(true).map_err(text)?;
     if label == OVERLAY {
-        hold_escape(app, true);
+        hold_overlay_keys(app, true);
     }
     window.set_focus().map_err(text)
 }
@@ -101,27 +101,33 @@ pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(false).map_err(text)?;
     if label == OVERLAY {
-        hold_escape(app, false);
+        hold_overlay_keys(app, false);
     }
     window.hide().map_err(text)
 }
 
-/// Escape on its own, held as a global shortcut while the overlay is up.
-pub fn escape() -> Shortcut {
-    Shortcut::new(None, Code::Escape)
+/// The keys the overlay listens for, held as global shortcuts while it is up, with the
+/// `KeyboardEvent.code` each is passed on as.
+pub fn overlay_keys() -> [(Shortcut, &'static str); 2] {
+    [
+        (Shortcut::new(None, Code::Escape), "Escape"),
+        (Shortcut::new(None, Code::Space), "Space"),
+    ]
 }
 
 /// The overlay is shown without the app always becoming active (it has no Dock icon), so
-/// its keys can go to the app underneath. Holding Escape globally lets a capture be
-/// cancelled either way; the shortcut handler passes it on to the overlay.
-fn hold_escape(app: &AppHandle, hold: bool) {
+/// its keys can go to the app underneath. Holding them globally makes them work either
+/// way; the shortcut handler passes them on to the overlay.
+fn hold_overlay_keys(app: &AppHandle, hold: bool) {
     let shortcuts = app.global_shortcut();
-    if hold {
-        if !shortcuts.is_registered(escape()) {
-            let _ = shortcuts.register(escape());
+    for (shortcut, _) in overlay_keys() {
+        if hold {
+            if !shortcuts.is_registered(shortcut) {
+                let _ = shortcuts.register(shortcut);
+            }
+        } else {
+            let _ = shortcuts.unregister(shortcut);
         }
-    } else {
-        let _ = shortcuts.unregister(escape());
     }
 }
 

@@ -7,12 +7,11 @@ import { Overlay } from './Overlay';
 import './overlay.css';
 import '../tools/tools.css';
 
-// While the overlay is up the app holds Escape as a global shortcut, because the overlay
-// does not always have keyboard focus. It arrives here as a keydown like any other.
-void getCurrentWebviewWindow().listen('escape-pressed', () => {
-  document.body.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }),
-  );
+// While the overlay is up the app holds Escape and Space as global shortcuts, because the
+// overlay does not always have keyboard focus. They arrive here as keydowns like any other.
+void getCurrentWebviewWindow().listen<string>('overlay-key', ({ payload: code }) => {
+  const key = code === 'Space' ? ' ' : code;
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true }));
 });
 
 createRoot(document.getElementById('root')!).render(

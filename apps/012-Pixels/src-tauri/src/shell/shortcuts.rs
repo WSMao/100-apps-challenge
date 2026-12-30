@@ -22,8 +22,11 @@ pub fn plugin() -> TauriPlugin<Wry> {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
-            if shortcut.id() == windows::escape().id() {
-                let _ = app.emit_to(windows::OVERLAY, "escape-pressed", ());
+            if let Some((_, code)) = windows::overlay_keys()
+                .into_iter()
+                .find(|(key, _)| key.id() == shortcut.id())
+            {
+                let _ = app.emit_to(windows::OVERLAY, "overlay-key", code);
                 return;
             }
             let trigger = app
