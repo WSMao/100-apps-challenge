@@ -5,6 +5,8 @@ use tauri::{
     AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     Window, WindowEvent,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut};
 
 use crate::{capture::ScreenInfo, i18n::internal};
@@ -90,18 +92,54 @@ pub fn place(app: &AppHandle, label: &str, screen: ScreenInfo) -> Result<(), Str
 
 pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = window(app, label)?;
+    if is_overlay(label) {
+        hold_overlay_keys(app, true);
+        // Only the screen under the cursor takes the focus; the cursor moves it on.
+        return raise_overlay(&window, label == OVERLAY);
+    }
     // Sharing lowers the overlay.
     window.set_always_on_top(true).map_err(text)?;
     window.show().map_err(text)?;
     // Simple fullscreen is what lets the window cover the menu bar and Dock.
     #[cfg(target_os = "macos")]
     window.set_simple_fullscreen(true).map_err(text)?;
-    if !is_overlay(label) {
-        return window.set_focus().map_err(text);
-    }
-    hold_overlay_keys(app, true);
-    // The keys are held globally, so only the screen under the cursor needs the focus.
-    if label == OVERLAY {
+    window.set_focus().map_err(text)
+}
+
+/// Shows an overlay over everything, the menu bar and Dock included, focused if `focus`.
+/// macOS: by window level, not simple fullscreen, which is one state for the whole app
+/// and fails on a window that is not on a screen yet.
+#[cfg(target_os = "macos")]
+fn raise_overlay(window: &WebviewWindow, focus: bool) -> Result<(), String> {
+    use objc2_app_kit::{NSApplication, NSWindow};
+    use objc2_foundation::MainThreadMarker;
+
+    let ns_window = window.ns_window().map_err(text)? as usize;
+    window
+        .run_on_main_thread(move || {
+            let Some(main) = MainThreadMarker::new() else {
+                return;
+            };
+            // SAFETY: Tauri's NSWindow, used on the main thread while the window lives.
+            let ns_window: &NSWindow = unsafe { &*(ns_window as *const NSWindow) };
+            // NSScreenSaverWindowLevel: above the menu bar and Dock.
+            ns_window.setLevel(1000);
+            if focus {
+                ns_window.makeKeyAndOrderFront(None);
+                #[allow(deprecated)]
+                NSApplication::sharedApplication(main).activateIgnoringOtherApps(true);
+            } else {
+                ns_window.orderFrontRegardless();
+            }
+        })
+        .map_err(text)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn raise_overlay(window: &WebviewWindow, focus: bool) -> Result<(), String> {
+    window.set_always_on_top(true).map_err(text)?;
+    window.show().map_err(text)?;
+    if focus {
         window.set_focus().map_err(text)?;
     }
     Ok(())
@@ -110,7 +148,9 @@ pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
 pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = window(app, label)?;
     #[cfg(target_os = "macos")]
-    window.set_simple_fullscreen(false).map_err(text)?;
+    if !is_overlay(label) {
+        window.set_simple_fullscreen(false).map_err(text)?;
+    }
     window.hide().map_err(text)
 }
 
@@ -184,6 +224,64 @@ pub fn hide_overlays(app: &AppHandle) -> Result<(), String> {
     hide_overlays_except(app, None)
 }
 
+/// Counts the overlays' times on screen; a cursor follower stops once it is not its own.
+static FOLLOWING: AtomicU64 = AtomicU64::new(0);
+
+/// While the overlays are up, gives the focus to the one under the cursor: an overlay
+/// only follows the pointer while it has the focus.
+fn follow_cursor(app: &AppHandle) {
+    let running = FOLLOWING.load(Ordering::SeqCst);
+    // Already following for this time on screen.
+    if running % 2 == 1 {
+        return;
+    }
+    let mine = running + 1;
+    if FOLLOWING
+        .compare_exchange(running, mine, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut focused: Option<String> = Some(OVERLAY.to_owned());
+        while FOLLOWING.load(Ordering::SeqCst) == mine {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let Ok((x, y)) = super::capture::cursor_on_desktop(&app) else {
+                continue;
+            };
+            let under = app.webview_windows().into_iter().find(|(label, window)| {
+                is_overlay(label)
+                    && window.is_visible().unwrap_or(false)
+                    && covers(window, x as f64, y as f64)
+            });
+            let Some((label, window)) = under else {
+                continue;
+            };
+            if focused.as_deref() != Some(label.as_str()) {
+                let _ = window.set_focus();
+                focused = Some(label);
+            }
+        }
+    });
+}
+
+/// Whether `window` covers the desktop point `(x, y)`, in `cursor_on_desktop`'s space.
+fn covers(window: &WebviewWindow, x: f64, y: f64) -> bool {
+    let (Ok(position), Ok(size), Ok(scale)) = (
+        window.outer_position(),
+        window.outer_size(),
+        window.scale_factor(),
+    ) else {
+        return false;
+    };
+    // Laid out like ScreenInfo: points on macOS, physical pixels elsewhere.
+    let scale = if cfg!(target_os = "macos") { scale } else { 1.0 };
+    let (left, top) = (f64::from(position.x) / scale, f64::from(position.y) / scale);
+    let (width, height) = (f64::from(size.width) / scale, f64::from(size.height) / scale);
+    (left..left + width).contains(&x) && (top..top + height).contains(&y)
+}
+
 /// Sends `event` to every overlay.
 pub fn emit_to_overlays<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
     let _ = app.emit_filter(event, payload, |target| {
@@ -204,6 +302,14 @@ pub fn overlay_keys() -> [(Shortcut, &'static str); 2] {
 /// its keys can go to the app underneath. Holding them globally makes them work either
 /// way; the shortcut handler passes them on to the overlay.
 fn hold_overlay_keys(app: &AppHandle, hold: bool) {
+    if hold {
+        follow_cursor(app);
+    } else {
+        // Odd while a follower runs; even again stops it.
+        let _ = FOLLOWING.try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+            (count % 2 == 1).then_some(count + 1)
+        });
+    }
     let shortcuts = app.global_shortcut();
     for (shortcut, _) in overlay_keys() {
         if hold {
