@@ -1,0 +1,96 @@
+@import '../ui/theme.css';
+
+/* The page is see-through: no `color-scheme` on the root, which would paint it. */
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* All but invisible, yet enough for the OS not to pass clicks through to what is behind. */
+.whiteboard {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 1%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.whiteboard canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* A floating white bar at the bottom of the screen. */
+.whiteboard-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+
+.whiteboard-bar > .divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--border);
+}
+
+.whiteboard-bar [role='alert'] {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: var(--danger);
+  text-align: center;
+}
+
+.whiteboard-bar [role='status'] {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* The capture menu opens upward: the bar sits at the bottom of the screen. */
+.whiteboard-bar .split-menu.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* Choosing the region to capture, over the drawings. */
+.whiteboard-region {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.whiteboard-region .chip-label {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+}
+
+.region-mark {
+  position: fixed;
+  border: 1.5px solid var(--accent);
+  background: rgb(47 91 234 / 8%);
+}

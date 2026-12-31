@@ -1,0 +1,42 @@
+.magnifier {
+  display: inline-block;
+  padding: 4px 4px 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(16 24 40 / 22%), 0 0 0 1px rgb(16 24 40 / 8%);
+  color: #16181d;
+  font: 12px/1.9 'SF Mono', ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.magnifier-view {
+  position: relative;
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+.magnifier .magnifier-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.magnifier-grid,
+.magnifier-center {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.magnifier-grid {
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgb(128 128 128 / 50%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(128 128 128 / 50%) 1px, transparent 1px);
+}
+
+.magnifier-center {
+  border: 1px solid #fff;
+  outline: 1px solid #2f5bea;
+}

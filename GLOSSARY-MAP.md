@@ -6,6 +6,7 @@ This map indexes the domain glossaries across the 100 Apps subprojects.
 | :--- | :--- | :--- |
 | **003-Creative-Neuro** | `apps/003-Creative-Neuro/GLOSSARY.md` | Dual-mode infinite whiteboard & flowchart mind-mapping app |
 | **004-DashCues** | `apps/004-DashCues/GLOSSARY.md` | macOS menu-bar cheatsheet app for per-application shortcut and key-value Sheets |
+| **012-Pixels** | `apps/012-Pixels/GLOSSARY.md` | Cross-platform menu-bar screenshot, annotation and design-tool app |
 
 ## Common terms
 
