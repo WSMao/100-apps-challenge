@@ -20,23 +20,7 @@ import 'services/ios_url_launcher.dart';
 import 'services/lan_sync_service.dart';
 import 'services/native_scanner_bridge.dart';
 import 'services/share_service.dart';
-
-Directory _resolveStorageDirectory() {
-  final homeDir = Platform.environment['HOME'];
-  if (Platform.isMacOS && homeDir != null && homeDir.isNotEmpty) {
-    return Directory('$homeDir/Library/Application Support/Invox');
-  }
-  if (Platform.isWindows) {
-    final appData = Platform.environment['APPDATA'];
-    if (appData != null && appData.isNotEmpty) {
-      return Directory('$appData\\Invox');
-    }
-  }
-  if (Platform.isIOS && homeDir != null && homeDir.isNotEmpty) {
-    return Directory('$homeDir/Documents/invox_batches');
-  }
-  return Directory('${Directory.systemTemp.path}/invox_batches');
-}
+import 'services/storage_directory.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,7 +36,21 @@ Future<void> main() async {
     ]);
   }
 
-  final storageDir = _resolveStorageDirectory();
+  var storageDir = resolveStorageDirectory(
+    operatingSystem: Platform.operatingSystem,
+    environment: Platform.environment,
+    systemTemp: Directory.systemTemp,
+  );
+  if (Platform.isIOS) {
+    final legacy = Directory('${Directory.systemTemp.path}/invox_batches');
+    try {
+      await migrateLegacyStorage(legacy: legacy, target: storageDir);
+    } on FileSystemException catch (e) {
+      // Keep reading the old location so nothing looks lost; retry next launch.
+      debugPrint('Invox storage migration failed: $e');
+      storageDir = legacy;
+    }
+  }
   final isDesktop = Platform.isMacOS || Platform.isWindows || Platform.isLinux;
   final urlLauncher = isDesktop
       ? const DesktopUrlLauncher()
