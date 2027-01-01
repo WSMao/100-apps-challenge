@@ -9,6 +9,7 @@ import 'application/pending_sync_queue.dart';
 import 'presentation/invox_app.dart';
 import 'services/byok_ai_invoice_fixer.dart';
 import 'services/desktop_ocr_service.dart';
+import 'services/device_identity.dart';
 import 'services/desktop_url_launcher.dart';
 import 'services/file_batch_store.dart';
 import 'services/file_pending_sync_store.dart';
@@ -17,6 +18,7 @@ import 'services/google_oauth_client.dart';
 import 'services/google_sheets_client.dart';
 import 'services/http_google_sheets_transport.dart';
 import 'services/ios_url_launcher.dart';
+import 'services/keychain_secret_store.dart';
 import 'services/lan_sync_service.dart';
 import 'services/native_scanner_bridge.dart';
 import 'services/share_service.dart';
@@ -56,8 +58,10 @@ Future<void> main() async {
       ? const DesktopUrlLauncher()
       : const IosUrlLauncher();
 
+  const secretStore = KeychainSecretStore();
   final oauthClient = GoogleOAuthClient(
     storageDirectory: storageDir,
+    secretStore: secretStore,
     desktopUrlLauncher: urlLauncher,
   );
   final sheetsService = GoogleSheetsService(
@@ -80,10 +84,14 @@ Future<void> main() async {
   controller = InvoxAppController(
     authClient: oauthClient,
     batchStore: FileLocalBatchStore(rootDirectory: storageDir),
-    settingsStore: FileLocalSettingsStore(rootDirectory: storageDir),
+    settingsStore: FileLocalSettingsStore(
+      rootDirectory: storageDir,
+      secretStore: secretStore,
+    ),
     sheetsService: sheetsService,
     pendingSyncQueue: pendingSyncQueue,
     aiFixer: aiFixer,
+    confirmIdentity: confirmDeviceOwner,
     shareService: isDesktop
         ? const DesktopShareService()
         : const IosShareService(),

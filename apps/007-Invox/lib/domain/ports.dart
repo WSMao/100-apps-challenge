@@ -163,3 +163,11 @@ class InMemoryBatchStore implements LocalBatchStore {
     }
   }
 }
+
+/// Encrypted storage for credentials (the system keychain in the app).
+abstract class SecretStore {
+  Future<String?> read(String key);
+
+  /// Saves [value]; a null or empty value removes [key].
+  Future<void> write(String key, String? value);
+}

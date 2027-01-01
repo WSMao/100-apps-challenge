@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 
 import '../domain/models.dart';
@@ -182,6 +183,7 @@ class _OAuthSession {
 class GoogleOAuthClient implements GoogleAuthClient {
   GoogleOAuthClient({
     required this.storageDirectory,
+    required this.secretStore,
     this.config = const GoogleOAuthConfig(),
     ExternalUrlLauncher? desktopUrlLauncher,
     HttpClient? httpClient,
@@ -199,6 +201,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
       'https://www.googleapis.com/oauth2/v3/userinfo';
 
   final Directory storageDirectory;
+  final SecretStore secretStore;
   final GoogleOAuthConfig config;
   final ExternalUrlLauncher _desktopUrlLauncher;
   final HttpClient? _httpClientOverride;
@@ -220,15 +223,24 @@ class GoogleOAuthClient implements GoogleAuthClient {
   Future<void> _ensureLoaded() => _loadFuture ??= _loadSessionFromDisk();
 
   Future<void> _loadSessionFromDisk() async {
+    // A file exists only before migration or after a refused keychain write,
+    // so it is newer than anything the keychain holds.
     final file = _sessionFile;
     try {
-      if (!await file.exists()) return;
-      final raw = jsonDecode(await file.readAsString());
+      final inFile = await file.exists();
+      final json = inFile
+          ? await file.readAsString()
+          : await secretStore.read(_sessionKey);
+      if (json == null) return;
+      final raw = jsonDecode(json);
       if (raw is Map<Object?, Object?>) {
         _session ??= _OAuthSession.fromJson(raw.cast<String, Object?>());
       }
-    } catch (_) {
-      _session = null;
+      if (inFile && _session != null && await _saveToKeychain(json)) {
+        await file.delete();
+      }
+    } catch (e) {
+      debugPrint('Invox could not load the session: ${e.runtimeType}');
     }
   }
 
@@ -244,6 +256,8 @@ class GoogleOAuthClient implements GoogleAuthClient {
     }
   }
 
+  static const _sessionKey = 'googleOAuthSession';
+
   Future<void> _persistSession(_OAuthSession? session) async {
     _session = session;
     final file = _sessionFile;
@@ -251,14 +265,37 @@ class GoogleOAuthClient implements GoogleAuthClient {
       if (await file.exists()) {
         await file.delete();
       }
+      try {
+        await secretStore.write(_sessionKey, null);
+      } catch (e) {
+        debugPrint('Invox could not clear the session: ${e.runtimeType}');
+      }
       return;
     }
+    final json = jsonEncode(session.toJson());
+    if (await _saveToKeychain(json)) {
+      if (await file.exists()) {
+        await file.delete();
+      }
+      return;
+    }
+    // The keychain refused it: keep the file so the user stays signed in.
     await storageDirectory.create(recursive: true);
     await _restrictPermissions(storageDirectory, '700');
     final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(session.toJson()), flush: true);
+    await tmp.writeAsString(json, flush: true);
     await _restrictPermissions(tmp, '600');
     await tmp.rename(file.path);
+  }
+
+  Future<bool> _saveToKeychain(String json) async {
+    try {
+      await secretStore.write(_sessionKey, json);
+      return true;
+    } catch (e) {
+      debugPrint('Invox could not save the session: ${e.runtimeType}');
+      return false;
+    }
   }
 
   @override

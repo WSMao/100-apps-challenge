@@ -37,6 +37,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Invox 需要使用 Face ID 驗證身分，才能顯示完整的 API Key。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Invox 需要使用相機以即時掃描發票 QR Code 與文字辨識。</string>
 	<key>NSLocalNetworkUsageDescription</key>

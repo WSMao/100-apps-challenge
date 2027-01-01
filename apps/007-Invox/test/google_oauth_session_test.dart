@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/services/google_oauth_client.dart';
 
+import 'fake_secret_store.dart';
+
 void main() {
   test('stored session is shared by concurrent loads and removed on signOut',
       () async {
@@ -14,7 +16,7 @@ void main() {
       'accessToken': 'tok',
       'expiresAt': DateTime.now().add(const Duration(hours: 1)).toIso8601String(),
     }));
-    final client = GoogleOAuthClient(storageDirectory: dir, isIosOverride: false);
+    final client = GoogleOAuthClient(secretStore: FakeSecretStore(), storageDirectory: dir, isIosOverride: false);
     final users = await Future.wait([
       client.currentUser(),
       client.currentUser(),
