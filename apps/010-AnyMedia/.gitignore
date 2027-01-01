@@ -7,3 +7,4 @@ playwright-report/
 *.pem
 *.key
 .env
+__pycache__/

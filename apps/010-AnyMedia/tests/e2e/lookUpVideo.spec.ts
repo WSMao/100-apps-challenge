@@ -61,6 +61,15 @@ test('paste an address, see the video; a refused one shows why', async ({ page }
   expect(consoleErrors.filter((line) => !line.includes('status of 422'))).toEqual([]);
 });
 
+test('a post with several videos says that only the first is downloaded', async ({ page }) => {
+  await ytDlp.respond({ stdout: JSON.stringify({ title: 'Four of them', duration: 9, videos_in_post: 4, formats: [{ vcodec: 'avc1', height: 720 }] }) });
+  await page.goto(service.url);
+  await page.getByLabel('影片網址').fill('https://www.threads.com/t/x');
+  await page.getByLabel('影片網址').press('Enter');
+
+  await expect(page.getByText('這篇貼文有 4 支影片，只會下載第一支。')).toBeVisible();
+});
+
 test('an address that cannot be read leaves the start page as it is, with the reason', async ({ page }) => {
   await ytDlp.respond({ stdout: '2026.12.12' });
   // Also when the version at the bottom is slow to come.

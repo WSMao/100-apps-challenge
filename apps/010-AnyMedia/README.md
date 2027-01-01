@@ -24,7 +24,7 @@
 2. 選畫質後按「下載影片」。讀取後雙擊標題可以修改，檔名會跟著用新標題。不等讀取完也能直接按，會用預設畫質下載整支，並留在首頁等你貼下一支。
 3. 檔案存成 QuickTime 能播放的 MP4；網站只提供 VP9、AV1 等格式時（例如 Instagram 的 1080p），下載後會自動轉檔，預設放在 `~/Downloads/AnyMedia`；同名檔案會加上編號，不覆蓋。
 
-首頁的「查看支援的網站」列出已實際下載測試成功的網站；其他網站也可以貼上網址試試。需要登入的影片無法下載。
+首頁的「查看支援的網站」列出已實際下載測試成功的網站；其他網站也可以貼上網址試試。需要登入的影片無法下載。Threads 只支援不用登入就能看的貼文；一篇有多支影片時，只下載第一支。
 
 ### 剪輯後再下載
 貼上網址後就是剪輯畫面。時間軸上只有要保留的部分，剪掉一段，後面的會自動靠攏。
@@ -130,6 +130,7 @@ pnpm typecheck
 | :--- | :--- |
 | `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載佇列（取消、重試），`childProcess.ts` 執行工作中的外部工具（取消時連同其子行程結束），`store.ts` 保存紀錄與設定，`outputFolder.ts` 檢查使用者選的資料夾，`clip.ts` 以 `ffmpeg` 裁切與合併片段，`ytDlp.ts` 負責以 `yt-dlp` 解析與下載影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
 | `server/mediaRelay.ts` | 網站不給內嵌時轉送影片檔。只轉送解析時取得的單一 MP4 / WebM 檔（不處理 HLS / DASH），只連公開網路位址 |
+| `server/plugins/` | 給 `yt-dlp` 的外掛，補上它不支援的網站（目前是 Threads）。Threads 改版而失效時，要改這裡的 `threads.py`，更新 `yt-dlp` 沒有用 |
 | `server/folderPicker.ts` | 以 `osascript` 開啟 macOS 選擇資料夾的視窗 |
 | `src/editor/` | 剪輯畫面。`clips.ts` 是時間軸的純邏輯（剪、移動、拉長、換算成下載片段），`useEditor.ts` 讓時間軸與播放器同步並管理復原，`useFilm.ts` 取得底片條的小圖 |
 | `src/preview/` | 預覽播放器；剪輯畫面透過 `PlayerHandle` 播放與定位 |

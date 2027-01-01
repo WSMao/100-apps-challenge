@@ -17,13 +17,16 @@ export interface YtDlpDump {
   thumbnail?: string;
   duration?: number;
   fps?: number | null;
+  /** From the plugin for Threads, where one post can have several. */
+  videos_in_post?: number;
   formats?: { url?: string; protocol?: string; ext?: string; acodec?: string; vcodec?: string; width?: number | null; height?: number | null; has_drm?: boolean | string; fps?: number | null; rows?: number; columns?: number; fragments?: { url?: string; duration?: number }[]; http_headers?: Record<string, string> }[];
 }
 
 // yt-dlp only reports why it failed as text. Order matters: an "Unsupported URL" line repeats
 // the address, which may itself contain any of the words below.
-const reasons: [RegExp, ErrorCode][] = [
+const reasons: [RegExp, ErrorCode, message?: string][] = [
   [/ERROR: Unsupported URL|is not a valid URL/i, 'unsupported_url'],
+  [/There is no video in this post/, 'unsupported_url', '這篇貼文沒有影片。'],
   [/DRM protect/i, 'drm_protected'],
   [/sign in|log ?in required|private video|members.only|registered users|--cookies/i, 'login_required'],
   [/unavailable|not available|has been removed|HTTP Error (404|410)/i, 'unavailable'],
@@ -34,7 +37,7 @@ function failureFrom(error: unknown, otherwise: ErrorCode = 'extraction_failed')
   if (code === 'ENOENT') return new ServiceError('tool_missing');
   const errorLines = stderr.split('\n').filter((line) => line.startsWith('ERROR')).join('\n');
   const reason = reasons.find(([pattern]) => pattern.test(errorLines));
-  return new ServiceError(reason?.[1] ?? otherwise);
+  return new ServiceError(reason?.[1] ?? otherwise, reason?.[2]);
 }
 
 export interface YtDlpSettings {
@@ -42,9 +45,12 @@ export interface YtDlpSettings {
   lookupTimeoutMs: number;
 }
 
+/** Sites that yt-dlp cannot read by itself. */
+const pluginArgs = ['--plugin-dirs', path.join(import.meta.dirname, 'plugins')];
+
 // --ignore-config: the user's own yt-dlp options must not change what the service gets back.
 // --flat-playlist: a list page is recognised at once instead of resolving every entry.
-const lookupArgs = ['--dump-single-json', '--no-playlist', '--flat-playlist', '--no-warnings', '--ignore-config'];
+const lookupArgs = [...pluginArgs, '--dump-single-json', '--no-playlist', '--flat-playlist', '--no-warnings', '--ignore-config'];
 
 /** yt-dlp asks for English by itself, and sites that translate titles then do. */
 function languageArgs(titleLanguage: TitleLanguage): string[] {
@@ -79,6 +85,7 @@ export async function dumpVideo(
 
 // Ask for MP4, whatever the site serves: merge separate video and audio into one, or remux.
 const downloadArgs = [
+  ...pluginArgs,
   '--no-playlist', '--no-warnings', '--ignore-config',
   '--merge-output-format', 'mp4', '--remux-video', 'mp4',
   // HLS and DASH come in many small pieces. More at once invites sites to throttle or refuse.

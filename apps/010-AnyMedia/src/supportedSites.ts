@@ -3,7 +3,8 @@ export interface SupportedSite {
 }
 
 /**
- * Sites where a real video was downloaded through AnyMedia and the saved file checked (2026-12-24).
+ * Sites where a real video was downloaded through AnyMedia and the saved file checked (2026-12-24;
+ * Threads, read by our own plugin in `server/plugins`, 2027-01-01).
  * Add one only after doing the same. Vimeo and Reddit were tried and ask for a login.
  */
 export const supportedSites: SupportedSite[] = [
@@ -15,6 +16,7 @@ export const supportedSites: SupportedSite[] = [
   { name: 'X（Twitter）' },
   { name: 'Facebook' },
   { name: 'Instagram' },
+  { name: 'Threads' },
   { name: 'TikTok' },
   { name: 'XVideos' },
   { name: 'Pornhub' },

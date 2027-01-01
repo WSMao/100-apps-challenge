@@ -21,7 +21,11 @@ const returned = ['content-type', 'content-length', 'content-range', 'accept-ran
 // whose entries the browser would then fetch wherever they point.
 const mediaType = /^(video\/(?!.*mpegurl)|audio\/(?!.*(mpegurl|scpls))|application\/octet-stream)/i;
 const maxRedirects = 5;
-const answerTimeoutMs = 30_000;
+// Some sites now and then leave a connection hanging and answer the next one at once. The last
+// try waits long, for a site that is only slow.
+const answerTimeoutsMs = [5_000, 5_000, 30_000];
+
+class AddressNotAllowed extends Error {}
 
 function requestHeaders(source: MediaSource, range: string | undefined): Record<string, string> {
   const fromSource = Object.entries(source.headers ?? {}).filter(([name]) => forwarded.includes(name.toLowerCase()));
@@ -35,22 +39,22 @@ function guardedLookup(allows: AddressRule): LookupFunction {
   return (hostname, options, callback) =>
     lookup(hostname, { ...options, all: true }, (error, addresses) => {
       if (error) return callback(error, '');
-      if (!addresses.every(({ address }) => allows(address))) return callback(new Error('address not allowed'), '');
+      if (!addresses.every(({ address }) => allows(address))) return callback(new AddressNotAllowed(), '');
       if (options.all) callback(null, addresses);
       else callback(null, addresses[0]!.address, addresses[0]!.family);
     });
 }
 
-function open(address: string, headers: Record<string, string>, allows: AddressRule): Promise<IncomingMessage> {
+function ask(address: string, headers: Record<string, string>, allows: AddressRule, timeout: number): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const url = new URL(address);
     const host = url.hostname.replace(/^\[|\]$/g, '');
     // An address written as a number is never looked up, so it is checked here.
     if (!['http:', 'https:'].includes(url.protocol) || (isIP(host) && !allows(host))) {
-      return reject(new Error('address not allowed'));
+      return reject(new AddressNotAllowed());
     }
     const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    const outgoing = request(url, { headers, lookup: guardedLookup(allows), timeout: answerTimeoutMs }, (response) => {
+    const outgoing = request(url, { headers, lookup: guardedLookup(allows), timeout }, (response) => {
       // Only the wait for an answer is limited: a paused player leaves the file idle for long.
       outgoing.setTimeout(0);
       resolve(response);
@@ -58,6 +62,17 @@ function open(address: string, headers: Record<string, string>, allows: AddressR
     outgoing.on('timeout', () => outgoing.destroy(new Error('the site stopped answering')));
     outgoing.on('error', reject).end();
   });
+}
+
+async function open(address: string, headers: Record<string, string>, allows: AddressRule): Promise<IncomingMessage> {
+  for (const [attempt, timeout] of answerTimeoutsMs.entries()) {
+    try {
+      return await ask(address, headers, allows, timeout);
+    } catch (error) {
+      if (error instanceof AddressNotAllowed || attempt === answerTimeoutsMs.length - 1) throw error;
+    }
+  }
+  throw new Error('unreachable');
 }
 
 /** `open`, following redirects by hand so every hop passes the same checks. */

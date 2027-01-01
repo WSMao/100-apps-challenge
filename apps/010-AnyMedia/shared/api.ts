@@ -39,6 +39,8 @@ export interface VideoInfo {
   /** Highest first. Empty when the site does not say how large its formats are. */
   qualities: Quality[];
   preview: Preview;
+  /** Above 1 only the first of them is shown and downloaded. */
+  videosInPost: number;
 }
 
 export interface VideoInfoResponse {
@@ -47,9 +49,9 @@ export interface VideoInfoResponse {
 
 export type DownloadStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled';
 
-/** Several segments become one file, or one file each. */
 export type DownloadStage = 'downloading' | 'cutting' | 'converting';
 
+/** Several segments become one file, or one file each. */
 export type OutputMode = 'merged' | 'separate';
 
 /** One download job, as the service reports it. */

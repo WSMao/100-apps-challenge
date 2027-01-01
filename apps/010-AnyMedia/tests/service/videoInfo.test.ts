@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { VideoInfoResponse } from '../../shared/api.ts';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 import { post } from '../support/serviceClient.ts';
@@ -48,9 +49,19 @@ describe('looking up a video', () => {
         fps: 60,
         qualities: [{ height: 1080 }, { height: 720 }, { height: 360 }],
         preview: { youtubeId: null, relayPath: null, film: null },
+        videosInPost: 1,
       },
     });
   });
+});
+
+it('says how many videos the post has, when there are several', async () => {
+  await ytDlp.respond({ stdout: JSON.stringify({ title: 'x', videos_in_post: 4 }) });
+
+  const response = await lookUp('https://www.threads.com/t/x');
+
+  expect(((await response.json()) as VideoInfoResponse).video.videosInPost).toBe(4);
+  expect((await ytDlp.calls()).at(-1)).toContain('--plugin-dirs');
 });
 
 it('names the qualities of an upright video by its shorter side, as sites do', async () => {
@@ -79,6 +90,8 @@ describe('saying why a video cannot be fetched', () => {
     ['login_required', 'ERROR: [vimeo] 1: This video is only available for registered users. Use --cookies for the authentication', '登入'],
     ['unavailable', 'ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader', '無法取得'],
     ['unavailable', 'ERROR: [XVideos] 1: Unable to download webpage: HTTP Error 404: Not Found', '無法取得'],
+    ['unsupported_url', 'ERROR: [Threads] x: There is no video in this post', '這篇貼文沒有影片'],
+    ['unavailable', 'ERROR: [Threads] x: This post is not available without an account, or was removed', '無法取得'],
     ['drm_protected', 'ERROR: [youtube] x: This video is DRM protected', 'DRM'],
     ['drm_protected', 'ERROR: [DRM] The requested site is known to use DRM protection. It will NOT be supported.', 'DRM'],
     ['extraction_failed', 'ERROR: [youtube] x: Unable to extract player response', 'yt-dlp'],

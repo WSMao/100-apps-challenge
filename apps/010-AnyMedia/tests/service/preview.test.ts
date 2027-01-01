@@ -230,6 +230,19 @@ describe('what the site answers with', () => {
     expect(await response.text()).toBe('');
   });
 
+  it('asks again when the connection breaks before an answer', async () => {
+    let broken = 0;
+    const address = site.handle('/v.mp4', (res) => {
+      if (broken++ < 2) res.destroy();
+      else res.writeHead(200, { 'content-type': 'video/mp4' }).end(clip);
+    });
+
+    const response = await relay(address);
+
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(clip);
+  });
+
   it('gives up on a redirect loop', async () => {
     const response = await relay(redirectTo('/v.mp4', '/v.mp4'));
 

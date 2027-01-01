@@ -87,5 +87,6 @@ export async function lookUpVideo(
     fps: dump.fps ?? null,
     qualities: qualitiesOf(dump.formats ?? []),
     preview: previewOf(dump, relay),
+    videosInPost: dump.videos_in_post ?? 1,
   };
 }

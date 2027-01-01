@@ -188,6 +188,7 @@ export function VideoEditor({ video, leap, quality, children, busy, onDownload }
           {/* Erased, it is the site's own again. */}
           <TitleField value={title} onChange={(typed) => setTitle(typed || video.title)} />
           <p className="mt-1 text-muted">{known ? `全長 ${formatDuration(length)}，保留 ${kept}` : '全長未知'}</p>
+          {video.videosInPost > 1 && <p className="mt-1 text-sm text-muted">這篇貼文有 {video.videosInPost} 支影片，只會下載第一支。</p>}
         </div>
         {quality}
         {known ? (
