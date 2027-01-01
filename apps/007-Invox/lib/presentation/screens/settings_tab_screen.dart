@@ -285,12 +285,19 @@ class _AiProviderSettingsCardState extends State<_AiProviderSettingsCard> {
     super.dispose();
   }
 
+  Future<void> _toggleKeyVisibility() async {
+    if (_obscureKey && !await widget.controller.confirmIdentity()) return;
+    if (!mounted) return;
+    setState(() => _obscureKey = !_obscureKey);
+  }
+
   void _switchProvider(AiProvider next) {
     if (next == _provider) return;
     final current = _buildUpdatedConfig();
     widget.controller.setAiProviderConfig(current.copyWith(provider: next));
     setState(() {
       _provider = next;
+      _obscureKey = true;
       _apiKeyController.text = next == AiProvider.gemini
           ? current.geminiApiKey
           : current.openaiApiKey;
@@ -490,7 +497,7 @@ class _AiProviderSettingsCardState extends State<_AiProviderSettingsCard> {
               suffixIcon: IconButton(
                 key: const Key('settings-ai-toggle-visibility-btn'),
                 tooltip: _obscureKey ? '顯示 API Key' : '隱藏 API Key',
-                onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                onPressed: _toggleKeyVisibility,
                 icon: Icon(
                   _obscureKey
                       ? Icons.visibility_outlined

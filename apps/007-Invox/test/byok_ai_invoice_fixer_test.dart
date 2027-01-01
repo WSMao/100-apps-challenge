@@ -8,6 +8,8 @@ import 'package:invox/domain/models.dart';
 import 'package:invox/services/byok_ai_invoice_fixer.dart';
 import 'package:invox/services/file_settings_store.dart';
 
+import 'fake_secret_store.dart';
+
 void main() {
   group('ByokAiInvoiceFixer', () {
     test('Gemini ocrText mode parses JSON, formats ROC date, and keeps leading-zero tax ID', () async {
@@ -258,7 +260,10 @@ void main() {
       final tmp = await Directory.systemTemp.createTemp('invox_ai_prefs_');
       addTearDown(() => tmp.delete(recursive: true));
 
-      final store = FileLocalSettingsStore(rootDirectory: tmp);
+      final store = FileLocalSettingsStore(
+        rootDirectory: tmp,
+        secretStore: FakeSecretStore(),
+      );
       await store.savePreferences(
         AppPreferences(
           aiConfig: const AiProviderConfig(

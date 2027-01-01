@@ -29,6 +29,7 @@ class InvoxAppController extends ChangeNotifier {
     this._aiFixer = const LocalStubAiInvoiceFixer(),
     this._clock = const SystemClock(),
     LanPairingClient? lanPairingClient,
+    this._confirmIdentity,
   }) : _settingsStore = settingsStore ?? InMemorySettingsStore(),
        _ownsLanClient = lanPairingClient == null,
        _lanPairingClient = lanPairingClient ?? LanPairingClient(),
@@ -60,6 +61,7 @@ class InvoxAppController extends ChangeNotifier {
   final ShareService _shareService;
   final AiInvoiceFixer _aiFixer;
   final Clock _clock;
+  final Future<bool> Function()? _confirmIdentity;
   final DuplicateInvoiceDetector _duplicateDetector =
       const DuplicateInvoiceDetector();
 
@@ -76,6 +78,9 @@ class InvoxAppController extends ChangeNotifier {
   bool _isOnline = true;
   int _documentSeq = 0;
   final Set<String> _aiFixingIds = <String>{};
+
+  /// Asks the person to prove who they are before showing a secret.
+  Future<bool> confirmIdentity() async => await _confirmIdentity?.call() ?? true;
 
   GoogleUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;

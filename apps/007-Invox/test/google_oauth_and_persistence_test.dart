@@ -10,6 +10,8 @@ import 'package:invox/services/file_settings_store.dart';
 import 'package:invox/services/google_oauth_client.dart';
 import 'package:invox/services/http_google_sheets_transport.dart';
 
+import 'fake_secret_store.dart';
+
 void main() {
   group('GoogleOAuthConfig & PKCE', () {
     test('computes reversed iOS callback scheme from iOS client ID', () {
@@ -41,7 +43,10 @@ void main() {
       final tempDir = await Directory.systemTemp.createTemp('invox-prefs-test');
       addTearDown(() => tempDir.delete(recursive: true));
 
-      final store = FileLocalSettingsStore(rootDirectory: tempDir);
+      final store = FileLocalSettingsStore(
+        rootDirectory: tempDir,
+        secretStore: FakeSecretStore(),
+      );
       final schema = FieldSchema.defaults()
           .toggleField(StandardFieldKeys.note, false)
           .addCustomField(label: '專案代號', defaultValue: 'P-2026');
